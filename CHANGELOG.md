@@ -40,6 +40,7 @@
 - GPS, Network: **Unsubscribing now waits for a running callback to finish** (by @jeje77131 | PR #1241)
 - SubGHz: **Fix renaming a saved file with a 64+ character name dropping its `.sub` extension** (by @jeje77131 | PR #1242)
 - Furi: **`realloc()` copies only the old block when growing, and `calloc()` checks for overflow** (by @jeje77131 | PR #1243)
+- SubGHz: **Security+ 1.0 & 2.0: decode LiftMaster multi-protocol remotes (1.0 shortened start pulses; 2.0 ~1 ms lead-in burst with ~4.5 ms half-gaps) and fix Security+ 1.0 low-counter / odd-step emulation** (thanks @matzi667 | Fixes #1247)
 <br><br>
 
 ----

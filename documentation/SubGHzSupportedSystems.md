@@ -61,8 +61,8 @@ That list is only for default SubGHz app, apps like *Weather Station* have their
 - Proteco MOVER `433.92MHz` `AM650` (24 bits, Static) (TX3) - Add Manually: **Proteco 433MHz**
 - Revers RB2 (Реверс РБ-2 (М)) `433.92MHz` `AM650` (64 bits, Static)
 - Roger `433.92MHz` `AM650` (28 bits, Static)
-- Security+1.0 `315MHz, 433.92MHz, 390MHz` `AM650` (42 bits, Dynamic)
-- Security+2.0 `310MHz, 315MHz, 390MHz, 868MHz` `AM650` (62 bits, Dynamic)
+- Security+1.0 `315MHz, 433.92MHz, 390MHz` `AM650` (42 bits, Dynamic) - (single-protocol and LiftMaster multi-protocol remotes)
+- Security+2.0 `310MHz, 315MHz, 390MHz, 868MHz` `AM650` (62 bits, Dynamic) - (single-protocol and LiftMaster multi-protocol / lead-in burst remotes)
 - Security+2.0 Keypad `315MHz, 390MHz, 868MHz` `AM650` (86 bits, Dynamic) - (wireless keypad frame; edit or try other Pins with `Security+ PIN` app)
 - Somfy Keytis `433.42MHz, 868MHz` `AM650` (80 bits, Dynamic) (KeyGo 4 RTS 4 / Keytis NS 2RTS)
 - Superrollo GW60 `433.92MHz` `AM650` (KeeLoq HCS361) (67 bits, Dynamic, with CRC) (Button codes: `0x3(0xA) Up / 0x5(0xC) Down / 0x7(0xE) Stop`)
