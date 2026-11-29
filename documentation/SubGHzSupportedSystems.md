@@ -184,7 +184,7 @@ The following manufacturers have KeeLoq support in Unleashed firmware:
 - Sommer `434.42MHz, 868.80MHz` `FSK12K (or FSK476)` (KeeLoq, 64 bits) (normal learning) (TX03-868-4, Pearl, and maybe other models are supported (SOMloq))
 - Stagnoli (KeeLoq, 64 bits) (special learning)
 - Steelmate - `433.92MHz` `AM650` (KeeLoq, 64 bits) (12bit serial part in Hop - normal learning)
-- Stilmatic (R-Tech) - `433.92MHz` `AM650` (KeeLoq, 64 bits) (12bit serial part in Hop - normal learning) (receiver checks for 10bit only (unverified))
+- Stilmatic (R-Tech, Grow Swing, and other rebranded remotes using this mfkey) - `433.92MHz` `AM650` (KeeLoq, 64 bits) (12bit serial part in Hop by default - normal learning) (full 12bit discriminator is kept in `Seed` so 8/10/12bit rebrands replay unchanged; Add Manually defaults to 12bit and Advanced asks for `DISC.`)
 - Telcoma (KeeLoq, 64 bits) (table driven learning)
 - Verex (KeeLoq, 64 bits) (normal learning)
 - Wisniowski  - `433.92MHz` `AM650` (KeeLoq, 64 bits) (12bit serial part in Hop - normal learning)

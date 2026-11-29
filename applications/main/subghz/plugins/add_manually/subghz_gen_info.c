@@ -420,14 +420,17 @@ void subghz_scene_set_type_fill_generation_infos(GenInfo* infos_dest, SetType ty
             .keeloq.manuf = "IL-100(Smart)"};
         break;
     case SetTypeStilmatic:
+        // Seed carries the 12 bit discriminator: serial & 0xFFF by default, with 8/10/12 bit
+        // rebrands selectable via Advanced Add Manually
         gen_info = (GenInfo){
-            .type = GenKeeloq,
+            .type = GenKeeloqSeed,
             .mod = "AM650",
             .freq = 433920000,
-            .keeloq.serial = key & 0x0FFFFFFF,
-            .keeloq.btn = 0x01,
-            .keeloq.cnt = 0x03,
-            .keeloq.manuf = "Stilmatic"};
+            .keeloq_seed.serial = key & 0x0FFFFFFF,
+            .keeloq_seed.btn = 0x01,
+            .keeloq_seed.cnt = 0x03,
+            .keeloq_seed.seed = key & 0xFFF,
+            .keeloq_seed.manuf = "Stilmatic"};
         break;
     case SetTypeSommer_FM476:
         gen_info = (GenInfo){

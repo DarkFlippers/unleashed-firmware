@@ -44,7 +44,14 @@
 #define KEELOQ_DEA_MIO_MATCH_MASK  0x0FFu
 // Both OVR bits set - what a remote created from scratch gets, and what every capture this
 // was originally built from carried
-#define KEELOQ_DEA_MIO_OVR_SET     0xC00u
+#define KEELOQ_DEA_MIO_OVR_SET 0xC00u
+
+// Stilmatic (R-Tech, Grow Swing, other rebrands) discriminator: 12-bit serial by default,
+// with 8-bit and 10-bit rebrands also seen in the wild. The decoder matches the low 8 bits
+// (same as the generic check) and keeps the full 12-bit discriminator in generic.seed so
+// the encoder reproduces it verbatim, falling back to serial & 0xFFF when unset.
+#define KEELOQ_STILMATIC_DISC_MASK  0xFFFu
+#define KEELOQ_STILMATIC_MATCH_MASK 0x0FFu
 
 /** Forced resync packs, counter mode 7 and up: the codes a DoorHan Smart clone sends,
  * taken off the air, one table per board family. Each entry is one frame - an offset on
@@ -200,6 +207,18 @@ static inline uint16_t subghz_protocol_keeloq_dea_mio_disc(uint32_t serial, uint
     if((seed == 0) ||
        ((disc & KEELOQ_DEA_MIO_MATCH_MASK) != (uint16_t)(serial & KEELOQ_DEA_MIO_MATCH_MASK))) {
         disc = (uint16_t)(serial & KEELOQ_DEA_MIO_SERIAL_MASK) | KEELOQ_DEA_MIO_OVR_SET;
+    }
+    return disc;
+}
+
+/** Stilmatic hop discriminator
+ * @param serial Serial number (28bit)
+ * @param seed Discriminator as received
+ * @return seed if its low 8 bits belong to this serial, else serial & 0xFFF (12bit) */
+static inline uint16_t subghz_protocol_keeloq_stilmatic_disc(uint32_t serial, uint32_t seed) {
+    uint16_t disc = (uint16_t)seed & KEELOQ_STILMATIC_DISC_MASK;
+    if((disc & KEELOQ_STILMATIC_MATCH_MASK) != (uint16_t)(serial & KEELOQ_STILMATIC_MATCH_MASK)) {
+        disc = (uint16_t)(serial & KEELOQ_STILMATIC_DISC_MASK);
     }
     return disc;
 }
@@ -589,7 +608,6 @@ static bool subghz_protocol_keeloq_gen_data(
                 (strcmp(instance->manufacture_name, "Pecinin") == 0) ||
                 (strcmp(instance->manufacture_name, "Steelmate") == 0) ||
                 (strcmp(instance->manufacture_name, "Cardin_S449") == 0) ||
-                (strcmp(instance->manufacture_name, "Stilmatic") == 0) ||
                 (strcmp(instance->manufacture_name, "Wisniowski") == 0) ||
                 (strcmp(instance->manufacture_name, "Wisniowski2") == 0) ||
                 (strcmp(instance->manufacture_name, "Wisniowski1Rv") == 0) ||
@@ -601,7 +619,6 @@ static bool subghz_protocol_keeloq_gen_data(
                 // Rosh, Rossi, Pecinin -> 12bit serial - simple learning
                 // Steelmate -> 12bit serial - normal learning
                 // Cardin_S449 -> 12bit serial - normal learning
-                // Stilmatic (r-tech) -> 12bit serial - normal learning
                 // Wisniowski, Wisniowski2, Wisniowski1Rv -> 12bit serial - normal learning
                 // ATA_PTX4 -> 12bit serial - normal learning
                 // Fadini -> 12bit serial - simple learning
@@ -645,6 +662,15 @@ static bool subghz_protocol_keeloq_gen_data(
                 // seed - normal learning
                 decrypt = btn << 28 |
                           (uint32_t)subghz_protocol_keeloq_phantom_hiland_disc(
+                              instance->generic.serial, instance->generic.seed)
+                              << 16 |
+                          instance->generic.cnt;
+            } else if(strcmp(instance->manufacture_name, "Stilmatic") == 0) {
+                // Stilmatic (R-Tech, Grow Swing, etc.) -> 12 bit serial by default, with
+                // received 12 bit discriminator preserved in seed for 8/10/12 bit rebrands -
+                // normal learning
+                decrypt = btn << 28 |
+                          (uint32_t)subghz_protocol_keeloq_stilmatic_disc(
                               instance->generic.serial, instance->generic.seed)
                               << 16 |
                           instance->generic.cnt;
@@ -1383,6 +1409,25 @@ static inline bool subghz_protocol_keeloq_check_decrypt_dea_mio(
     return false;
 }
 
+// Stilmatic specific check - matches the low 8 serial bits so 8-bit, 10-bit, and 12-bit
+// rebrands all decode, and keeps the full 12-bit discriminator in seed
+static inline bool subghz_protocol_keeloq_check_decrypt_stilmatic(
+    SubGhzBlockGeneric* instance,
+    uint32_t decrypt,
+    uint8_t btn,
+    uint16_t end_serial) {
+    furi_assert(instance);
+
+    uint16_t disc = ((uint16_t)(decrypt >> 16)) & KEELOQ_STILMATIC_DISC_MASK;
+    if((decrypt >> 28 == btn) &&
+       ((disc & KEELOQ_STILMATIC_MATCH_MASK) == (end_serial & KEELOQ_STILMATIC_MATCH_MASK))) {
+        instance->cnt = decrypt & 0x0000FFFF;
+        instance->seed = disc;
+        return true;
+    }
+    return false;
+}
+
 // KEY specific check - constant discriminator, same situation as Monarch
 static inline bool subghz_protocol_keeloq_check_decrypt_key(
     SubGhzBlockGeneric* instance,
@@ -1518,6 +1563,14 @@ static uint32_t subghz_protocol_keeloq_check_remote_controller_selector(
                         (strcmp(furi_string_get_cstr(manufacture_code->name), "FAAC_FIX") == 0)) {
                         if(subghz_protocol_keeloq_check_decrypt_phantom_hiland(
                                instance, decrypt, btn, fix)) {
+                            *manufacture_name = furi_string_get_cstr(manufacture_code->name);
+                            keystore->mfname = *manufacture_name;
+                            return decrypt;
+                        }
+                    } else if((strcmp(furi_string_get_cstr(manufacture_code->name), "Stilmatic") ==
+                               0)) {
+                        if(subghz_protocol_keeloq_check_decrypt_stilmatic(
+                               instance, decrypt, btn, end_serial)) {
                             *manufacture_name = furi_string_get_cstr(manufacture_code->name);
                             keystore->mfname = *manufacture_name;
                             return decrypt;
@@ -1916,15 +1969,16 @@ SubGhzProtocolStatus subghz_protocol_decoder_keeloq_serialize(
     subghz_protocol_keeloq_check_remote_controller(
         &instance->generic, instance->keystore, &instance->manufacture_name);
 
-    // Monarch, Phantom/Hiland and Dea_Mio keep their discriminator in seed, so it has to be
-    // saved like the BFT seed. Erreka needs its seed kept too, without it the hops cannot be
-    // rebuilt.
+    // Monarch, Phantom/Hiland, FAAC_FIX, Dea_Mio and Stilmatic keep their discriminator in seed,
+    // so it has to be saved like the BFT seed. Erreka needs its seed kept too, without it the
+    // hops cannot be rebuilt.
     if((strcmp(instance->manufacture_name, "BFT") == 0) ||
        (strcmp(instance->manufacture_name, "Erreka") == 0) ||
        (strcmp(instance->manufacture_name, "Monarch") == 0) ||
        (strcmp(instance->manufacture_name, "Phantom_Hiland") == 0) ||
        (strcmp(instance->manufacture_name, "FAAC_FIX") == 0) ||
-       (strcmp(instance->manufacture_name, "Dea_Mio") == 0)) {
+       (strcmp(instance->manufacture_name, "Dea_Mio") == 0) ||
+       (strcmp(instance->manufacture_name, "Stilmatic") == 0)) {
         uint8_t seed_data[sizeof(uint32_t)] = {0};
         for(size_t i = 0; i < sizeof(uint32_t); i++) {
             seed_data[sizeof(uint32_t) - i - 1] = (instance->generic.seed >> i * 8) & 0xFF;
@@ -2307,8 +2361,9 @@ void subghz_protocol_decoder_keeloq_get_string(void* context, FuriString* output
     } else if(
         (strcmp(instance->manufacture_name, "Phantom_Hiland") == 0) ||
         (strcmp(instance->manufacture_name, "FAAC_FIX") == 0) ||
-        (strcmp(instance->manufacture_name, "Dea_Mio") == 0)) {
-        // Ds: the discriminator, whose top 2 bits are not derivable from the serial
+        (strcmp(instance->manufacture_name, "Dea_Mio") == 0) ||
+        (strcmp(instance->manufacture_name, "Stilmatic") == 0)) {
+        // Ds: the 12-bit discriminator preserved in seed
         subghz_block_generic_global.cnt_is_available = true;
         subghz_block_generic_global.cnt_length_bit = 16;
         subghz_block_generic_global.current_cnt = instance->generic.cnt;
