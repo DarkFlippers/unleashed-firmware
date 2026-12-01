@@ -1,7 +1,10 @@
 #include "mf_ultralight_extra_scenes.h"
 
 #include "nfc/nfc_app_i.h"
+#include "../../mf_ultralight_key_recovery.h"
 #include <dolphin/dolphin.h>
+#include <nfc/helpers/iso14443_crc.h>
+#include <nfc/protocols/mf_ultralight/mf_ultralight_poller.h>
 
 // Shared by both dictionary-attack scenes below.
 enum {
@@ -795,6 +798,408 @@ static void mf_ultralight_scene_aes_dict_attack_warn_on_exit(NfcApp* nfc) {
     dialog_ex_reset(nfc->dialog_ex);
 }
 
+// ---- key_recovery ------------------------------------------------------
+// Collects the challenges a companion app needs to brute-force a counterfeit UL-C's 3DES key.
+// The collection erases that key; everything about why, and the rules for when it is allowed,
+// is in mf_ultralight_key_recovery.h.
+
+typedef enum {
+    MfUltralightCRecoveryStepProbe, /**< Read config, identify the clone. */
+    MfUltralightCRecoveryStepSample, /**< Draw nonces until the generator is judged. */
+    MfUltralightCRecoveryStepWipe, /**< Zero the next key page. */
+    MfUltralightCRecoveryStepNonce, /**< Sample the nonce for the state just created. */
+    MfUltralightCRecoveryStepDone,
+    MfUltralightCRecoveryStepFailed,
+} MfUltralightCRecoveryStep;
+
+struct MfUltralightCRecoveryContext {
+    MfUltralightCRecoveryData data;
+    MfUltralightCRecoveryStep step;
+    MfUltralightCRecoveryChip chip;
+    MfUltralightCRecoveryPrng prng;
+    uint8_t uid[ISO14443_3A_MAX_UID_SIZE];
+    size_t uid_len;
+    uint8_t config[4 * MF_ULTRALIGHT_PAGE_SIZE];
+    size_t config_len;
+    size_t nonce_count;
+    size_t first_dup;
+    const char* failure; /**< Set with the step; NULL until something refuses. */
+    bool resumed;
+    uint8_t nonces[MF_ULTRALIGHT_C_RECOVERY_PRNG_SAMPLES][MF_ULTRALIGHT_C_RECOVERY_NONCE_SIZE];
+};
+
+static void
+    mf_ultralight_scene_key_recovery_fail(MfUltralightCRecoveryContext* ctx, const char* reason) {
+    ctx->failure = reason;
+    ctx->step = MfUltralightCRecoveryStepFailed;
+}
+
+/** One fingerprint probe. @p append_crc false sends the frame malformed, which is the point. */
+static bool mf_ultralight_scene_key_recovery_probe(
+    MfUltralightPoller* poller,
+    const uint8_t* cmd,
+    size_t cmd_len,
+    bool append_crc,
+    BitBuffer* tx,
+    BitBuffer* rx) {
+    bit_buffer_copy_bytes(tx, cmd, cmd_len);
+    if(append_crc) iso14443_crc_append(Iso14443CrcTypeA, tx);
+
+    return mf_ultralight_poller_send_frame(poller, tx, rx, MF_ULTRALIGHT_C_RECOVERY_FWT_FC) ==
+           MfUltralightErrorNone;
+}
+
+static void mf_ultralight_scene_key_recovery_do_probe(
+    MfUltralightCRecoveryContext* ctx,
+    MfUltralightPoller* poller) {
+    MfUltralightPageReadCommandData read = {};
+    if(mf_ultralight_poller_read_page(poller, MF_ULTRALIGHT_C_CFG_FIRST_PAGE, &read) !=
+       MfUltralightErrorNone) {
+        // Not fatal on its own - the card may just have moved - so let the next field cycle
+        // retry rather than burning the run.
+        return;
+    }
+    memcpy(ctx->config, read.page, sizeof(ctx->config));
+    ctx->config_len = sizeof(ctx->config);
+
+    // Sized for whatever a clone decides to answer, not for the 11 bytes a well-behaved one
+    // sends; the whole point of these frames is that the response is undocumented.
+    BitBuffer* tx = bit_buffer_alloc(MF_ULTRALIGHT_C_RECOVERY_PROBE_BUFFER_SIZE);
+    BitBuffer* rx = bit_buffer_alloc(MF_ULTRALIGHT_C_RECOVERY_PROBE_BUFFER_SIZE);
+
+    // A bare AUTHENTICATE with no CRC: a USCUID-UL answers it with a deliberately wrong CRC
+    // whose XOR against the correct one names the variant.
+    const uint8_t uscuid_probe[] = {MF_ULTRALIGHT_CMD_AUTH};
+    if(mf_ultralight_scene_key_recovery_probe(
+           poller, uscuid_probe, sizeof(uscuid_probe), false, tx, rx)) {
+        mf_ultralight_c_recovery_classify_uscuid(
+            bit_buffer_get_data(rx), bit_buffer_get_size_bytes(rx), &ctx->chip);
+    }
+
+    if(ctx->chip == MfUltralightCRecoveryChipUnknown) {
+        const uint8_t feiju_probe[] = {MF_ULTRALIGHT_CMD_AUTH, 0x2F};
+        if(mf_ultralight_scene_key_recovery_probe(
+               poller, feiju_probe, sizeof(feiju_probe), true, tx, rx) &&
+           (bit_buffer_get_size_bytes(rx) ==
+            MF_ULTRALIGHT_C_AUTH_RESPONSE_SIZE + ISO14443_CRC_SIZE) &&
+           (bit_buffer_get_byte(rx, 0) == 0xAF)) {
+            ctx->chip = MfUltralightCRecoveryChipFeijuFj8010;
+        }
+    }
+
+    bit_buffer_free(rx);
+    bit_buffer_free(tx);
+
+    // An unidentified chip is not a refusal: the generator verdict is what decides, and a clone
+    // nobody has fingerprinted yet is still a clone. Giantec in particular cannot be identified
+    // without a 7-bit REQA, which the poller does not expose.
+    ctx->step = MfUltralightCRecoveryStepSample;
+}
+
+static void mf_ultralight_scene_key_recovery_do_sample(
+    MfUltralightCRecoveryContext* ctx,
+    MfUltralightPoller* poller) {
+    uint8_t nonce[MF_ULTRALIGHT_C_RECOVERY_NONCE_SIZE];
+    if(mf_ultralight_poller_c_read_auth_nonce(poller, nonce) == MfUltralightErrorNone) {
+        // A failed draw is left out rather than stored empty: see the note on
+        // mf_ultralight_c_recovery_prng_verdict().
+        memcpy(ctx->nonces[ctx->nonce_count++], nonce, sizeof(nonce));
+    }
+
+    ctx->prng =
+        mf_ultralight_c_recovery_prng_verdict(ctx->nonces[0], ctx->nonce_count, &ctx->first_dup);
+
+    const bool sample_full = ctx->nonce_count >= MF_ULTRALIGHT_C_RECOVERY_PRNG_SAMPLES;
+    if((ctx->prng != MfUltralightCRecoveryPrngWeak) && !sample_full) return;
+
+    const MfUltralightCRecoveryGate gate = mf_ultralight_c_recovery_gate(
+        ctx->config, ctx->config_len, ctx->prng, ctx->data.wiped_pages);
+    if(!mf_ultralight_c_recovery_gate_is_ok(gate)) {
+        mf_ultralight_scene_key_recovery_fail(ctx, mf_ultralight_c_recovery_gate_message(gate));
+        return;
+    }
+
+    // The first draw was taken with the key intact, so it is already the challenge for the
+    // untouched key - there is no need to spend another field cycle on it.
+    mf_ultralight_c_recovery_data_init(
+        &ctx->data, ctx->uid, ctx->uid_len, ctx->chip, ctx->nonces[0]);
+    if(!mf_ultralight_c_recovery_save(&ctx->data)) {
+        mf_ultralight_scene_key_recovery_fail(
+            ctx, "Could not write to the SD card.\nKey NOT erased.");
+        return;
+    }
+    ctx->step = MfUltralightCRecoveryStepWipe;
+}
+
+static void mf_ultralight_scene_key_recovery_do_wipe(
+    MfUltralightCRecoveryContext* ctx,
+    MfUltralightPoller* poller) {
+    const MfUltralightPage zero = {};
+    const uint8_t page = mf_ultralight_c_recovery_next_key_page(&ctx->data);
+
+    if(mf_ultralight_poller_write_page(poller, page, &zero) != MfUltralightErrorNone) {
+        // wiped_pages only advances once the matching nonce is recorded, so a failed write
+        // leaves the saved state describing the card exactly as it still is: retry the page.
+        return;
+    }
+    ctx->step = MfUltralightCRecoveryStepNonce;
+}
+
+static void mf_ultralight_scene_key_recovery_do_nonce(
+    MfUltralightCRecoveryContext* ctx,
+    MfUltralightPoller* poller) {
+    uint8_t nonce[MF_ULTRALIGHT_C_RECOVERY_NONCE_SIZE];
+    if(mf_ultralight_poller_c_read_auth_nonce(poller, nonce) != MfUltralightErrorNone) return;
+
+    // The key state this nonce belongs to cannot be reproduced once the next page goes, so an
+    // unusable draw has to be retried rather than recorded.
+    bool is_zero = true;
+    for(size_t i = 0; i < sizeof(nonce); i++) {
+        if(nonce[i] != 0) {
+            is_zero = false;
+            break;
+        }
+    }
+    if(is_zero) return;
+
+    mf_ultralight_c_recovery_data_add_nonce(&ctx->data, nonce);
+    if(!mf_ultralight_c_recovery_save(&ctx->data)) {
+        mf_ultralight_scene_key_recovery_fail(
+            ctx, "Could not save the challenge.\nKey is partly erased!");
+        return;
+    }
+
+    ctx->step = mf_ultralight_c_recovery_is_complete(&ctx->data) ? MfUltralightCRecoveryStepDone :
+                                                                   MfUltralightCRecoveryStepWipe;
+}
+
+static NfcCommand
+    mf_ultralight_scene_key_recovery_worker_callback(NfcGenericEventEx event, void* context) {
+    furi_assert(event.poller);
+    furi_assert(event.parent_event_data);
+    furi_assert(context);
+
+    NfcApp* instance = context;
+    MfUltralightCRecoveryContext* ctx = instance->mf_ultralight_c_recovery_context;
+    const Iso14443_3aPollerEvent* iso14443_3a_event = event.parent_event_data;
+
+    // Anything but Ready means the card is not usable this cycle. Power-cycling and waiting is
+    // the right answer either way: the user is holding a card against an antenna by hand.
+    if(iso14443_3a_event->type != Iso14443_3aPollerEventTypeReady) return NfcCommandReset;
+
+    const MfUltralightCRecoveryStep step_before = ctx->step;
+
+    switch(ctx->step) {
+    case MfUltralightCRecoveryStepProbe:
+        mf_ultralight_scene_key_recovery_do_probe(ctx, event.poller);
+        break;
+    case MfUltralightCRecoveryStepSample:
+        mf_ultralight_scene_key_recovery_do_sample(ctx, event.poller);
+        break;
+    case MfUltralightCRecoveryStepWipe:
+        mf_ultralight_scene_key_recovery_do_wipe(ctx, event.poller);
+        break;
+    case MfUltralightCRecoveryStepNonce:
+        mf_ultralight_scene_key_recovery_do_nonce(ctx, event.poller);
+        break;
+    case MfUltralightCRecoveryStepDone:
+    case MfUltralightCRecoveryStepFailed:
+        break;
+    }
+
+    if(ctx->step == MfUltralightCRecoveryStepDone) {
+        view_dispatcher_send_custom_event(instance->view_dispatcher, NfcCustomEventPollerSuccess);
+        return NfcCommandStop;
+    }
+    if(ctx->step == MfUltralightCRecoveryStepFailed) {
+        view_dispatcher_send_custom_event(instance->view_dispatcher, NfcCustomEventPollerFailure);
+        return NfcCommandStop;
+    }
+
+    if((ctx->step != step_before) || (ctx->step == MfUltralightCRecoveryStepSample)) {
+        view_dispatcher_send_custom_event(instance->view_dispatcher, NfcCustomEventWorkerUpdate);
+    }
+
+    // Every step wants a fresh field: the nonce generator is only reset by a power cycle, and
+    // the collection is meaningless if consecutive draws share one session.
+    return NfcCommandReset;
+}
+
+static void mf_ultralight_scene_key_recovery_update_view(NfcApp* instance) {
+    MfUltralightCRecoveryContext* ctx = instance->mf_ultralight_c_recovery_context;
+    FuriString* text = furi_string_alloc();
+
+    switch(ctx->step) {
+    case MfUltralightCRecoveryStepProbe:
+        furi_string_set(text, "Checking the card...");
+        break;
+    case MfUltralightCRecoveryStepSample:
+        furi_string_printf(
+            text,
+            "Testing the card's RNG\n%zu of %d draws",
+            ctx->nonce_count,
+            MF_ULTRALIGHT_C_RECOVERY_PRNG_SAMPLES);
+        break;
+    case MfUltralightCRecoveryStepWipe:
+    case MfUltralightCRecoveryStepNonce:
+        furi_string_printf(
+            text,
+            "%s\nCollecting %u of %d\nKeep the card still",
+            mf_ultralight_c_recovery_chip_name(ctx->chip),
+            ctx->data.wiped_pages + 1,
+            MF_ULTRALIGHT_C_RECOVERY_STEPS);
+        break;
+    case MfUltralightCRecoveryStepDone:
+        furi_string_set(text, "Challenges collected.\nThe key is ERASED.\nRecover it in the app.");
+        break;
+    case MfUltralightCRecoveryStepFailed:
+        furi_string_set(text, ctx->failure ? ctx->failure : "Stopped.");
+        break;
+    }
+
+    widget_reset(instance->widget);
+    widget_add_string_multiline_element(
+        instance->widget,
+        64,
+        32,
+        AlignCenter,
+        AlignCenter,
+        FontSecondary,
+        furi_string_get_cstr(text));
+    furi_string_free(text);
+}
+
+static void mf_ultralight_scene_key_recovery_on_enter(NfcApp* instance) {
+    MfUltralightCRecoveryContext* ctx = malloc(sizeof(MfUltralightCRecoveryContext));
+    memset(ctx, 0, sizeof(MfUltralightCRecoveryContext));
+    instance->mf_ultralight_c_recovery_context = ctx;
+
+    const MfUltralightData* data =
+        nfc_device_get_data(instance->nfc_device, NfcProtocolMfUltralight);
+    size_t uid_len = 0;
+    const uint8_t* uid = mf_ultralight_get_uid(data, &uid_len);
+    memcpy(ctx->uid, uid, uid_len);
+    ctx->uid_len = uid_len;
+
+    bool start_poller = true;
+    switch(mf_ultralight_c_recovery_load(&ctx->data, ctx->uid, ctx->uid_len)) {
+    case MfUltralightCRecoveryLoadResumable:
+        // The erase already happened, so the generator test is moot and the gate lets a resume
+        // through: pick up at the page that was not written yet.
+        ctx->chip = ctx->data.chip;
+        ctx->resumed = true;
+        ctx->step = mf_ultralight_c_recovery_is_complete(&ctx->data) ?
+                        MfUltralightCRecoveryStepDone :
+                        MfUltralightCRecoveryStepWipe;
+        start_poller = !mf_ultralight_c_recovery_is_complete(&ctx->data);
+        break;
+    case MfUltralightCRecoveryLoadDamaged:
+        mf_ultralight_scene_key_recovery_fail(
+            ctx, "Saved challenges are\ndamaged. Recover them\nbefore erasing more.");
+        start_poller = false;
+        break;
+    case MfUltralightCRecoveryLoadNone:
+    default:
+        ctx->step = MfUltralightCRecoveryStepProbe;
+        break;
+    }
+
+    mf_ultralight_scene_key_recovery_update_view(instance);
+    view_dispatcher_switch_to_view(instance->view_dispatcher, NfcViewWidget);
+
+    if(start_poller) {
+        instance->poller = nfc_poller_alloc(instance->nfc, NfcProtocolMfUltralight);
+        nfc_poller_start_ex(
+            instance->poller, mf_ultralight_scene_key_recovery_worker_callback, instance);
+        nfc_blink_read_start(instance);
+    }
+}
+
+static bool mf_ultralight_scene_key_recovery_on_event(NfcApp* instance, SceneManagerEvent event) {
+    bool consumed = false;
+
+    if(event.type == SceneManagerEventTypeCustom) {
+        if(event.event == NfcCustomEventWorkerUpdate) {
+            mf_ultralight_scene_key_recovery_update_view(instance);
+            consumed = true;
+        } else if(
+            (event.event == NfcCustomEventPollerSuccess) ||
+            (event.event == NfcCustomEventPollerFailure)) {
+            notification_message(
+                instance->notifications,
+                (event.event == NfcCustomEventPollerSuccess) ? &sequence_success :
+                                                               &sequence_error);
+            mf_ultralight_scene_key_recovery_update_view(instance);
+            consumed = true;
+        }
+    }
+
+    return consumed;
+}
+
+static void mf_ultralight_scene_key_recovery_on_exit(NfcApp* instance) {
+    if(instance->poller) {
+        nfc_poller_stop(instance->poller);
+        nfc_poller_free(instance->poller);
+        instance->poller = NULL;
+    }
+    nfc_blink_stop(instance);
+    widget_reset(instance->widget);
+
+    free(instance->mf_ultralight_c_recovery_context);
+    instance->mf_ultralight_c_recovery_context = NULL;
+}
+
+// ---- key_recovery_warn -------------------------------------------------
+
+static void
+    mf_ultralight_scene_key_recovery_warn_dialog_callback(DialogExResult result, void* context) {
+    NfcApp* nfc = context;
+    view_dispatcher_send_custom_event(nfc->view_dispatcher, result);
+}
+
+static void mf_ultralight_scene_key_recovery_warn_on_enter(NfcApp* nfc) {
+    DialogEx* dialog_ex = nfc->dialog_ex;
+
+    dialog_ex_set_context(dialog_ex, nfc);
+    dialog_ex_set_result_callback(
+        dialog_ex, mf_ultralight_scene_key_recovery_warn_dialog_callback);
+
+    // The cost has to be on this screen, not in the menu label: it is the last point where the
+    // card still has its key, and the only copy afterwards is a file on the SD card.
+    dialog_ex_set_header(dialog_ex, "Erases the key!", 64, 4, AlignCenter, AlignTop);
+    dialog_ex_set_text(
+        dialog_ex,
+        "Only the phone app\ncan get it back. If\nthat fails, the key\nis gone.",
+        4,
+        18,
+        AlignLeft,
+        AlignTop);
+    dialog_ex_set_left_button_text(dialog_ex, "Cancel");
+    dialog_ex_set_right_button_text(dialog_ex, "Continue");
+
+    view_dispatcher_switch_to_view(nfc->view_dispatcher, NfcViewDialogEx);
+}
+
+static bool mf_ultralight_scene_key_recovery_warn_on_event(NfcApp* nfc, SceneManagerEvent event) {
+    bool consumed = false;
+
+    if(event.type == SceneManagerEventTypeCustom) {
+        if(event.event == DialogExResultRight) {
+            scene_manager_next_scene(nfc->scene_manager, NfcSceneMfUltralightKeyRecovery);
+            consumed = true;
+        } else if(event.event == DialogExResultLeft) {
+            consumed = scene_manager_previous_scene(nfc->scene_manager);
+        }
+    }
+
+    return consumed;
+}
+
+static void mf_ultralight_scene_key_recovery_warn_on_exit(NfcApp* nfc) {
+    dialog_ex_reset(nfc->dialog_ex);
+}
+
 const NfcProtocolSupportExtraScene mf_ultralight_extra_scenes[MfUltralightExtraSceneNum] = {
     [MfUltralightExtraSceneCDictAttack] =
         {
@@ -825,6 +1230,18 @@ const NfcProtocolSupportExtraScene mf_ultralight_extra_scenes[MfUltralightExtraS
             .on_enter = mf_ultralight_scene_key_input_on_enter,
             .on_event = mf_ultralight_scene_key_input_on_event,
             .on_exit = mf_ultralight_scene_key_input_on_exit,
+        },
+    [MfUltralightExtraSceneKeyRecoveryWarn] =
+        {
+            .on_enter = mf_ultralight_scene_key_recovery_warn_on_enter,
+            .on_event = mf_ultralight_scene_key_recovery_warn_on_event,
+            .on_exit = mf_ultralight_scene_key_recovery_warn_on_exit,
+        },
+    [MfUltralightExtraSceneKeyRecovery] =
+        {
+            .on_enter = mf_ultralight_scene_key_recovery_on_enter,
+            .on_event = mf_ultralight_scene_key_recovery_on_event,
+            .on_exit = mf_ultralight_scene_key_recovery_on_exit,
         },
     [MfUltralightExtraSceneCapturePass] =
         {

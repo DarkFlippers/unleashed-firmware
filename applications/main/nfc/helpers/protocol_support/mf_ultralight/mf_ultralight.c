@@ -19,6 +19,7 @@ enum {
     SubmenuIndexWriteKeepKey, // ULC: write data pages, keep target card's existing key
     SubmenuIndexWriteCopyKey, // ULC: write all pages including key from source card
     SubmenuIndexRevealUid, // UL-AES Random ID: reveal the hidden real UID (all-zero UIDRetrKey)
+    SubmenuIndexRecoverKey, // ULC: recover a counterfeit's 3DES key (erases it; warns first)
 };
 
 enum {
@@ -318,6 +319,16 @@ static void nfc_scene_read_and_saved_menu_on_enter_mf_ultralight(NfcApp* instanc
                 nfc_protocol_support_common_submenu_callback,
                 instance);
         }
+        // UL-C only: the attack is 3DES-specific, and it refuses any card whose nonce generator
+        // it cannot prove is weak, so offering it on a genuine card costs nothing.
+        if(data->type == MfUltralightTypeMfulC) {
+            submenu_add_item(
+                submenu,
+                "Recover Key",
+                SubmenuIndexRecoverKey,
+                nfc_protocol_support_common_submenu_callback,
+                instance);
+        }
     }
 
     // Random ID cards (4-byte UID starting 0x08) hide the real static UID; offer an explicit reveal
@@ -425,6 +436,9 @@ static bool nfc_scene_read_and_saved_menu_on_event_mf_ultralight(
                     scene_manager_next_scene(instance->scene_manager, dict_scene);
                 }
             }
+            consumed = true;
+        } else if(event.event == SubmenuIndexRecoverKey) {
+            scene_manager_next_scene(instance->scene_manager, NfcSceneMfUltralightKeyRecoveryWarn);
             consumed = true;
         } else if(event.event == SubmenuIndexWriteKeepKey) {
             instance->mf_ultralight_c_write_context.copy_key = false;

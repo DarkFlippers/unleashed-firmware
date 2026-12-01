@@ -67,6 +67,25 @@ extern "C" {
 #define MF_ULTRALIGHT_C_RECOVERY_PRNG_CLEAR   (39)
 
 /**
+ * @brief Buffer size for the fingerprint probe exchange.
+ *
+ * Generous for frames whose longest legitimate answer is 11 bytes, because these probes exist to
+ * provoke undocumented replies out of counterfeit silicon. A reply that still does not fit is
+ * reported by the poller rather than truncated, so this only decides how much of an unexpected
+ * answer can be inspected.
+ */
+#define MF_ULTRALIGHT_C_RECOVERY_PROBE_BUFFER_SIZE (64)
+
+/**
+ * @brief Frame waiting time for the fingerprint probes, in carrier cycles.
+ *
+ * Matches the UL-C poller's own standard FWT. The default ISO14443-3A listen timeout is ~50x
+ * shorter and the authentication frames these probes use simply time out under it - the card
+ * needs the time to run its 3DES. Measured against a USCUID-UL, not derived.
+ */
+#define MF_ULTRALIGHT_C_RECOVERY_FWT_FC (60000)
+
+/**
  * @brief AUTH0 at or above this leaves the key pages writable without authenticating.
  *
  * Deliberately stricter than the Proxmark3 client's 0x2F: that value leaves only pages
