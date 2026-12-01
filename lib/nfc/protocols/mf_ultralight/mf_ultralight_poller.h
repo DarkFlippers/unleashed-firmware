@@ -131,6 +131,22 @@ MfUltralightError mf_ultralight_poller_authenticate_end(
     uint8_t* response);
 
 /**
+ * @brief Largest frame mf_ultralight_poller_c_probe_raw() can send, CRC included.
+ *
+ * Bounded by the poller's own transmit buffer.
+ */
+#define MF_ULTRALIGHT_C_PROBE_TX_MAX (62)
+
+/**
+ * @brief Receive capacity mf_ultralight_poller_c_probe_raw() requires of its caller.
+ *
+ * The raw path writes straight into the caller's buffer with no capacity check of its own, and
+ * the HAL will hand over as much as it staged, so the buffer has to be able to take a full
+ * frame from a card that answers with something nobody expected.
+ */
+#define MF_ULTRALIGHT_C_PROBE_RX_CAPACITY (256)
+
+/**
  * @brief Read one UL-C authentication nonce without knowing the key.
  *
  * Must ONLY be used inside the callback function.
@@ -141,8 +157,17 @@ MfUltralightError mf_ultralight_poller_authenticate_end(
  * whose key is unknown - which is the only thing the counterfeit key-recovery attack needs from
  * the card, and also the primitive for sampling a card's nonce generator.
  *
+ * mf_ultralight_poller_authentication_test() performs the same exchange and discards the nonce;
+ * this is the variant that keeps it.
+ *
+ * To sample the generator, the field must be dropped between draws (NfcCommandReset): the nonce
+ * generator is only reset by a power cycle, so draws taken inside one field session say nothing
+ * about whether the card repeats.
+ *
  * @param[in, out] instance pointer to the instance to be used in the transaction.
- * @param[out] enc_rnd_b buffer of MF_ULTRALIGHT_C_AUTH_RND_BLOCK_SIZE bytes for ek(RndB).
+ * @param[out] enc_rnd_b buffer of MF_ULTRALIGHT_C_AUTH_RND_BLOCK_SIZE bytes for ek(RndB). Zeroed
+ *             on failure, so a caller that ignores the return value cannot mistake a stale or
+ *             uninitialised buffer for a nonce the card actually sent.
  * @return MfUltralightErrorNone on success, an error code on failure.
  */
 MfUltralightError
@@ -154,19 +179,21 @@ MfUltralightError
  * Must ONLY be used inside the callback function.
  *
  * Exists for the counterfeit fingerprint probes and nothing else. A USCUID-UL answers a
- * malformed AUTHENTICATE (a bare 0x1A with no CRC) with a deliberately *wrong* CRC, and that
- * wrong CRC is the signature identifying the clone variant.
- * iso14443_3a_poller_send_standard_frame() checks the response CRC and would report
- * Iso14443_3aErrorWrongCrc, losing the signature, so this goes over the raw txrx path and
- * returns the frame with its CRC bytes still attached for the caller to inspect.
+ * malformed AUTHENTICATE (a bare 0x1A with no CRC) with a deliberately *wrong* CRC; XOR-ed
+ * against the correct CRC over the same bytes, it yields a per-variant constant that identifies
+ * the clone. iso14443_3a_poller_send_standard_frame() rejects such a frame as
+ * Iso14443_3aErrorWrongCrc (the bytes do reach the caller's buffer, but the error is all a
+ * caller sees), so this goes over the raw txrx path, which neither appends nor checks a CRC, and
+ * leaves the response's CRC bytes in place for the caller to inspect.
  *
  * @param[in, out] instance pointer to the instance to be used in the transaction.
  * @param[in] cmd frame to send, without CRC.
- * @param[in] cmd_len length of @p cmd in bytes.
+ * @param[in] cmd_len length of @p cmd in bytes, at most MF_ULTRALIGHT_C_PROBE_TX_MAX.
  * @param[in] append_crc true to append a CRC to the outgoing frame, false to send it as-is.
- * @param[out] rx_data buffer for the response, CRC bytes included.
- * @param[in] rx_capacity size of @p rx_data in bytes.
- * @param[out] rx_len number of bytes written to @p rx_data.
+ * @param[out] rx_buffer response, CRC bytes included; reset before use. Its capacity must be at
+ *             least MF_ULTRALIGHT_C_PROBE_RX_CAPACITY bytes. A card that rejects the probe
+ *             answers with a 4-bit NAK, which arrives as one byte with a bit count of 4; a card
+ *             that does not answer at all yields MfUltralightErrorTimeout.
  * @return MfUltralightErrorNone on success, an error code on failure.
  */
 MfUltralightError mf_ultralight_poller_c_probe_raw(
@@ -174,9 +201,7 @@ MfUltralightError mf_ultralight_poller_c_probe_raw(
     const uint8_t* cmd,
     size_t cmd_len,
     bool append_crc,
-    uint8_t* rx_data,
-    size_t rx_capacity,
-    size_t* rx_len);
+    BitBuffer* rx_buffer);
 
 /**
  * @brief Read page from card.
