@@ -319,16 +319,23 @@ static void nfc_scene_read_and_saved_menu_on_enter_mf_ultralight(NfcApp* instanc
                 nfc_protocol_support_common_submenu_callback,
                 instance);
         }
-        // UL-C only: the attack is 3DES-specific, and it refuses any card whose nonce generator
-        // it cannot prove is weak, so offering it on a genuine card costs nothing.
-        if(data->type == MfUltralightTypeMfulC) {
-            submenu_add_item(
-                submenu,
-                "Recover Key",
-                SubmenuIndexRecoverKey,
-                nfc_protocol_support_common_submenu_callback,
-                instance);
-        }
+    }
+
+    // UL-C only: the attack is 3DES-specific. Deliberately NOT inside the is_locked block
+    // above - the attack needs AUTH0 >= 0x30, i.e. a card with nothing read-protected, which is
+    // exactly the card that reads end to end and so is never "locked". Gating on is_locked
+    // would hide the entry from every card it works on.
+    //
+    // Offering it this widely is safe because the scene refuses before writing anything unless
+    // the generator is provably weak, so a genuine card cannot be damaged - though it does sit
+    // through the draw test before being refused.
+    if(data->type == MfUltralightTypeMfulC) {
+        submenu_add_item(
+            submenu,
+            "Recover Key",
+            SubmenuIndexRecoverKey,
+            nfc_protocol_support_common_submenu_callback,
+            instance);
     }
 
     // Random ID cards (4-byte UID starting 0x08) hide the real static UID; offer an explicit reveal

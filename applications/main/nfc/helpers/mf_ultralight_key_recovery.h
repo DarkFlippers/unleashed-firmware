@@ -71,17 +71,22 @@ extern "C" {
  *
  * Generous for frames whose longest legitimate answer is 11 bytes, because these probes exist to
  * provoke undocumented replies out of counterfeit silicon. A reply that still does not fit is
- * reported by the poller rather than truncated, so this only decides how much of an unexpected
- * answer can be inspected.
+ * reported as an error and discarded whole - nothing partial is ever inspected - so this decides
+ * whether an unexpected answer can be looked at at all.
  */
 #define MF_ULTRALIGHT_C_RECOVERY_PROBE_BUFFER_SIZE (64)
 
 /**
  * @brief Frame waiting time for the fingerprint probes, in carrier cycles.
  *
- * Matches the UL-C poller's own standard FWT. The default ISO14443-3A listen timeout is ~50x
- * shorter and the authentication frames these probes use simply time out under it - the card
- * needs the time to run its 3DES. Measured against a USCUID-UL, not derived.
+ * Copied from MF_ULTRALIGHT_POLLER_STANDARD_FWT_FC in
+ * lib/nfc/protocols/mf_ultralight/mf_ultralight_poller_i.h, which is private to the poller, so
+ * this duplicate cannot be tied to it by a static_assert and will not notice if that value
+ * changes. The poller's figure is authoritative; keep them equal.
+ *
+ * Why it has to be this long: the ~50x shorter ISO14443-3A listen timeout the stack passes by
+ * default makes these authentication frames time out outright, because the card needs the time
+ * to run its 3DES. Confirmed against a USCUID-UL.
  */
 #define MF_ULTRALIGHT_C_RECOVERY_FWT_FC (60000)
 

@@ -206,24 +206,27 @@ const char* mf_ultralight_c_recovery_gate_message(MfUltralightCRecoveryGate gate
     // No default arm: this returns NULL for exactly one value, and NULL is what a caller reads
     // as "nothing to report, go ahead". A new refusal added to the enum must break the build
     // here rather than silently become an authorisation to erase a key.
+    // Every refusal says the key is untouched. The gate runs before any page is written, so all
+    // of these mean nothing happened - and read next to a warning screen that just said "the key
+    // is gone", a bare "not recoverable" reads as if the card had already been destroyed.
     switch(gate) {
     case MfUltralightCRecoveryGateOk:
         return NULL;
     case MfUltralightCRecoveryGateUnknown:
-        return "Card was not checked.\nRefusing to erase the key.";
+        return "Card was not checked.\nKey NOT erased.";
     case MfUltralightCRecoveryGateReadFailed:
-        return "Card did not answer fully.\nIt may be reader-locked.";
+        return "Card will not show its\nconfiguration.\nKey NOT erased.";
     case MfUltralightCRecoveryGateKeyLocked:
-        return "Key pages are locked\nby OTP. Not recoverable.";
+        return "Key pages are OTP-locked.\nAttack cannot run.\nKey NOT erased.";
     case MfUltralightCRecoveryGateAuth0Protected:
-        return "AUTH0 protects the key.\nNeeds a reader unlock first.";
+        return "AUTH0 protects the key.\nNeeds a reader unlock.\nKey NOT erased.";
     case MfUltralightCRecoveryGatePrngGenuine:
-        return "Genuine card: nonces\ndo not repeat. No attack.";
+        return "Genuine card: nonces do\nnot repeat. No attack.\nKey NOT erased.";
     case MfUltralightCRecoveryGatePrngInconclusive:
-        return "Could not prove weak RNG.\nRefusing to erase the key.";
+        return "Could not prove weak RNG.\nKey NOT erased.";
     }
 
-    return "Unrecognised card state.\nRefusing to erase the key.";
+    return "Unrecognised card state.\nKey NOT erased.";
 }
 
 void mf_ultralight_c_recovery_data_init(
