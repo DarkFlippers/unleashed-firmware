@@ -131,6 +131,54 @@ MfUltralightError mf_ultralight_poller_authenticate_end(
     uint8_t* response);
 
 /**
+ * @brief Read one UL-C authentication nonce without knowing the key.
+ *
+ * Must ONLY be used inside the callback function.
+ *
+ * Sends AUTHENTICATE part 1 (0x1A 0x00) and hands back the card's encrypted nonce ek(RndB)
+ * verbatim, leaving the authentication deliberately unfinished. Unlike
+ * mf_ultralight_poller_authenticate_start(), no key is involved, so this works against a card
+ * whose key is unknown - which is the only thing the counterfeit key-recovery attack needs from
+ * the card, and also the primitive for sampling a card's nonce generator.
+ *
+ * @param[in, out] instance pointer to the instance to be used in the transaction.
+ * @param[out] enc_rnd_b buffer of MF_ULTRALIGHT_C_AUTH_RND_BLOCK_SIZE bytes for ek(RndB).
+ * @return MfUltralightErrorNone on success, an error code on failure.
+ */
+MfUltralightError
+    mf_ultralight_poller_c_read_auth_nonce(MfUltralightPoller* instance, uint8_t* enc_rnd_b);
+
+/**
+ * @brief Exchange a raw frame with the card, without validating the response CRC.
+ *
+ * Must ONLY be used inside the callback function.
+ *
+ * Exists for the counterfeit fingerprint probes and nothing else. A USCUID-UL answers a
+ * malformed AUTHENTICATE (a bare 0x1A with no CRC) with a deliberately *wrong* CRC, and that
+ * wrong CRC is the signature identifying the clone variant.
+ * iso14443_3a_poller_send_standard_frame() checks the response CRC and would report
+ * Iso14443_3aErrorWrongCrc, losing the signature, so this goes over the raw txrx path and
+ * returns the frame with its CRC bytes still attached for the caller to inspect.
+ *
+ * @param[in, out] instance pointer to the instance to be used in the transaction.
+ * @param[in] cmd frame to send, without CRC.
+ * @param[in] cmd_len length of @p cmd in bytes.
+ * @param[in] append_crc true to append a CRC to the outgoing frame, false to send it as-is.
+ * @param[out] rx_data buffer for the response, CRC bytes included.
+ * @param[in] rx_capacity size of @p rx_data in bytes.
+ * @param[out] rx_len number of bytes written to @p rx_data.
+ * @return MfUltralightErrorNone on success, an error code on failure.
+ */
+MfUltralightError mf_ultralight_poller_c_probe_raw(
+    MfUltralightPoller* instance,
+    const uint8_t* cmd,
+    size_t cmd_len,
+    bool append_crc,
+    uint8_t* rx_data,
+    size_t rx_capacity,
+    size_t* rx_len);
+
+/**
  * @brief Read page from card.
  *
  * Must ONLY be used inside the callback function.

@@ -4,6 +4,7 @@
 #include <furi.h>
 #include <furi_hal_random.h>
 #include <mbedtls/aes.h>
+#include <nfc/helpers/iso14443_crc.h>
 
 #define TAG "MfUltralightPoller"
 
@@ -114,6 +115,72 @@ MfUltralightError mf_ultralight_poller_authentication_test(MfUltralightPoller* i
     uint8_t dummy[MF_ULTRALIGHT_C_AUTH_RND_BLOCK_SIZE];
     return mf_ultralight_poller_send_authenticate_cmd(
         instance, auth_cmd, sizeof(auth_cmd), true, dummy);
+}
+
+MfUltralightError
+    mf_ultralight_poller_c_read_auth_nonce(MfUltralightPoller* instance, uint8_t* enc_rnd_b) {
+    furi_check(instance);
+    furi_check(enc_rnd_b);
+
+    // Same first pass as the real authentication, but the nonce is handed back instead of
+    // being decrypted, and no second pass follows. The card is left mid-authentication; the
+    // caller is expected to drop the field, which is also what resets the nonce generator.
+    uint8_t auth_cmd[2] = {MF_ULTRALIGHT_CMD_AUTH, 0x00};
+    return mf_ultralight_poller_send_authenticate_cmd(
+        instance, auth_cmd, sizeof(auth_cmd), true, enc_rnd_b);
+}
+
+MfUltralightError mf_ultralight_poller_c_probe_raw(
+    MfUltralightPoller* instance,
+    const uint8_t* cmd,
+    size_t cmd_len,
+    bool append_crc,
+    uint8_t* rx_data,
+    size_t rx_capacity,
+    size_t* rx_len) {
+    furi_check(instance);
+    furi_check(cmd);
+    furi_check(cmd_len > 0);
+    furi_check(rx_data);
+    furi_check(rx_capacity > 0);
+    furi_check(rx_len);
+
+    *rx_len = 0;
+
+    bit_buffer_copy_bytes(instance->tx_buffer, cmd, cmd_len);
+    if(append_crc) {
+        iso14443_crc_append(Iso14443CrcTypeA, instance->tx_buffer);
+    }
+
+    MfUltralightError ret = MfUltralightErrorNone;
+    do {
+        // Raw path on purpose: it neither appends nor verifies a CRC, so a response carrying a
+        // deliberately broken one still reaches the caller intact.
+        Iso14443_3aError error = iso14443_3a_poller_txrx(
+            instance->iso14443_3a_poller,
+            instance->tx_buffer,
+            instance->rx_buffer,
+            MF_ULTRALIGHT_POLLER_STANDARD_FWT_FC);
+        if(error != Iso14443_3aErrorNone) {
+            ret = mf_ultralight_process_error(error);
+            break;
+        }
+
+        const size_t size = bit_buffer_get_size_bytes(instance->rx_buffer);
+        if(size > rx_capacity) {
+            ret = MfUltralightErrorProtocol;
+            break;
+        }
+        // A card that rejects the probe answers with a 4-bit NAK rather than a frame, which
+        // lands here as a zero-length (or single-byte) response. That is a valid outcome of a
+        // fingerprint probe, not an error - the caller decides what the length means.
+        if(size > 0) {
+            bit_buffer_write_bytes(instance->rx_buffer, rx_data, size);
+        }
+        *rx_len = size;
+    } while(false);
+
+    return ret;
 }
 
 MfUltralightError mf_ultralight_poller_authenticate_start(
