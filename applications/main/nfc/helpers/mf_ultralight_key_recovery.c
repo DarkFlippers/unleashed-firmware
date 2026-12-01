@@ -41,6 +41,22 @@ static const char* mf_ultralight_c_recovery_nonce_keys[MF_ULTRALIGHT_C_RECOVERY_
     "Challenge 0",
 };
 
+bool mf_ultralight_c_recovery_classify_feiju(
+    const uint8_t* rx,
+    size_t rx_len,
+    MfUltralightCRecoveryChip* chip) {
+    furi_check(rx);
+    furi_check(chip);
+
+    // 0xAF is the AUTHENTICATE part 1 answer code; the protocol headers name the AES variant's
+    // response sizes but not the code itself.
+    if(rx_len != MF_ULTRALIGHT_C_RECOVERY_PROBE_RESP_SIZE) return false;
+    if(rx[0] != 0xAF) return false;
+
+    *chip = MfUltralightCRecoveryChipFeijuFj8010;
+    return true;
+}
+
 bool mf_ultralight_c_recovery_nonce_is_zero(const uint8_t* nonce) {
     furi_check(nonce);
 
@@ -186,20 +202,7 @@ MfUltralightCRecoveryGate
     return MfUltralightCRecoveryGateOk;
 }
 
-MfUltralightCRecoveryGate mf_ultralight_c_recovery_gate(
-    const uint8_t* config_pages,
-    size_t config_len,
-    MfUltralightCRecoveryPrng prng,
-    uint8_t wiped_pages) {
-    const MfUltralightCRecoveryGate config_gate =
-        mf_ultralight_c_recovery_gate_config(config_pages, config_len);
-    if(!mf_ultralight_c_recovery_gate_is_ok(config_gate)) return config_gate;
-
-    // Once a page is zeroed the decision has already been made, and the only route back is to
-    // finish collecting. Refusing a resume because this session's draws were flaky would strand
-    // the card with a half-erased key, so the generator check only guards the first step.
-    if(wiped_pages > 0) return MfUltralightCRecoveryGateOk;
-
+MfUltralightCRecoveryGate mf_ultralight_c_recovery_gate_prng(MfUltralightCRecoveryPrng prng) {
     switch(prng) {
     case MfUltralightCRecoveryPrngWeak:
         return MfUltralightCRecoveryGateOk;
@@ -207,10 +210,12 @@ MfUltralightCRecoveryGate mf_ultralight_c_recovery_gate(
         return MfUltralightCRecoveryGatePrngGenuine;
     case MfUltralightCRecoveryPrngNotAvailable:
     case MfUltralightCRecoveryPrngInconclusive:
-    default:
-        // Erasing a card we cannot prove is attackable risks destroying a genuine one.
         return MfUltralightCRecoveryGatePrngInconclusive;
     }
+
+    // No default arm above, so a verdict added to the enum breaks the build rather than
+    // silently authorising an erase.
+    return MfUltralightCRecoveryGateUnknown;
 }
 
 bool mf_ultralight_c_recovery_gate_is_ok(MfUltralightCRecoveryGate gate) {
@@ -528,19 +533,6 @@ bool mf_ultralight_c_recovery_delete(const uint8_t* uid, size_t uid_len) {
     return removed;
 }
 
-void mf_ultralight_c_key_swap_order(const uint8_t* in, uint8_t* out) {
-    furi_check(in);
-    furi_check(out);
-    // Through a local copy, so in and out may be the same buffer.
-    uint8_t swapped[MF_ULTRALIGHT_C_RESTORE_KEY_SIZE];
-    const size_t half = sizeof(swapped) / 2;
-    for(size_t i = 0; i < half; i++) {
-        swapped[i] = in[half - 1 - i];
-        swapped[half + i] = in[sizeof(swapped) - 1 - i];
-    }
-    memcpy(out, swapped, sizeof(swapped));
-}
-
 /** Builds the path of a card's restore file. */
 static void mf_ultralight_c_restore_path(FuriString* path, const uint8_t* uid, size_t uid_len) {
     mf_ultralight_c_recovery_path(path, MF_ULTRALIGHT_C_RESTORE_FOLDER, uid, uid_len);
@@ -554,7 +546,12 @@ bool mf_ultralight_c_restore_exists(const uint8_t* uid, size_t uid_len) {
     FuriString* path = furi_string_alloc();
     mf_ultralight_c_restore_path(path, uid, uid_len);
 
-    const bool exists = storage_common_exists(storage, furi_string_get_cstr(path));
+    // A storage error counts as present: the entry then leads to a screen that can say what
+    // went wrong, where hiding it would leave the user holding a card whose key is on an SD
+    // that merely failed to mount, with nothing to click.
+    FileInfo info;
+    const FS_Error stat_error = storage_common_stat(storage, furi_string_get_cstr(path), &info);
+    const bool exists = (stat_error != FSE_NOT_EXIST);
 
     furi_string_free(path);
     furi_record_close(RECORD_STORAGE);
@@ -575,7 +572,22 @@ MfUltralightCRestoreLoad
     MfUltralightCRestoreLoad result = MfUltralightCRestoreLoadNone;
 
     do {
-        if(!storage_common_exists(storage, furi_string_get_cstr(path))) break;
+        // Not storage_common_exists(): that folds "no SD card" and "corrupt filesystem" in with
+        // "no such file", and this function's answer decides whether the user is told to go and
+        // re-run a destructive crack. An unmounted card must not read as "no key here".
+        FileInfo info;
+        const FS_Error stat_error =
+            storage_common_stat(storage, furi_string_get_cstr(path), &info);
+        if(stat_error == FSE_NOT_EXIST) break;
+        if(stat_error != FSE_OK) {
+            FURI_LOG_E(
+                TAG,
+                "Cannot stat %s: %s",
+                furi_string_get_cstr(path),
+                storage_error_get_desc(stat_error));
+            result = MfUltralightCRestoreLoadDamaged;
+            break;
+        }
 
         // Past here the app has written something for this card, so every refusal below is a
         // damaged file rather than "not cracked yet": reporting absence would tell the user to
@@ -614,9 +626,18 @@ MfUltralightCRestoreLoad
             break;
         }
 
-        uint8_t loaded[MF_ULTRALIGHT_C_RESTORE_KEY_SIZE] = {};
+        uint8_t loaded[MF_ULTRALIGHT_C_AUTH_DES_KEY_SIZE] = {};
         if(!flipper_format_read_hex(ff, "Key", loaded, sizeof(loaded))) {
             FURI_LOG_E(TAG, "Missing Key");
+            break;
+        }
+
+        // An empty key is the one wrong answer the card cannot refute: the attack leaves all
+        // four key pages zeroed, so writing zeros and authenticating with them succeeds, and
+        // the restore would then delete the challenges as if the real key had been recovered.
+        static const uint8_t empty[MF_ULTRALIGHT_C_AUTH_DES_KEY_SIZE] = {};
+        if(memcmp(loaded, empty, sizeof(empty)) == 0) {
+            FURI_LOG_E(TAG, "Restore file carries an empty key");
             break;
         }
 

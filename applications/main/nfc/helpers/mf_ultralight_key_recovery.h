@@ -202,6 +202,23 @@ bool mf_ultralight_c_recovery_classify_uscuid(
     MfUltralightCRecoveryChip* chip);
 
 /**
+ * @brief Identify a Feiju FJ8010 from its answer to a CRC-correct 0x1A 0x2F probe.
+ *
+ * A well-formed authentication response to a frame that names a key page is not something a
+ * genuine card does. Beside the USCUID test so that every verdict this module can reach is
+ * written in one place.
+ *
+ * @param[in] rx response bytes, CRC included, exactly as the card sent them.
+ * @param[in] rx_len length of @p rx.
+ * @param[out] chip written only when true is returned.
+ * @return true if @p rx identifies a Feiju FJ8010.
+ */
+bool mf_ultralight_c_recovery_classify_feiju(
+    const uint8_t* rx,
+    size_t rx_len,
+    MfUltralightCRecoveryChip* chip);
+
+/**
  * @brief Classify a card's nonce generator from a set of draws.
  *
  * Each nonce must come from a separate field session, otherwise the generator is never reset and
@@ -243,23 +260,17 @@ MfUltralightCRecoveryGate
     mf_ultralight_c_recovery_gate_config(const uint8_t* config_pages, size_t config_len);
 
 /**
- * @brief Decide whether the card may be erased.
+ * @brief Decide whether the card's generator allows erasing its key.
  *
- * @param[in] config_pages 16 bytes: pages 0x28..0x2B as a single READ returns them. The caller
- *            must check the read's own error first; a short buffer here is reported as
- *            MfUltralightCRecoveryGateReadFailed rather than trusted.
- * @param[in] config_len length of @p config_pages.
+ * The other half of the gate, for a caller that has already cleared
+ * mf_ultralight_c_recovery_gate_config(). A card part way through an erase does not come back
+ * here: finishing the collection is its only way back, so the caller resumes it without
+ * re-earning this verdict.
+ *
  * @param[in] prng verdict from mf_ultralight_c_recovery_prng_verdict().
- * @param[in] wiped_pages how many key pages are already zeroed. Non-zero relaxes the generator
- *            check: an unprovable generator must not strand a card that is already half erased,
- *            since the only way back is to finish collecting.
  * @return MfUltralightCRecoveryGateOk, or the reason to stop.
  */
-MfUltralightCRecoveryGate mf_ultralight_c_recovery_gate(
-    const uint8_t* config_pages,
-    size_t config_len,
-    MfUltralightCRecoveryPrng prng,
-    uint8_t wiped_pages);
+MfUltralightCRecoveryGate mf_ultralight_c_recovery_gate_prng(MfUltralightCRecoveryPrng prng);
 
 /** @brief True only for the one gate value that permits erasing the key. */
 bool mf_ultralight_c_recovery_gate_is_ok(MfUltralightCRecoveryGate gate);
@@ -341,32 +352,43 @@ bool mf_ultralight_c_recovery_save(const MfUltralightCRecoveryData* data);
 bool mf_ultralight_c_recovery_delete(const uint8_t* uid, size_t uid_len);
 
 /**
- * @brief Folder holding one restore file per card, named "<UID>.nfc", written by the app.
+ * @brief Folder holding one restore file per card, named "<UID>.nfc".
+ *
+ * The companion app's half of the handover: it cracks a challenge file and leaves the key here.
+ * Nothing in this firmware writes one, so until that app exists the file is placed by hand.
  *
  * Separate from the challenge folder on purpose: the app only ever creates files here, so it
  * never has to rewrite the one file that is an erased card's only way back.
+ *
+ * The format is a FlipperFormat file, and the reader accepts exactly this:
+ *
+ *     Filetype: Flipper Ultralight-C key restore
+ *     Version: 1
+ *     UID len: 7
+ *     UID: 04 15 91 0A 59 96 12
+ *     Key: 42 52 45 41 4B 4D 45 49 46 59 4F 55 43 41 4E 21
+ *
+ * UID must match both the filename and the card. Key is 16 bytes in authentication order, i.e.
+ * what the brute force recovers and what the dictionary stores - see
+ * mf_ultralight_3des_key_swap_order() for the order the card's own pages use.
  */
 #define MF_ULTRALIGHT_C_RESTORE_FOLDER EXT_PATH("nfc/.ulc_restore")
 
-/**
- * @brief The 2TDEA key exactly as it sits in pages 0x2C..0x2F.
- *
- * Same byte order as mf_ultralight_3des_get_key() and as the Ultralight-C key dictionary, so a
- * key that authenticates here is a key the dictionary can reuse verbatim.
- */
-#define MF_ULTRALIGHT_C_RESTORE_KEY_SIZE                                    \
-    ((MF_ULTRALIGHT_C_KEY_PAGE_LAST - MF_ULTRALIGHT_C_KEY_PAGE_FIRST + 1) * \
-     MF_ULTRALIGHT_PAGE_SIZE)
+/** @brief Key pages to write, i.e. how many steps the write takes. */
+#define MF_ULTRALIGHT_C_RESTORE_KEY_PAGES \
+    (MF_ULTRALIGHT_C_KEY_PAGE_LAST - MF_ULTRALIGHT_C_KEY_PAGE_FIRST + 1)
 
 /** @brief Outcome of looking for a card's restore file. */
 typedef enum {
     MfUltralightCRestoreLoadNone = 0, /**< No file: the app has not delivered a key yet. */
     MfUltralightCRestoreLoadOk, /**< Key read and its UID matches the card. */
     /**
-     * @brief A file for this card exists but could not be used.
+     * @brief A file for this card exists but could not be used, or storage would not say.
      *
-     * Unreadable, wrong version, or carrying another card's UID. Nothing is written: a key from
-     * a file like this would lock the card with something nobody can reproduce.
+     * Unreadable, wrong version, carrying another card's UID, or missing its Key. Also an empty
+     * key, which an erased card would accept and prove, destroying the challenges that are the
+     * only way to the real one. Nothing is written: a key from a file like this would lock the
+     * card with something nobody can reproduce.
      */
     MfUltralightCRestoreLoadDamaged,
 } MfUltralightCRestoreLoad;
@@ -382,27 +404,13 @@ bool mf_ultralight_c_restore_exists(const uint8_t* uid, size_t uid_len);
 /**
  * @brief Read the key the app recovered for this card.
  *
- * @param[out] key MF_ULTRALIGHT_C_RESTORE_KEY_SIZE bytes, written only on
+ * @param[out] key MF_ULTRALIGHT_C_AUTH_DES_KEY_SIZE bytes, written only on
  *             MfUltralightCRestoreLoadOk.
  * @param[in] uid UID of the presented card.
  * @param[in] uid_len length of @p uid.
  */
 MfUltralightCRestoreLoad
     mf_ultralight_c_restore_load(uint8_t* key, const uint8_t* uid, size_t uid_len);
-
-/**
- * @brief Lay a 2TDEA key out the way the card stores it, or read it back.
- *
- * Pages 0x2C..0x2F hold each 8-byte half of the key in descending byte order (MF0ICU2 7.5.6), so
- * the bytes that authenticate are not the bytes the pages hold. Writing a key without this
- * leaves a card that answers every authentication with a NAK and no indication why.
- *
- * The transform is its own inverse, so the same call converts in both directions.
- *
- * @param[in] in MF_ULTRALIGHT_C_RESTORE_KEY_SIZE bytes.
- * @param[out] out MF_ULTRALIGHT_C_RESTORE_KEY_SIZE bytes; may be the same buffer as @p in.
- */
-void mf_ultralight_c_key_swap_order(const uint8_t* in, uint8_t* out);
 
 /**
  * @brief Delete a card's restore file.
