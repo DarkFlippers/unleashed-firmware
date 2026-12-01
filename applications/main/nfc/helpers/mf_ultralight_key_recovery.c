@@ -14,9 +14,6 @@
 /** The live file plus this suffix; see mf_ultralight_c_recovery_save(). */
 #define MF_ULTRALIGHT_C_RECOVERY_TMP_SUFFIX ".tmp"
 
-/** A READ of the first config page returns four pages. */
-#define MF_ULTRALIGHT_C_RECOVERY_CONFIG_SIZE (4 * MF_ULTRALIGHT_PAGE_SIZE)
-
 /** A USCUID-UL authentication response, plus the CRC the card appends to it. */
 #define MF_ULTRALIGHT_C_RECOVERY_PROBE_BODY_SIZE MF_ULTRALIGHT_C_AUTH_RESPONSE_SIZE
 #define MF_ULTRALIGHT_C_RECOVERY_PROBE_RESP_SIZE \
@@ -41,7 +38,9 @@ static const char* mf_ultralight_c_recovery_nonce_keys[MF_ULTRALIGHT_C_RECOVERY_
     "Challenge 0",
 };
 
-static bool mf_ultralight_c_recovery_nonce_is_zero(const uint8_t* nonce) {
+bool mf_ultralight_c_recovery_nonce_is_zero(const uint8_t* nonce) {
+    furi_check(nonce);
+
     static const uint8_t zero[MF_ULTRALIGHT_C_RECOVERY_NONCE_SIZE] = {};
     return memcmp(nonce, zero, sizeof(zero)) == 0;
 }
@@ -158,11 +157,8 @@ MfUltralightCRecoveryPrng
                                                             MfUltralightCRecoveryPrngInconclusive;
 }
 
-MfUltralightCRecoveryGate mf_ultralight_c_recovery_gate(
-    const uint8_t* config_pages,
-    size_t config_len,
-    MfUltralightCRecoveryPrng prng,
-    uint8_t wiped_pages) {
+MfUltralightCRecoveryGate
+    mf_ultralight_c_recovery_gate_config(const uint8_t* config_pages, size_t config_len) {
     furi_check(config_pages || config_len == 0);
 
     if(config_len < MF_ULTRALIGHT_C_RECOVERY_CONFIG_SIZE) {
@@ -179,6 +175,18 @@ MfUltralightCRecoveryGate mf_ultralight_c_recovery_gate(
     if(config_pages[MF_ULTRALIGHT_C_CFG_AUTH0_OFFSET] < MF_ULTRALIGHT_C_RECOVERY_AUTH0_OPEN) {
         return MfUltralightCRecoveryGateAuth0Protected;
     }
+
+    return MfUltralightCRecoveryGateOk;
+}
+
+MfUltralightCRecoveryGate mf_ultralight_c_recovery_gate(
+    const uint8_t* config_pages,
+    size_t config_len,
+    MfUltralightCRecoveryPrng prng,
+    uint8_t wiped_pages) {
+    const MfUltralightCRecoveryGate config_gate =
+        mf_ultralight_c_recovery_gate_config(config_pages, config_len);
+    if(!mf_ultralight_c_recovery_gate_is_ok(config_gate)) return config_gate;
 
     // Once a page is zeroed the decision has already been made, and the only route back is to
     // finish collecting. Refusing a resume because this session's draws were flaky would strand

@@ -8,6 +8,16 @@ extern "C" {
 #endif
 
 /**
+ * @brief Frame waiting time the poller allows for a card's answer, in carrier cycles.
+ *
+ * ~50x the ISO14443-3A frame delay the stack passes by default, because a UL-C needs that long
+ * to run its 3DES: the AUTHENTICATE frames time out outright under the default. Public so that
+ * callers driving the poller through mf_ultralight_poller_send_frame() can use the same timing
+ * rather than copying the number.
+ */
+#define MF_ULTRALIGHT_POLLER_STANDARD_FWT_FC (60000)
+
+/**
  * @brief MfUltralightPoller opaque type definition.
  */
 typedef struct MfUltralightPoller MfUltralightPoller;

@@ -804,6 +804,10 @@ static void mf_ultralight_scene_aes_dict_attack_warn_on_exit(NfcApp* nfc) {
 // Collects the challenges a companion app needs to brute-force a counterfeit UL-C's 3DES key.
 // The collection erases that key; everything about why, and the rules for when it is allowed,
 // is in mf_ultralight_key_recovery.h.
+//
+// These budgets pace one loop driven by a human holding a card to an antenna, so they are this
+// scene's policy and carry its prefix - unlike the thresholds in mf_ultralight_key_recovery.h,
+// which describe the card.
 
 /**
  * @brief Transient failures allowed per step before giving up.
@@ -811,7 +815,7 @@ static void mf_ultralight_scene_aes_dict_attack_warn_on_exit(NfcApp* nfc) {
  * Only for errors a steadier hand could fix. A card that answers and refuses is failed at once:
  * retrying it is indistinguishable on screen from "keep the card still" and never succeeds.
  */
-#define MF_ULTRALIGHT_C_RECOVERY_MAX_RETRIES (10)
+#define KEY_RECOVERY_MAX_RETRIES (10)
 
 /**
  * @brief Draw attempts allowed while judging the generator.
@@ -820,10 +824,19 @@ static void mf_ultralight_scene_aes_dict_attack_warn_on_exit(NfcApp* nfc) {
  * "0 of 40" forever. Spending the budget hands the verdict to the gate, which is what turns it
  * into a refusal the user can read.
  */
-#define MF_ULTRALIGHT_C_RECOVERY_PRNG_MAX_ATTEMPTS (60)
+#define KEY_RECOVERY_PRNG_MAX_ATTEMPTS (60)
 
-/** An answered-but-empty nonce is tolerated this many times before it becomes a refusal. */
-#define MF_ULTRALIGHT_C_RECOVERY_MAX_ZERO_DRAWS (3)
+/** An answered-but-empty nonce is tolerated this many times per step before it is a refusal. */
+#define KEY_RECOVERY_MAX_ZERO_DRAWS (3)
+
+/**
+ * @brief How a failure message ends.
+ *
+ * Which of the two applies is the single most important thing on a failure screen, so they are
+ * named once and concatenated at compile time rather than retyped per message.
+ */
+#define KEY_RECOVERY_TAIL_INTACT  "\nKey NOT erased."
+#define KEY_RECOVERY_TAIL_PARTIAL "\nKey is PARTLY ERASED -\nre-run to continue."
 
 typedef enum {
     MfUltralightCRecoveryStepProbe, /**< Read config, check the UID, identify the clone. */
@@ -847,16 +860,13 @@ struct MfUltralightCRecoveryContext {
     MfUltralightCRecoveryData data;
     MfUltralightCRecoveryStep step;
     MfUltralightCRecoveryChip chip;
-    MfUltralightCRecoveryPrng prng;
     uint8_t uid[ISO14443_3A_MAX_UID_SIZE];
     size_t uid_len;
-    uint8_t config[4 * MF_ULTRALIGHT_PAGE_SIZE];
-    size_t config_len;
+    uint8_t config[MF_ULTRALIGHT_C_RECOVERY_CONFIG_SIZE];
     size_t nonce_count; /**< Usable draws stored in `nonces`. */
     size_t draw_attempts; /**< Draws tried, successful or not. */
-    size_t zero_draws; /**< Draws the card answered with all zeroes. */
-    uint8_t retries; /**< Consecutive transient failures of the current step. */
-    bool notify; /**< Set when a step progressed without changing. */
+    uint8_t retries; /**< Transient failures of the current step. Reset per step. */
+    uint8_t zero_draws; /**< Empty answers in the current step. Reset per step. */
     const char* failure; /**< Set with the step; NULL until something refuses. */
     uint8_t nonces[MF_ULTRALIGHT_C_RECOVERY_PRNG_SAMPLES][MF_ULTRALIGHT_C_RECOVERY_NONCE_SIZE];
 };
@@ -873,37 +883,43 @@ static void
 }
 
 /**
+ * @brief Move to the next step, clearing the budgets that belong to the one being left.
+ *
+ * Both budgets are per-step on purpose: a couple of flaky draws while the key is still intact
+ * must not spend the patience that the post-wipe steps need, where a lost draw costs a key state
+ * that cannot be reproduced.
+ */
+static void mf_ultralight_scene_key_recovery_advance(
+    MfUltralightCRecoveryContext* ctx,
+    MfUltralightCRecoveryStep step) {
+    ctx->retries = 0;
+    ctx->zero_draws = 0;
+    ctx->step = step;
+}
+
+/**
  * @brief Is this error worth another field cycle?
  *
  * A card that is gone or slow may be back next cycle. A card that answered and refused - a NAK,
  * a bad CRC, a rejected authentication - will refuse identically forever.
+ *
+ * Scene policy, not a property of the error: mf_ultralight_process_error() folds collision
+ * failures and bad CRCs in with NAKs under MfUltralightErrorProtocol, so no single answer is
+ * right for every caller. Here, giving up early is the cheap mistake and retrying forever is the
+ * expensive one, because the screen saying "keep the card still" is also saying the key is
+ * partly erased.
  */
 static bool mf_ultralight_scene_key_recovery_error_is_transient(MfUltralightError error) {
     return (error == MfUltralightErrorNotPresent) || (error == MfUltralightErrorTimeout);
 }
 
-static bool mf_ultralight_scene_key_recovery_nonce_is_zero(const uint8_t* nonce) {
-    for(size_t i = 0; i < MF_ULTRALIGHT_C_RECOVERY_NONCE_SIZE; i++) {
-        if(nonce[i] != 0) return false;
-    }
-    return true;
-}
-
-/**
- * @brief Charge a transient failure against the current step's budget.
- *
- * @return true while the step should be retried on the next field cycle.
- */
-static bool mf_ultralight_scene_key_recovery_retry(
+/** Charge a transient failure against the current step's budget, failing once it is spent. */
+static void mf_ultralight_scene_key_recovery_retry(
     MfUltralightCRecoveryContext* ctx,
     const char* give_up_reason) {
-    if(++ctx->retries < MF_ULTRALIGHT_C_RECOVERY_MAX_RETRIES) {
-        // Without this a stalled step looks exactly like a frozen screen.
-        ctx->notify = true;
-        return true;
+    if(++ctx->retries >= KEY_RECOVERY_MAX_RETRIES) {
+        mf_ultralight_scene_key_recovery_fail(ctx, give_up_reason);
     }
-    mf_ultralight_scene_key_recovery_fail(ctx, give_up_reason);
-    return false;
 }
 
 /**
@@ -912,12 +928,15 @@ static bool mf_ultralight_scene_key_recovery_retry(
  * The file is keyed by UID and a counterfeit's whole purpose is to carry someone else's, so the
  * UID in the loaded dump is not evidence about the card on the antenna. Pages 0 and 1 hold it
  * (see mf_ultralight_set_uid), and a READ of page 0 returns both.
+ *
+ * An unexpected UID length refuses rather than passes. A genuine Ultralight-C is always 7 bytes,
+ * but a magic clone is exactly the card that can carry 4 - and this scene exists for clones, so
+ * the length is not a reason to skip the one check standing before an irreversible erase.
  */
 static bool mf_ultralight_scene_key_recovery_uid_matches(
     const MfUltralightCRecoveryContext* ctx,
     const MfUltralightPageReadCommandData* read) {
-    // Only the 7-byte layout is meaningful here; an Ultralight-C is always 7.
-    if(ctx->uid_len != ISO14443_3A_UID_7_BYTES) return true;
+    if(ctx->uid_len != ISO14443_3A_UID_7_BYTES) return false;
 
     uint8_t uid[ISO14443_3A_UID_7_BYTES];
     memcpy(uid, read->page[0].data, 3);
@@ -926,7 +945,7 @@ static bool mf_ultralight_scene_key_recovery_uid_matches(
 }
 
 /** One fingerprint probe. @p append_crc false sends the frame malformed, which is the point. */
-static bool mf_ultralight_scene_key_recovery_probe(
+static bool mf_ultralight_scene_key_recovery_probe_frame(
     MfUltralightPoller* poller,
     const uint8_t* cmd,
     size_t cmd_len,
@@ -936,48 +955,20 @@ static bool mf_ultralight_scene_key_recovery_probe(
     bit_buffer_copy_bytes(tx, cmd, cmd_len);
     if(append_crc) iso14443_crc_append(Iso14443CrcTypeA, tx);
 
-    return mf_ultralight_poller_send_frame(poller, tx, rx, MF_ULTRALIGHT_C_RECOVERY_FWT_FC) ==
+    return mf_ultralight_poller_send_frame(poller, tx, rx, MF_ULTRALIGHT_POLLER_STANDARD_FWT_FC) ==
            MfUltralightErrorNone;
 }
 
-static void mf_ultralight_scene_key_recovery_do_probe(
+/**
+ * @brief Identify the clone from how it answers two deliberately odd frames.
+ *
+ * Separate from do_probe() because the two BitBuffers must outlive every path through the
+ * probing: there is no early return between the allocations and the frees, and keeping that true
+ * is easier when it is the whole of a function rather than the middle of one.
+ */
+static void mf_ultralight_scene_key_recovery_fingerprint(
     MfUltralightCRecoveryContext* ctx,
     MfUltralightPoller* poller) {
-    MfUltralightPageReadCommandData read = {};
-
-    // Pages 0-1 carry the UID, so this read both identifies the card and lets the UID check
-    // below run before anything is written.
-    MfUltralightPageReadCommandData uid_read = {};
-    MfUltralightError error = mf_ultralight_poller_read_page(poller, 0, &uid_read);
-    if(error == MfUltralightErrorNone) {
-        if(!mf_ultralight_scene_key_recovery_uid_matches(ctx, &uid_read)) {
-            // Writing here would erase a card the challenge file does not describe, and file its
-            // nonces under another card's UID - which would strand both.
-            mf_ultralight_scene_key_recovery_fail(
-                ctx, "Different card than the\nsaved challenges.\nKey NOT erased.");
-            return;
-        }
-        error = mf_ultralight_poller_read_page(poller, MF_ULTRALIGHT_C_CFG_FIRST_PAGE, &read);
-    }
-
-    if(error != MfUltralightErrorNone) {
-        if(mf_ultralight_scene_key_recovery_error_is_transient(error) &&
-           mf_ultralight_scene_key_recovery_retry(ctx, "Lost the card.\nKey NOT erased.")) {
-            return;
-        }
-        // The card answered and refused: its config pages are themselves protected. Nothing has
-        // been written, and the gate has the message for exactly this.
-        if(ctx->step != MfUltralightCRecoveryStepFailed) {
-            FURI_LOG_E(TAG, "Config read refused (error %d)", error);
-            mf_ultralight_scene_key_recovery_fail(
-                ctx, mf_ultralight_c_recovery_gate_message(MfUltralightCRecoveryGateReadFailed));
-        }
-        return;
-    }
-    ctx->retries = 0;
-    memcpy(ctx->config, read.page, sizeof(ctx->config));
-    ctx->config_len = sizeof(ctx->config);
-
     // Sized for whatever a clone decides to answer, not for the 11 bytes a well-behaved one
     // sends; the whole point of these frames is that the response is undocumented.
     BitBuffer* tx = bit_buffer_alloc(MF_ULTRALIGHT_C_RECOVERY_PROBE_BUFFER_SIZE);
@@ -986,7 +977,7 @@ static void mf_ultralight_scene_key_recovery_do_probe(
     // A bare AUTHENTICATE with no CRC: a USCUID-UL answers it with a deliberately wrong CRC
     // whose XOR against the correct one names the variant.
     const uint8_t uscuid_probe[] = {MF_ULTRALIGHT_CMD_AUTH};
-    if(mf_ultralight_scene_key_recovery_probe(
+    if(mf_ultralight_scene_key_recovery_probe_frame(
            poller, uscuid_probe, sizeof(uscuid_probe), false, tx, rx)) {
         mf_ultralight_c_recovery_classify_uscuid(
             bit_buffer_get_data(rx), bit_buffer_get_size_bytes(rx), &ctx->chip);
@@ -994,7 +985,7 @@ static void mf_ultralight_scene_key_recovery_do_probe(
 
     if(ctx->chip == MfUltralightCRecoveryChipUnknown) {
         const uint8_t feiju_probe[] = {MF_ULTRALIGHT_CMD_AUTH, 0x2F};
-        if(mf_ultralight_scene_key_recovery_probe(
+        if(mf_ultralight_scene_key_recovery_probe_frame(
                poller, feiju_probe, sizeof(feiju_probe), true, tx, rx) &&
            (bit_buffer_get_size_bytes(rx) ==
             MF_ULTRALIGHT_C_AUTH_RESPONSE_SIZE + ISO14443_CRC_SIZE) &&
@@ -1005,13 +996,51 @@ static void mf_ultralight_scene_key_recovery_do_probe(
 
     bit_buffer_free(rx);
     bit_buffer_free(tx);
+}
 
-    // The card's configuration is judged now rather than after the generator test, so an
-    // OTP-locked or AUTH0-protected card is refused immediately instead of after forty draws.
-    // The verdict passed in is a placeholder: only the two configuration refusals are acted on
-    // here, and the generator gets its own say in do_sample().
-    const MfUltralightCRecoveryGate config_gate = mf_ultralight_c_recovery_gate(
-        ctx->config, ctx->config_len, MfUltralightCRecoveryPrngWeak, ctx->data.wiped_pages);
+static void mf_ultralight_scene_key_recovery_do_probe(
+    MfUltralightCRecoveryContext* ctx,
+    MfUltralightPoller* poller) {
+    // Pages 0-1 carry the UID, so this read identifies the card before anything is written.
+    MfUltralightPageReadCommandData uid_read = {};
+    MfUltralightError error = mf_ultralight_poller_read_page(poller, 0, &uid_read);
+
+    if(error == MfUltralightErrorNone) {
+        if(!mf_ultralight_scene_key_recovery_uid_matches(ctx, &uid_read)) {
+            // Writing here would erase a card the challenge file does not describe, and file its
+            // nonces under another card's UID - stranding both.
+            mf_ultralight_scene_key_recovery_fail(
+                ctx, "Different card than the\nsaved challenges." KEY_RECOVERY_TAIL_INTACT);
+            return;
+        }
+
+        MfUltralightPageReadCommandData config_read = {};
+        error =
+            mf_ultralight_poller_read_page(poller, MF_ULTRALIGHT_C_CFG_FIRST_PAGE, &config_read);
+        if(error == MfUltralightErrorNone) {
+            memcpy(ctx->config, config_read.page, sizeof(ctx->config));
+        }
+    }
+
+    if(error != MfUltralightErrorNone) {
+        if(mf_ultralight_scene_key_recovery_error_is_transient(error)) {
+            mf_ultralight_scene_key_recovery_retry(ctx, "Lost the card." KEY_RECOVERY_TAIL_INTACT);
+        } else {
+            // The card answered and refused: its config pages are themselves protected. Nothing
+            // has been written, and the gate has the message for exactly this.
+            FURI_LOG_E(TAG, "Config read refused (error %d)", error);
+            mf_ultralight_scene_key_recovery_fail(
+                ctx, mf_ultralight_c_recovery_gate_message(MfUltralightCRecoveryGateReadFailed));
+        }
+        return;
+    }
+
+    mf_ultralight_scene_key_recovery_fingerprint(ctx, poller);
+
+    // Judged now rather than after the generator test, so an OTP-locked or AUTH0-protected card
+    // is refused immediately instead of after dozens of draws.
+    const MfUltralightCRecoveryGate config_gate =
+        mf_ultralight_c_recovery_gate_config(ctx->config, sizeof(ctx->config));
     if(!mf_ultralight_c_recovery_gate_is_ok(config_gate)) {
         mf_ultralight_scene_key_recovery_fail(
             ctx, mf_ultralight_c_recovery_gate_message(config_gate));
@@ -1020,7 +1049,7 @@ static void mf_ultralight_scene_key_recovery_do_probe(
 
     if(ctx->data.wiped_pages > 0) {
         // Resuming. The fingerprint is the only thing that can tell this card apart from a
-        // genuine one wearing the same UID, and a genuine card does not answer these probes.
+        // genuine one wearing the same UID, and a genuine card does not answer those probes.
         if(ctx->chip != ctx->data.chip) {
             FURI_LOG_E(
                 TAG, "Resumed card fingerprints as %d, file says %d", ctx->chip, ctx->data.chip);
@@ -1030,7 +1059,7 @@ static void mf_ultralight_scene_key_recovery_do_probe(
         }
         // The erase already happened; the only route back is to finish collecting, so the
         // generator is not re-tested. Everything that could still refuse has just run.
-        ctx->step = MfUltralightCRecoveryStepWipe;
+        mf_ultralight_scene_key_recovery_advance(ctx, MfUltralightCRecoveryStepWipe);
         return;
     }
 
@@ -1038,7 +1067,7 @@ static void mf_ultralight_scene_key_recovery_do_probe(
     // nobody has fingerprinted yet is still a clone. Giantec in particular cannot be identified
     // without a 7-bit REQA, which the MfUltralightPoller/Iso14443_3aPoller API does not offer
     // (it exists at the Nfc layer, see nfc_iso14443a_poller_trx_short_frame).
-    ctx->step = MfUltralightCRecoveryStepSample;
+    mf_ultralight_scene_key_recovery_advance(ctx, MfUltralightCRecoveryStepSample);
 }
 
 static void mf_ultralight_scene_key_recovery_do_sample(
@@ -1052,13 +1081,13 @@ static void mf_ultralight_scene_key_recovery_do_sample(
         // A failed draw is left out rather than stored empty: see the note on
         // mf_ultralight_c_recovery_prng_verdict().
         FURI_LOG_W(TAG, "Draw %zu failed (error %d)", ctx->draw_attempts, error);
-    } else if(mf_ultralight_scene_key_recovery_nonce_is_zero(nonce)) {
+    } else if(mf_ultralight_c_recovery_nonce_is_zero(nonce)) {
         // The card answered, with zeroes. Storing it would pin the verdict at Inconclusive for
         // the rest of the run and then blame the card's RNG for a draw that was never usable.
         FURI_LOG_E(TAG, "Draw %zu came back all zero", ctx->draw_attempts);
-        if(++ctx->zero_draws >= MF_ULTRALIGHT_C_RECOVERY_MAX_ZERO_DRAWS) {
+        if(++ctx->zero_draws >= KEY_RECOVERY_MAX_ZERO_DRAWS) {
             mf_ultralight_scene_key_recovery_fail(
-                ctx, "Card keeps answering with\nan empty nonce.\nKey NOT erased.");
+                ctx, "Card keeps answering with\nan empty nonce." KEY_RECOVERY_TAIL_INTACT);
             return;
         }
     } else {
@@ -1067,33 +1096,30 @@ static void mf_ultralight_scene_key_recovery_do_sample(
     }
 
     size_t first_dup = 0;
-    ctx->prng =
+    const MfUltralightCRecoveryPrng prng =
         mf_ultralight_c_recovery_prng_verdict(ctx->nonces[0], ctx->nonce_count, &first_dup);
 
     // A repeat settles it, so a weak card is usually judged in a handful of draws. Otherwise the
     // sample has to fill, or the attempt budget run out - bounding attempts rather than
     // successes is what stops a card that never answers from stalling here forever.
-    const bool decided = (ctx->prng == MfUltralightCRecoveryPrngWeak) ||
+    const bool decided = (prng == MfUltralightCRecoveryPrngWeak) ||
                          (ctx->nonce_count >= MF_ULTRALIGHT_C_RECOVERY_PRNG_SAMPLES) ||
-                         (ctx->draw_attempts >= MF_ULTRALIGHT_C_RECOVERY_PRNG_MAX_ATTEMPTS);
-    if(!decided) {
-        ctx->notify = true;
-        return;
-    }
+                         (ctx->draw_attempts >= KEY_RECOVERY_PRNG_MAX_ATTEMPTS);
+    if(!decided) return;
 
-    // Info, not debug: this is the evidence that authorises erasing the key, and it is the one
-    // line worth having from a user reporting that a card behaved unexpectedly. FURI_LOG_D does
-    // not survive a release build.
+    // Info, not debug: this is the evidence that authorises erasing the key, and the one line
+    // worth having from a user reporting that a card behaved unexpectedly. FURI_LOG_D does not
+    // survive a release build.
     FURI_LOG_I(
         TAG,
         "Generator verdict %d after %zu draws (%zu usable, repeat at %zu)",
-        ctx->prng,
+        prng,
         ctx->draw_attempts,
         ctx->nonce_count,
         first_dup);
 
     const MfUltralightCRecoveryGate gate = mf_ultralight_c_recovery_gate(
-        ctx->config, ctx->config_len, ctx->prng, ctx->data.wiped_pages);
+        ctx->config, sizeof(ctx->config), prng, ctx->data.wiped_pages);
     if(!mf_ultralight_c_recovery_gate_is_ok(gate)) {
         mf_ultralight_scene_key_recovery_fail(ctx, mf_ultralight_c_recovery_gate_message(gate));
         return;
@@ -1105,10 +1131,10 @@ static void mf_ultralight_scene_key_recovery_do_sample(
         &ctx->data, ctx->uid, ctx->uid_len, ctx->chip, ctx->nonces[0]);
     if(!mf_ultralight_c_recovery_save(&ctx->data)) {
         mf_ultralight_scene_key_recovery_fail(
-            ctx, "Could not write to the SD card.\nKey NOT erased.");
+            ctx, "Could not write to\nthe SD card." KEY_RECOVERY_TAIL_INTACT);
         return;
     }
-    ctx->step = MfUltralightCRecoveryStepWipe;
+    mf_ultralight_scene_key_recovery_advance(ctx, MfUltralightCRecoveryStepWipe);
 }
 
 static void mf_ultralight_scene_key_recovery_do_wipe(
@@ -1119,8 +1145,7 @@ static void mf_ultralight_scene_key_recovery_do_wipe(
 
     const MfUltralightError error = mf_ultralight_poller_write_page(poller, page, &zero);
     if(error == MfUltralightErrorNone) {
-        ctx->retries = 0;
-        ctx->step = MfUltralightCRecoveryStepNonce;
+        mf_ultralight_scene_key_recovery_advance(ctx, MfUltralightCRecoveryStepNonce);
         return;
     }
 
@@ -1129,8 +1154,8 @@ static void mf_ultralight_scene_key_recovery_do_wipe(
     if(mf_ultralight_scene_key_recovery_error_is_transient(error)) {
         mf_ultralight_scene_key_recovery_retry(
             ctx,
-            ctx->data.wiped_pages ? "Lost the card.\nKey is PARTLY ERASED -\nre-run to continue." :
-                                    "Lost the card.\nKey NOT erased.");
+            ctx->data.wiped_pages ? "Lost the card." KEY_RECOVERY_TAIL_PARTIAL :
+                                    "Lost the card." KEY_RECOVERY_TAIL_INTACT);
         return;
     }
 
@@ -1139,9 +1164,8 @@ static void mf_ultralight_scene_key_recovery_do_wipe(
     FURI_LOG_E(TAG, "Page %02X refused a write (error %d)", page, error);
     mf_ultralight_scene_key_recovery_fail(
         ctx,
-        ctx->data.wiped_pages ?
-            "Card refused the write.\nKey is PARTLY ERASED -\nrecover it now." :
-            "Card refused the write.\nKey NOT erased.");
+        ctx->data.wiped_pages ? "Card refused the write." KEY_RECOVERY_TAIL_PARTIAL :
+                                "Card refused the write." KEY_RECOVERY_TAIL_INTACT);
 }
 
 static void mf_ultralight_scene_key_recovery_do_nonce(
@@ -1149,36 +1173,33 @@ static void mf_ultralight_scene_key_recovery_do_nonce(
     MfUltralightPoller* poller) {
     uint8_t nonce[MF_ULTRALIGHT_C_RECOVERY_NONCE_SIZE];
 
-    // This is the one step where the card is further erased than the file records: do_wipe()
-    // has already zeroed the page. That is safe only because re-writing zeroes over an
-    // already-zeroed page is a no-op, so a retry lands on the same key state and the nonce
-    // still matches its label. The key state itself cannot be reproduced once the next page
-    // goes, so an unusable draw must be retried rather than recorded.
+    // This is the one step where the card is further erased than the file records: do_wipe() has
+    // already zeroed the page. That is safe only because re-writing zeroes over an already-zero
+    // page is a no-op, so a retry lands on the same key state and the nonce still matches its
+    // label. The state itself cannot be reproduced once the next page goes, so an unusable draw
+    // must be retried rather than recorded.
     const MfUltralightError error = mf_ultralight_poller_c_read_auth_nonce(poller, nonce);
     if(error != MfUltralightErrorNone) {
         if(mf_ultralight_scene_key_recovery_error_is_transient(error)) {
             mf_ultralight_scene_key_recovery_retry(
-                ctx, "Lost the card.\nKey is PARTLY ERASED -\nre-run to continue.");
+                ctx, "Lost the card." KEY_RECOVERY_TAIL_PARTIAL);
         } else {
             FURI_LOG_E(TAG, "Nonce draw refused (error %d)", error);
             mf_ultralight_scene_key_recovery_fail(
-                ctx, "Card stopped answering.\nKey is PARTLY ERASED -\nre-run to retry.");
+                ctx, "Card stopped answering." KEY_RECOVERY_TAIL_PARTIAL);
         }
         return;
     }
 
-    if(mf_ultralight_scene_key_recovery_nonce_is_zero(nonce)) {
+    if(mf_ultralight_c_recovery_nonce_is_zero(nonce)) {
         FURI_LOG_E(TAG, "Nonce for key state %u came back all zero", ctx->data.wiped_pages + 1);
-        if(++ctx->zero_draws >= MF_ULTRALIGHT_C_RECOVERY_MAX_ZERO_DRAWS) {
+        if(++ctx->zero_draws >= KEY_RECOVERY_MAX_ZERO_DRAWS) {
             mf_ultralight_scene_key_recovery_fail(
-                ctx, "Page zeroed but the card\nsent an empty nonce.\nRe-run NOW to retry it.");
-        } else {
-            ctx->notify = true;
+                ctx, "Page zeroed but the card\nsent an empty nonce." KEY_RECOVERY_TAIL_PARTIAL);
         }
         return;
     }
 
-    ctx->retries = 0;
     mf_ultralight_c_recovery_data_add_nonce(&ctx->data, nonce);
     if(!mf_ultralight_c_recovery_save(&ctx->data)) {
         mf_ultralight_scene_key_recovery_fail(
@@ -1187,8 +1208,10 @@ static void mf_ultralight_scene_key_recovery_do_nonce(
         return;
     }
 
-    ctx->step = mf_ultralight_c_recovery_is_complete(&ctx->data) ? MfUltralightCRecoveryStepDone :
-                                                                   MfUltralightCRecoveryStepWipe;
+    mf_ultralight_scene_key_recovery_advance(
+        ctx,
+        mf_ultralight_c_recovery_is_complete(&ctx->data) ? MfUltralightCRecoveryStepDone :
+                                                           MfUltralightCRecoveryStepWipe);
 }
 
 static NfcCommand
@@ -1205,8 +1228,6 @@ static NfcCommand
     // Anything but Ready means the card is not usable this cycle. Power-cycling and waiting is
     // the right answer either way: the user is holding a card against an antenna by hand.
     if(iso14443_3a_event->type != Iso14443_3aPollerEventTypeReady) return NfcCommandReset;
-
-    const MfUltralightCRecoveryStep step_before = ctx->step;
 
     switch(ctx->step) {
     case MfUltralightCRecoveryStepProbe:
@@ -1235,12 +1256,9 @@ static NfcCommand
         return NfcCommandStop;
     }
 
-    // `notify` covers the steps that progressed without changing - a retry, or another draw.
-    // Without it a stalled step would leave the screen frozen on its last message.
-    if((ctx->step != step_before) || ctx->notify) {
-        ctx->notify = false;
-        view_dispatcher_send_custom_event(instance->view_dispatcher, NfcCustomEventWorkerUpdate);
-    }
+    // Unconditionally: every step that stays put has moved a counter the screen shows, and
+    // making the redraw conditional is what left a stalled step looking like a frozen screen.
+    view_dispatcher_send_custom_event(instance->view_dispatcher, NfcCustomEventWorkerUpdate);
 
     // Every step wants a fresh field: the nonce generator is only reset by a power cycle, and
     // the collection is meaningless if consecutive draws share one session.
@@ -1249,62 +1267,50 @@ static NfcCommand
 
 static void mf_ultralight_scene_key_recovery_update_view(NfcApp* instance) {
     MfUltralightCRecoveryContext* ctx = instance->mf_ultralight_c_recovery_context;
-    FuriString* text = furi_string_alloc();
 
     switch(ctx->step) {
     case MfUltralightCRecoveryStepProbe:
-        furi_string_set(text, "Checking the card...");
+        nfc_text_store_set(instance, "Checking the card...");
         break;
     case MfUltralightCRecoveryStepSample:
-        // Attempts, not stored draws: a card that keeps failing would otherwise show a counter
-        // that never moves.
-        furi_string_printf(
-            text,
+        // Attempts against the attempt bound: a flaky card would otherwise be shown passing a
+        // limit it is not measured against.
+        nfc_text_store_set(
+            instance,
             "Testing the card's RNG\n%zu of %d draws\nKey still intact",
             ctx->draw_attempts,
-            MF_ULTRALIGHT_C_RECOVERY_PRNG_SAMPLES);
+            KEY_RECOVERY_PRNG_MAX_ATTEMPTS);
         break;
     case MfUltralightCRecoveryStepWipe:
     case MfUltralightCRecoveryStepNonce:
         // This is the only screen shown while the key is being destroyed, so it has to say so:
         // a user who walks away here must not mistake it for the gate having refused.
-        furi_string_printf(
-            text,
-            "%s\nKEY PARTLY ERASED\nCollected %u of %d",
+        nfc_text_store_set(
+            instance,
+            "%s\nKEY PARTLY ERASED\nCollected %u of %d\n%s",
             mf_ultralight_c_recovery_chip_name(ctx->chip),
             ctx->data.wiped_pages + 1,
-            MF_ULTRALIGHT_C_RECOVERY_STEPS);
-        if(ctx->retries > 0) {
-            furi_string_cat_printf(text, "\nRetrying (%u)", ctx->retries);
-        } else {
-            furi_string_cat_str(text, "\nKeep the card still");
-        }
+            MF_ULTRALIGHT_C_RECOVERY_STEPS,
+            ctx->retries ? "Retrying..." : "Keep the card still");
         break;
     case MfUltralightCRecoveryStepDone:
-        furi_string_set(
-            text,
+        nfc_text_store_set(
+            instance,
             "Challenges collected.\nKey is ERASED - the only\ncopy is on the SD card.\nRecover it in the app.");
         break;
     case MfUltralightCRecoveryStepFailed:
-        furi_string_set(text, ctx->failure ? ctx->failure : "Stopped.");
+        nfc_text_store_set(instance, "%s", ctx->failure);
         break;
     }
 
     widget_reset(instance->widget);
     widget_add_string_multiline_element(
-        instance->widget,
-        64,
-        32,
-        AlignCenter,
-        AlignCenter,
-        FontSecondary,
-        furi_string_get_cstr(text));
-    furi_string_free(text);
+        instance->widget, 64, 32, AlignCenter, AlignCenter, FontSecondary, instance->text_store);
 }
 
 static void mf_ultralight_scene_key_recovery_on_enter(NfcApp* instance) {
+    // The firmware allocator zeroes; see the note on pvPortMalloc in furi/core/memmgr.c.
     MfUltralightCRecoveryContext* ctx = malloc(sizeof(MfUltralightCRecoveryContext));
-    memset(ctx, 0, sizeof(MfUltralightCRecoveryContext));
     instance->mf_ultralight_c_recovery_context = ctx;
 
     const MfUltralightData* data =

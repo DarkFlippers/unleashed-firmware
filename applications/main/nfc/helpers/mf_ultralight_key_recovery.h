@@ -50,6 +50,13 @@ extern "C" {
 #define MF_ULTRALIGHT_C_RECOVERY_NONCE_SIZE MF_ULTRALIGHT_C_AUTH_RND_BLOCK_SIZE
 
 /**
+ * @brief Bytes of configuration the gate needs: pages 0x28..0x2B, as one READ returns them.
+ *
+ * Shared with the caller that does the reading, because the gate rejects anything shorter.
+ */
+#define MF_ULTRALIGHT_C_RECOVERY_CONFIG_SIZE (4 * MF_ULTRALIGHT_PAGE_SIZE)
+
+/**
  * @brief Number of (nonce, key state) samples the brute force needs.
  *
  * One with the key intact, then one after each of the four key pages is zeroed.
@@ -75,20 +82,6 @@ extern "C" {
  * whether an unexpected answer can be looked at at all.
  */
 #define MF_ULTRALIGHT_C_RECOVERY_PROBE_BUFFER_SIZE (64)
-
-/**
- * @brief Frame waiting time for the fingerprint probes, in carrier cycles.
- *
- * Copied from MF_ULTRALIGHT_POLLER_STANDARD_FWT_FC in
- * lib/nfc/protocols/mf_ultralight/mf_ultralight_poller_i.h, which is private to the poller, so
- * this duplicate cannot be tied to it by a static_assert and will not notice if that value
- * changes. The poller's figure is authoritative; keep them equal.
- *
- * Why it has to be this long: the ~50x shorter ISO14443-3A listen timeout the stack passes by
- * default makes these authentication frames time out outright, because the card needs the time
- * to run its 3DES. Confirmed against a USCUID-UL.
- */
-#define MF_ULTRALIGHT_C_RECOVERY_FWT_FC (60000)
 
 /**
  * @brief AUTH0 at or above this leaves the key pages writable without authenticating.
@@ -224,6 +217,30 @@ bool mf_ultralight_c_recovery_classify_uscuid(
  */
 MfUltralightCRecoveryPrng
     mf_ultralight_c_recovery_prng_verdict(const uint8_t* nonces, size_t count, size_t* first_dup);
+
+/**
+ * @brief Is an empty nonce? A card that answers with one has not given a usable draw.
+ *
+ * Exported because the scene needs the same rule the file writer enforces: a zero nonce trips a
+ * furi_check inside mf_ultralight_c_recovery_data_add_nonce(), so a second implementation
+ * diverging from this one is a crash rather than a wrong answer.
+ */
+bool mf_ultralight_c_recovery_nonce_is_zero(const uint8_t* nonce);
+
+/**
+ * @brief Decide whether the card's configuration allows the attack at all.
+ *
+ * The half of the gate that needs no generator verdict, so a caller can refuse an OTP-locked or
+ * AUTH0-protected card before spending the draws. Exists as its own predicate because the
+ * alternative - calling the full gate with an invented verdict - makes an irreversible decision
+ * rest on a placeholder argument that nothing checks.
+ *
+ * @param[in] config_pages 16 bytes: pages 0x28..0x2B as a single READ returns them.
+ * @param[in] config_len length of @p config_pages.
+ * @return MfUltralightCRecoveryGateOk, or the configuration's reason to stop.
+ */
+MfUltralightCRecoveryGate
+    mf_ultralight_c_recovery_gate_config(const uint8_t* config_pages, size_t config_len);
 
 /**
  * @brief Decide whether the card may be erased.
