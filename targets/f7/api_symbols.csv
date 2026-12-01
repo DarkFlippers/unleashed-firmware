@@ -1,5 +1,5 @@
 entry,status,name,type,params
-Version,+,88.28,,
+Version,+,88.29,,
 Header,+,applications/drivers/subghz/cc1101_ext/cc1101_ext_interconnect.h,,
 Header,+,applications/services/applications.h,,
 Header,+,applications/services/bt/bt_service/bt.h,,
@@ -2977,6 +2977,7 @@ Function,+,mf_ultralight_load,_Bool,"MfUltralightData*, FlipperFormat*, uint32_t
 Function,+,mf_ultralight_poller_auth_pwd,MfUltralightError,"MfUltralightPoller*, MfUltralightPollerAuthContext*"
 Function,+,mf_ultralight_poller_authenticate_end,MfUltralightError,"MfUltralightPoller*, const uint8_t*, const uint8_t*, uint8_t*"
 Function,+,mf_ultralight_poller_authenticate_start,MfUltralightError,"MfUltralightPoller*, const uint8_t*, uint8_t*"
+Function,+,mf_ultralight_poller_c_authenticate,MfUltralightError,"MfUltralightPoller*, const MfUltralightC3DesAuthKey*"
 Function,+,mf_ultralight_poller_c_read_auth_nonce,MfUltralightError,"MfUltralightPoller*, uint8_t*"
 Function,+,mf_ultralight_poller_read_counter,MfUltralightError,"MfUltralightPoller*, uint8_t, MfUltralightCounter*"
 Function,+,mf_ultralight_poller_read_page,MfUltralightError,"MfUltralightPoller*, uint8_t, MfUltralightPageReadCommandData*"

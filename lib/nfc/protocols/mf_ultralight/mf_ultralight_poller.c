@@ -529,34 +529,24 @@ static NfcCommand mf_ultralight_poller_handler_auth_ultralight_c(MfUltralightPol
                 instance->auth_context.tdes_key.data[13],
                 instance->auth_context.tdes_key.data[14],
                 instance->auth_context.tdes_key.data[15]);
-            do {
-                uint8_t output[MF_ULTRALIGHT_C_AUTH_DATA_SIZE];
-                uint8_t RndA[MF_ULTRALIGHT_C_AUTH_RND_BLOCK_SIZE] = {0};
-                furi_hal_random_fill_buf(RndA, sizeof(RndA));
-                instance->error = mf_ultralight_poller_authenticate_start(instance, RndA, output);
-                if(instance->error != MfUltralightErrorNone) break;
-
-                uint8_t decoded_shifted_RndA[MF_ULTRALIGHT_C_AUTH_RND_BLOCK_SIZE] = {0};
-                const uint8_t* RndB = output + MF_ULTRALIGHT_C_AUTH_RND_B_BLOCK_OFFSET;
-                instance->error = mf_ultralight_poller_authenticate_end(
-                    instance, RndB, output, decoded_shifted_RndA);
-                if(instance->error != MfUltralightErrorNone) break;
-
-                mf_ultralight_3des_shift_data(RndA);
-                instance->auth_context.auth_success =
-                    (memcmp(RndA, decoded_shifted_RndA, sizeof(decoded_shifted_RndA)) == 0);
-                if(instance->auth_context.auth_success) {
-                    FURI_LOG_E(TAG, "Auth success");
-                    if(instance->mode == MfUltralightPollerModeDictAttack) {
-                        memcpy(
-                            &instance->data->page[44],
-                            instance->auth_context.tdes_key.data,
-                            MF_ULTRALIGHT_C_AUTH_DES_KEY_SIZE);
-                        // Continue to read pages after successful authentication
-                        instance->state = MfUltralightPollerStateReadPages;
-                    }
+            const MfUltralightError auth_error =
+                mf_ultralight_poller_c_authenticate(instance, &instance->auth_context.tdes_key);
+            instance->auth_context.auth_success = (auth_error == MfUltralightErrorNone);
+            // A wrong key is a failed authentication, not a transport error: the dictionary
+            // attack below depends on being able to go on to the next key.
+            instance->error = (auth_error == MfUltralightErrorAuth) ? MfUltralightErrorNone :
+                                                                      auth_error;
+            if(instance->auth_context.auth_success) {
+                FURI_LOG_D(TAG, "Auth success");
+                if(instance->mode == MfUltralightPollerModeDictAttack) {
+                    memcpy(
+                        &instance->data->page[44],
+                        instance->auth_context.tdes_key.data,
+                        MF_ULTRALIGHT_C_AUTH_DES_KEY_SIZE);
+                    // Continue to read pages after successful authentication
+                    instance->state = MfUltralightPollerStateReadPages;
                 }
-            } while(false);
+            }
             if(instance->error != MfUltralightErrorNone || !instance->auth_context.auth_success) {
                 FURI_LOG_E(TAG, "Auth failed");
                 iso14443_3a_poller_halt(instance->iso14443_3a_poller);
@@ -958,21 +948,13 @@ static NfcCommand mf_ultralight_poller_handler_request_write_data(MfUltralightPo
                          instance->auth_context.aes_key.data,
                          MfUltralightAesKeyTypeData) == MfUltralightErrorNone);
             } else {
-                instance->auth_context.tdes_key = instance->mfu_event.data->key_request_data.key;
-                uint8_t output[MF_ULTRALIGHT_C_AUTH_DATA_SIZE];
-                uint8_t RndA[MF_ULTRALIGHT_C_AUTH_RND_BLOCK_SIZE] = {0};
-                furi_hal_random_fill_buf(RndA, sizeof(RndA));
-                if(mf_ultralight_poller_authenticate_start(instance, RndA, output) !=
-                   MfUltralightErrorNone) {
-                    break;
-                }
-                uint8_t decoded_RndA[MF_ULTRALIGHT_C_AUTH_RND_BLOCK_SIZE] = {0};
-                const uint8_t* RndB = output + MF_ULTRALIGHT_C_AUTH_RND_B_BLOCK_OFFSET;
-                if(mf_ultralight_poller_authenticate_end(instance, RndB, output, decoded_RndA) !=
-                   MfUltralightErrorNone)
-                    continue;
-                mf_ultralight_3des_shift_data(RndA);
-                auth_ok = (memcmp(RndA, decoded_RndA, sizeof(decoded_RndA)) == 0);
+                // Any failure here, transport or wrong key, just moves on to the next key, the
+                // same as the AES branch above: the loop ends when the keys run out or the card
+                // stops answering the activate.
+                auth_ok =
+                    (mf_ultralight_poller_c_authenticate(
+                         instance, &instance->mfu_event.data->key_request_data.key) ==
+                     MfUltralightErrorNone);
             }
             FURI_LOG_D(TAG, "UL write auth attempt: %s", auth_ok ? "success" : "fail");
         }

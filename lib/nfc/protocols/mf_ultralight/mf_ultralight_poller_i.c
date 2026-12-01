@@ -223,6 +223,36 @@ MfUltralightError mf_ultralight_poller_authenticate_end(
     return ret;
 }
 
+MfUltralightError mf_ultralight_poller_c_authenticate(
+    MfUltralightPoller* instance,
+    const MfUltralightC3DesAuthKey* key) {
+    furi_check(instance);
+    furi_check(key);
+
+    instance->auth_context.tdes_key = *key;
+
+    uint8_t request[MF_ULTRALIGHT_C_AUTH_DATA_SIZE];
+    uint8_t rnd_a[MF_ULTRALIGHT_C_AUTH_RND_BLOCK_SIZE];
+    furi_hal_random_fill_buf(rnd_a, sizeof(rnd_a));
+
+    MfUltralightError error = mf_ultralight_poller_authenticate_start(instance, rnd_a, request);
+    if(error != MfUltralightErrorNone) return error;
+
+    // Not RndB: after the call above, request holds the ciphertext that was sent, and CBC
+    // decrypts the card's answer against its last block. The parameter is named RndB because the
+    // plaintext used to live at that offset.
+    uint8_t received_rnd_a[MF_ULTRALIGHT_C_AUTH_RND_BLOCK_SIZE] = {};
+    error = mf_ultralight_poller_authenticate_end(
+        instance, request + MF_ULTRALIGHT_C_AUTH_RND_B_BLOCK_OFFSET, request, received_rnd_a);
+    if(error != MfUltralightErrorNone) return error;
+
+    // The card answers with RndA rotated left by one byte. Anything else means it decrypted the
+    // challenge with a different key than the one passed in.
+    mf_ultralight_3des_shift_data(rnd_a);
+    return (memcmp(rnd_a, received_rnd_a, sizeof(received_rnd_a)) == 0) ? MfUltralightErrorNone :
+                                                                          MfUltralightErrorAuth;
+}
+
 MfUltralightError mf_ultralight_poller_authenticate_aes(
     MfUltralightPoller* instance,
     const uint8_t* key,

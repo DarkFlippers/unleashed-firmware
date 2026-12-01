@@ -163,6 +163,26 @@ MfUltralightError
     mf_ultralight_poller_c_read_auth_nonce(MfUltralightPoller* instance, uint8_t* enc_rnd_b);
 
 /**
+ * @brief Run the whole Ultralight-C authentication with a known key.
+ *
+ * Must ONLY be used inside the callback function.
+ *
+ * The three-pass 2TDEA handshake in one call, the 3DES counterpart of
+ * mf_ultralight_poller_authenticate_aes(): generates RndA, exchanges it, and checks the card's
+ * answer. Use it to prove a key rather than driving
+ * mf_ultralight_poller_authenticate_start()/_end() by hand, which needs the poller's private
+ * crypto context.
+ *
+ * @param[in, out] instance pointer to the instance to be used in the transaction.
+ * @param[in] key the 16-byte 2TDEA key, in the order pages 0x2C..0x2F hold it.
+ * @return MfUltralightErrorNone if the card proved the key, MfUltralightErrorAuth if the key is
+ *         wrong, another error code if the exchange itself failed.
+ */
+MfUltralightError mf_ultralight_poller_c_authenticate(
+    MfUltralightPoller* instance,
+    const MfUltralightC3DesAuthKey* key);
+
+/**
  * @brief Exchange a raw frame with the card, appending and validating nothing.
  *
  * Must ONLY be used inside the callback function.
