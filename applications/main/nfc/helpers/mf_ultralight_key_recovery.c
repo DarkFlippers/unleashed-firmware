@@ -10,27 +10,17 @@
 #define MF_ULTRALIGHT_C_RECOVERY_FILE_TYPE    "Flipper Ultralight-C key recovery"
 #define MF_ULTRALIGHT_C_RECOVERY_FILE_VERSION (1)
 
-#define MF_ULTRALIGHT_C_RECOVERY_EXTENSION     ".nfc"
-#define MF_ULTRALIGHT_C_RECOVERY_TMP_EXTENSION ".nfc.tmp"
+#define MF_ULTRALIGHT_C_RECOVERY_EXTENSION  ".nfc"
+/** The live file plus this suffix; see mf_ultralight_c_recovery_save(). */
+#define MF_ULTRALIGHT_C_RECOVERY_TMP_SUFFIX ".tmp"
 
-/** Offsets into the 16-byte read of pages 0x28..0x2B. */
-#define MF_ULTRALIGHT_C_RECOVERY_CONFIG_SIZE   (16)
-/**
- * Page 0x28 byte 1 is Lock Byte 3 on MF0ICU2, whose bit 7 locks the key pages (0x2C..0x2F).
- * Offsets cross-checked against ulc_config_vuln() in the Proxmark3 client.
- *
- * @warning The bit position has not been exercised against a card that actually has it set; if
- * it names the wrong bit the gate passes a locked card. That direction is not destructive - the
- * key-page WRITE then simply NAKs - but it means the refusal never fires.
- */
-#define MF_ULTRALIGHT_C_RECOVERY_LOCK_KEY_BYTE (1)
-#define MF_ULTRALIGHT_C_RECOVERY_LOCK_KEY_MASK (0x80)
-/** Page 0x2A byte 0. */
-#define MF_ULTRALIGHT_C_RECOVERY_AUTH0_BYTE    (8)
+/** A READ of the first config page returns four pages. */
+#define MF_ULTRALIGHT_C_RECOVERY_CONFIG_SIZE (4 * MF_ULTRALIGHT_PAGE_SIZE)
 
-/** A USCUID-UL authentication response is 0xAF + 8 bytes + 2 CRC bytes. */
-#define MF_ULTRALIGHT_C_RECOVERY_PROBE_RESP_SIZE (11)
-#define MF_ULTRALIGHT_C_RECOVERY_PROBE_BODY_SIZE (9)
+/** A USCUID-UL authentication response, plus the CRC the card appends to it. */
+#define MF_ULTRALIGHT_C_RECOVERY_PROBE_BODY_SIZE MF_ULTRALIGHT_C_AUTH_RESPONSE_SIZE
+#define MF_ULTRALIGHT_C_RECOVERY_PROBE_RESP_SIZE \
+    (MF_ULTRALIGHT_C_RECOVERY_PROBE_BODY_SIZE + ISO14443_CRC_SIZE)
 
 /**
  * Per-variant constants: received CRC XOR correct CRC, low byte first, matching the byte order
@@ -61,17 +51,13 @@ static bool mf_ultralight_c_recovery_uid_len_valid(size_t uid_len) {
            (uid_len == ISO14443_3A_UID_10_BYTES);
 }
 
-/** Builds "<folder>/<uid hex><extension>". */
-static void mf_ultralight_c_recovery_path(
-    FuriString* path,
-    const uint8_t* uid,
-    size_t uid_len,
-    const char* extension) {
+/** Builds "<folder>/<uid hex>.nfc". */
+static void mf_ultralight_c_recovery_path(FuriString* path, const uint8_t* uid, size_t uid_len) {
     furi_string_printf(path, "%s/", MF_ULTRALIGHT_C_RECOVERY_FOLDER);
     for(size_t i = 0; i < uid_len; i++) {
         furi_string_cat_printf(path, "%02X", uid[i]);
     }
-    furi_string_cat_printf(path, "%s", extension);
+    furi_string_cat_str(path, MF_ULTRALIGHT_C_RECOVERY_EXTENSION);
 }
 
 const char* mf_ultralight_c_recovery_chip_name(MfUltralightCRecoveryChip chip) {
@@ -105,14 +91,15 @@ bool mf_ultralight_c_recovery_classify_uscuid(
     if(rx_len != MF_ULTRALIGHT_C_RECOVERY_PROBE_RESP_SIZE) return false;
     if(rx[0] != 0xAF) return false;
 
-    // Reuse the stack's own CRC rather than a second implementation here.
+    // Reuse the stack's own CRC rather than a second implementation here. Its public surface is
+    // BitBuffer-only, hence the allocation.
     BitBuffer* buf = bit_buffer_alloc(MF_ULTRALIGHT_C_RECOVERY_PROBE_RESP_SIZE);
     bit_buffer_copy_bytes(buf, rx, MF_ULTRALIGHT_C_RECOVERY_PROBE_BODY_SIZE);
     iso14443_crc_append(Iso14443CrcTypeA, buf);
     const uint8_t* correct = bit_buffer_get_data(buf) + MF_ULTRALIGHT_C_RECOVERY_PROBE_BODY_SIZE;
 
-    const uint8_t sig_low = correct[0] ^ rx[9];
-    const uint8_t sig_high = correct[1] ^ rx[10];
+    const uint8_t sig_low = correct[0] ^ rx[MF_ULTRALIGHT_C_RECOVERY_PROBE_BODY_SIZE];
+    const uint8_t sig_high = correct[1] ^ rx[MF_ULTRALIGHT_C_RECOVERY_PROBE_BODY_SIZE + 1];
     bit_buffer_free(buf);
 
     // A correct CRC means a card that simply accepted the frame, not the quirk we are after.
@@ -179,18 +166,17 @@ MfUltralightCRecoveryGate mf_ultralight_c_recovery_gate(
     furi_check(config_pages || config_len == 0);
 
     if(config_len < MF_ULTRALIGHT_C_RECOVERY_CONFIG_SIZE) {
-        FURI_LOG_E(TAG, "Config read returned %zu of 16 bytes", config_len);
+        FURI_LOG_E(TAG, "Config read returned %zu bytes", config_len);
         return MfUltralightCRecoveryGateReadFailed;
     }
 
     // Checked before anything else: an OTP-locked key cannot be rewritten, so erasing it would
     // destroy the card for good with no way back.
-    if(config_pages[MF_ULTRALIGHT_C_RECOVERY_LOCK_KEY_BYTE] &
-       MF_ULTRALIGHT_C_RECOVERY_LOCK_KEY_MASK) {
+    if(config_pages[MF_ULTRALIGHT_C_CFG_LOCK_OFFSET] & MF_ULTRALIGHT_C_CFG_LOCK_KEY) {
         return MfUltralightCRecoveryGateKeyLocked;
     }
 
-    if(config_pages[MF_ULTRALIGHT_C_RECOVERY_AUTH0_BYTE] < MF_ULTRALIGHT_C_RECOVERY_AUTH0_OPEN) {
+    if(config_pages[MF_ULTRALIGHT_C_CFG_AUTH0_OFFSET] < MF_ULTRALIGHT_C_RECOVERY_AUTH0_OPEN) {
         return MfUltralightCRecoveryGateAuth0Protected;
     }
 
@@ -257,7 +243,6 @@ void mf_ultralight_c_recovery_data_init(
     memcpy(data->uid, uid, uid_len);
     data->uid_len = uid_len;
     data->chip = chip;
-    data->wiped_pages = 0;
     memcpy(data->nonces[0], first_nonce, MF_ULTRALIGHT_C_RECOVERY_NONCE_SIZE);
 }
 
@@ -280,7 +265,117 @@ bool mf_ultralight_c_recovery_is_complete(const MfUltralightCRecoveryData* data)
 uint8_t mf_ultralight_c_recovery_next_key_page(const MfUltralightCRecoveryData* data) {
     furi_check(data);
     furi_check(!mf_ultralight_c_recovery_is_complete(data));
-    return MF_ULTRALIGHT_C_RECOVERY_KEY_PAGE_HIGH - data->wiped_pages;
+    return MF_ULTRALIGHT_C_KEY_PAGE_LAST - data->wiped_pages;
+}
+
+/**
+ * After n pages are zeroed there are n + 1 nonces. A missing or zero one means the file was
+ * damaged: refuse it rather than resume from a gap, because a wrong nonce makes the key
+ * unrecoverable rather than merely failing to be found.
+ */
+static bool
+    mf_ultralight_c_recovery_read_nonces(FlipperFormat* ff, MfUltralightCRecoveryData* data) {
+    for(size_t i = 0; i <= data->wiped_pages; i++) {
+        const char* key = mf_ultralight_c_recovery_nonce_keys[i];
+        if(!flipper_format_read_hex(
+               ff, key, data->nonces[i], MF_ULTRALIGHT_C_RECOVERY_NONCE_SIZE) ||
+           mf_ultralight_c_recovery_nonce_is_zero(data->nonces[i])) {
+            FURI_LOG_E(TAG, "Missing or empty %s", key);
+            return false;
+        }
+    }
+    return true;
+}
+
+static bool mf_ultralight_c_recovery_write_nonces(
+    FlipperFormat* ff,
+    const MfUltralightCRecoveryData* data) {
+    for(size_t i = 0; i <= data->wiped_pages; i++) {
+        const char* key = mf_ultralight_c_recovery_nonce_keys[i];
+        // A zero nonce would be a collection bug that only surfaces as an unrecoverable key
+        // hours later, on another device. Refuse to record it.
+        if(mf_ultralight_c_recovery_nonce_is_zero(data->nonces[i])) {
+            FURI_LOG_E(TAG, "Refusing to save empty %s", key);
+            return false;
+        }
+        if(!flipper_format_write_hex(
+               ff, key, data->nonces[i], MF_ULTRALIGHT_C_RECOVERY_NONCE_SIZE)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+/** Everything inside the file, so save() reads as the commit protocol alone. */
+static bool
+    mf_ultralight_c_recovery_write_body(FlipperFormat* ff, const MfUltralightCRecoveryData* data) {
+    if(!flipper_format_write_header_cstr(
+           ff, MF_ULTRALIGHT_C_RECOVERY_FILE_TYPE, MF_ULTRALIGHT_C_RECOVERY_FILE_VERSION))
+        return false;
+
+    if(!flipper_format_write_comment_cstr(
+           ff, "Ultralight-C counterfeit key recovery. The card's key is ERASED up to the") ||
+       !flipper_format_write_comment_cstr(
+           ff, "number of wiped pages below; these nonces are the only way to recover it."))
+        return false;
+
+    const uint32_t uid_len = data->uid_len;
+    if(!flipper_format_write_uint32(ff, "UID len", &uid_len, 1) ||
+       !flipper_format_write_hex(ff, "UID", data->uid, data->uid_len))
+        return false;
+
+    const uint32_t chip = data->chip;
+    if(!flipper_format_write_uint32(ff, "Chip", &chip, 1) ||
+       !flipper_format_write_comment_cstr(ff, mf_ultralight_c_recovery_chip_name(data->chip)))
+        return false;
+
+    const uint32_t wiped = data->wiped_pages;
+    if(!flipper_format_write_uint32(ff, "Wiped pages", &wiped, 1)) return false;
+
+    return mf_ultralight_c_recovery_write_nonces(ff, data);
+}
+
+/** Reads everything after the header; the caller has already matched the file type. */
+static bool mf_ultralight_c_recovery_read_body(
+    FlipperFormat* ff,
+    MfUltralightCRecoveryData* data,
+    const uint8_t* uid,
+    size_t uid_len) {
+    uint32_t stored_uid_len = 0;
+    if(!flipper_format_read_uint32(ff, "UID len", &stored_uid_len, 1) ||
+       !mf_ultralight_c_recovery_uid_len_valid(stored_uid_len)) {
+        FURI_LOG_E(TAG, "Missing or invalid UID len");
+        return false;
+    }
+    data->uid_len = stored_uid_len;
+    if(!flipper_format_read_hex(ff, "UID", data->uid, stored_uid_len)) {
+        FURI_LOG_E(TAG, "Missing UID");
+        return false;
+    }
+
+    // The filename is the UID, so a mismatch means the file was renamed or hand-edited.
+    if((data->uid_len != uid_len) || (memcmp(data->uid, uid, uid_len) != 0)) {
+        FURI_LOG_E(TAG, "UID inside the file does not match its name");
+        return false;
+    }
+
+    uint32_t chip = 0;
+    if(!flipper_format_read_uint32(ff, "Chip", &chip, 1) ||
+       (chip >= MfUltralightCRecoveryChipNum)) {
+        FURI_LOG_E(TAG, "Missing or out-of-range Chip");
+        return false;
+    }
+    data->chip = chip;
+
+    uint32_t wiped = 0;
+    if(!flipper_format_read_uint32(ff, "Wiped pages", &wiped, 1) ||
+       (wiped >= MF_ULTRALIGHT_C_RECOVERY_STEPS)) {
+        FURI_LOG_E(TAG, "Missing or out-of-range Wiped pages");
+        return false;
+    }
+    data->wiped_pages = wiped;
+
+    return mf_ultralight_c_recovery_read_nonces(ff, data);
 }
 
 MfUltralightCRecoveryLoad mf_ultralight_c_recovery_load(
@@ -293,22 +388,22 @@ MfUltralightCRecoveryLoad mf_ultralight_c_recovery_load(
 
     Storage* storage = furi_record_open(RECORD_STORAGE);
     FuriString* path = furi_string_alloc();
-    FuriString* tmp_path = furi_string_alloc();
-    mf_ultralight_c_recovery_path(path, uid, uid_len, MF_ULTRALIGHT_C_RECOVERY_EXTENSION);
-    mf_ultralight_c_recovery_path(tmp_path, uid, uid_len, MF_ULTRALIGHT_C_RECOVERY_TMP_EXTENSION);
+    mf_ultralight_c_recovery_path(path, uid, uid_len);
 
-    FlipperFormat* ff = flipper_format_file_alloc(storage);
+    FlipperFormat* ff = flipper_format_buffered_file_alloc(storage);
     MfUltralightCRecoveryLoad result = MfUltralightCRecoveryLoadNone;
 
     do {
-        const bool file_exists = storage_common_exists(storage, furi_string_get_cstr(path));
-        if(!file_exists) {
+        if(!storage_common_exists(storage, furi_string_get_cstr(path))) {
             // A leftover temporary with no live file means a save was interrupted on its very
             // first step. How far the card is erased is unknown, so this is damage, not absence.
+            FuriString* tmp_path = furi_string_alloc_set(path);
+            furi_string_cat_str(tmp_path, MF_ULTRALIGHT_C_RECOVERY_TMP_SUFFIX);
             if(storage_common_exists(storage, furi_string_get_cstr(tmp_path))) {
                 FURI_LOG_E(TAG, "Only a temporary file exists for this card");
                 result = MfUltralightCRecoveryLoadDamaged;
             }
+            furi_string_free(tmp_path);
             break;
         }
 
@@ -317,7 +412,7 @@ MfUltralightCRecoveryLoad mf_ultralight_c_recovery_load(
         // match how far the card is actually erased.
         result = MfUltralightCRecoveryLoadDamaged;
 
-        if(!flipper_format_file_open_existing(ff, furi_string_get_cstr(path))) {
+        if(!flipper_format_buffered_file_open_existing(ff, furi_string_get_cstr(path))) {
             FURI_LOG_E(TAG, "Cannot open %s", furi_string_get_cstr(path));
             break;
         }
@@ -334,65 +429,14 @@ MfUltralightCRecoveryLoad mf_ultralight_c_recovery_load(
         }
 
         MfUltralightCRecoveryData loaded = {};
-
-        uint32_t stored_uid_len = 0;
-        if(!flipper_format_read_uint32(ff, "UID len", &stored_uid_len, 1) ||
-           !mf_ultralight_c_recovery_uid_len_valid(stored_uid_len)) {
-            FURI_LOG_E(TAG, "Missing or invalid UID len");
-            break;
-        }
-        loaded.uid_len = stored_uid_len;
-        if(!flipper_format_read_hex(ff, "UID", loaded.uid, stored_uid_len)) {
-            FURI_LOG_E(TAG, "Missing UID");
-            break;
-        }
-
-        // The filename is the UID, so a mismatch means the file was renamed or hand-edited.
-        if((loaded.uid_len != uid_len) || (memcmp(loaded.uid, uid, uid_len) != 0)) {
-            FURI_LOG_E(TAG, "UID inside the file does not match its name");
-            break;
-        }
-
-        uint32_t chip = 0;
-        if(!flipper_format_read_uint32(ff, "Chip", &chip, 1) ||
-           (chip >= MfUltralightCRecoveryChipNum)) {
-            FURI_LOG_E(TAG, "Missing or out-of-range Chip");
-            break;
-        }
-        loaded.chip = chip;
-
-        uint32_t wiped = 0;
-        if(!flipper_format_read_uint32(ff, "Wiped pages", &wiped, 1) ||
-           (wiped >= MF_ULTRALIGHT_C_RECOVERY_STEPS)) {
-            FURI_LOG_E(TAG, "Missing or out-of-range Wiped pages");
-            break;
-        }
-        loaded.wiped_pages = wiped;
-
-        // After n pages are zeroed there are n + 1 nonces. A missing or zero one means the file
-        // was damaged: refuse it rather than resume from a gap, because a wrong nonce makes the
-        // key unrecoverable rather than merely failing to be found.
-        bool nonces_ok = true;
-        for(size_t i = 0; i <= loaded.wiped_pages; i++) {
-            if(!flipper_format_read_hex(
-                   ff,
-                   mf_ultralight_c_recovery_nonce_keys[i],
-                   loaded.nonces[i],
-                   MF_ULTRALIGHT_C_RECOVERY_NONCE_SIZE) ||
-               mf_ultralight_c_recovery_nonce_is_zero(loaded.nonces[i])) {
-                FURI_LOG_E(TAG, "Missing or empty %s", mf_ultralight_c_recovery_nonce_keys[i]);
-                nonces_ok = false;
-                break;
-            }
-        }
-        if(!nonces_ok) break;
+        if(!mf_ultralight_c_recovery_read_body(ff, &loaded, uid, uid_len)) break;
 
         *data = loaded;
         result = MfUltralightCRecoveryLoadResumable;
     } while(false);
 
+    flipper_format_buffered_file_close(ff);
     flipper_format_free(ff);
-    furi_string_free(tmp_path);
     furi_string_free(path);
     furi_record_close(RECORD_STORAGE);
     return result;
@@ -406,71 +450,21 @@ bool mf_ultralight_c_recovery_save(const MfUltralightCRecoveryData* data) {
 
     Storage* storage = furi_record_open(RECORD_STORAGE);
     FuriString* path = furi_string_alloc();
-    FuriString* tmp_path = furi_string_alloc();
-    mf_ultralight_c_recovery_path(
-        path, data->uid, data->uid_len, MF_ULTRALIGHT_C_RECOVERY_EXTENSION);
-    mf_ultralight_c_recovery_path(
-        tmp_path, data->uid, data->uid_len, MF_ULTRALIGHT_C_RECOVERY_TMP_EXTENSION);
-
-    FlipperFormat* ff = flipper_format_file_alloc(storage);
-    bool written = false;
+    mf_ultralight_c_recovery_path(path, data->uid, data->uid_len);
+    FuriString* tmp_path = furi_string_alloc_set(path);
+    furi_string_cat_str(tmp_path, MF_ULTRALIGHT_C_RECOVERY_TMP_SUFFIX);
 
     storage_common_mkdir(storage, MF_ULTRALIGHT_C_RECOVERY_FOLDER);
 
-    do {
-        // Everything goes to the temporary file first. The live file is the only copy of this
-        // card's key material, so it is not touched until a complete replacement exists.
-        if(!flipper_format_file_open_always(ff, furi_string_get_cstr(tmp_path))) break;
-        if(!flipper_format_write_header_cstr(
-               ff, MF_ULTRALIGHT_C_RECOVERY_FILE_TYPE, MF_ULTRALIGHT_C_RECOVERY_FILE_VERSION))
-            break;
+    // Everything goes to the temporary file first. The live file is the only copy of this card's
+    // key material, so it is not touched until a complete replacement exists.
+    FlipperFormat* ff = flipper_format_buffered_file_alloc(storage);
+    bool written = flipper_format_buffered_file_open_always(ff, furi_string_get_cstr(tmp_path)) &&
+                   mf_ultralight_c_recovery_write_body(ff, data);
 
-        if(!flipper_format_write_comment_cstr(
-               ff, "Ultralight-C counterfeit key recovery. The card's key is ERASED up to the"))
-            break;
-        if(!flipper_format_write_comment_cstr(
-               ff, "number of wiped pages below; these nonces are the only way to recover it."))
-            break;
-
-        const uint32_t uid_len = data->uid_len;
-        if(!flipper_format_write_uint32(ff, "UID len", &uid_len, 1)) break;
-        if(!flipper_format_write_hex(ff, "UID", data->uid, data->uid_len)) break;
-
-        const uint32_t chip = data->chip;
-        if(!flipper_format_write_uint32(ff, "Chip", &chip, 1)) break;
-        if(!flipper_format_write_comment_cstr(ff, mf_ultralight_c_recovery_chip_name(data->chip)))
-            break;
-
-        const uint32_t wiped = data->wiped_pages;
-        if(!flipper_format_write_uint32(ff, "Wiped pages", &wiped, 1)) break;
-
-        bool nonces_ok = true;
-        for(size_t i = 0; i <= data->wiped_pages; i++) {
-            // A zero nonce here would be a collection bug that only shows up as an unrecoverable
-            // key hours later, on another device. Refuse to record it.
-            if(mf_ultralight_c_recovery_nonce_is_zero(data->nonces[i])) {
-                FURI_LOG_E(
-                    TAG, "Refusing to save empty %s", mf_ultralight_c_recovery_nonce_keys[i]);
-                nonces_ok = false;
-                break;
-            }
-            if(!flipper_format_write_hex(
-                   ff,
-                   mf_ultralight_c_recovery_nonce_keys[i],
-                   data->nonces[i],
-                   MF_ULTRALIGHT_C_RECOVERY_NONCE_SIZE)) {
-                nonces_ok = false;
-                break;
-            }
-        }
-        if(!nonces_ok) break;
-
-        written = true;
-    } while(false);
-
-    // On FatFS the directory entry and the last cluster are committed at close, so a close that
-    // fails means the file is not readable however well the writes went.
-    if(!flipper_format_file_close(ff)) {
+    // The buffered stream flushes on close, and on FatFS the directory entry is committed there
+    // too, so writes that returned success do not by themselves mean a readable file.
+    if(!flipper_format_buffered_file_close(ff)) {
         FURI_LOG_E(TAG, "Close failed, %s may be truncated", furi_string_get_cstr(tmp_path));
         written = false;
     }
@@ -482,9 +476,7 @@ bool mf_ultralight_c_recovery_save(const MfUltralightCRecoveryData* data) {
         const FS_Error error = storage_common_rename(
             storage, furi_string_get_cstr(tmp_path), furi_string_get_cstr(path));
         saved = (error == FSE_OK);
-        if(!saved) {
-            FURI_LOG_E(TAG, "Rename failed: %s", storage_error_get_desc(error));
-        }
+        if(!saved) FURI_LOG_E(TAG, "Rename failed: %s", storage_error_get_desc(error));
     }
 
     if(!saved) {
@@ -504,7 +496,7 @@ bool mf_ultralight_c_recovery_delete(const uint8_t* uid, size_t uid_len) {
 
     Storage* storage = furi_record_open(RECORD_STORAGE);
     FuriString* path = furi_string_alloc();
-    mf_ultralight_c_recovery_path(path, uid, uid_len, MF_ULTRALIGHT_C_RECOVERY_EXTENSION);
+    mf_ultralight_c_recovery_path(path, uid, uid_len);
 
     const bool removed = storage_simply_remove(storage, furi_string_get_cstr(path));
     if(!removed) {

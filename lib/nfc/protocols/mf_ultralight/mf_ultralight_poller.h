@@ -131,22 +131,6 @@ MfUltralightError mf_ultralight_poller_authenticate_end(
     uint8_t* response);
 
 /**
- * @brief Largest frame mf_ultralight_poller_c_probe_raw() can send, CRC included.
- *
- * Bounded by the poller's own transmit buffer.
- */
-#define MF_ULTRALIGHT_C_PROBE_TX_MAX (62)
-
-/**
- * @brief Receive capacity mf_ultralight_poller_c_probe_raw() requires of its caller.
- *
- * The raw path writes straight into the caller's buffer with no capacity check of its own, and
- * the HAL will hand over as much as it staged, so the buffer has to be able to take a full
- * frame from a card that answers with something nobody expected.
- */
-#define MF_ULTRALIGHT_C_PROBE_RX_CAPACITY (256)
-
-/**
  * @brief Read one UL-C authentication nonce without knowing the key.
  *
  * Must ONLY be used inside the callback function.
@@ -154,54 +138,43 @@ MfUltralightError mf_ultralight_poller_authenticate_end(
  * Sends AUTHENTICATE part 1 (0x1A 0x00) and hands back the card's encrypted nonce ek(RndB)
  * verbatim, leaving the authentication deliberately unfinished. Unlike
  * mf_ultralight_poller_authenticate_start(), no key is involved, so this works against a card
- * whose key is unknown - which is the only thing the counterfeit key-recovery attack needs from
- * the card, and also the primitive for sampling a card's nonce generator.
+ * whose key is unknown. mf_ultralight_poller_authentication_test() is the same exchange with the
+ * nonce discarded.
  *
- * mf_ultralight_poller_authentication_test() performs the same exchange and discards the nonce;
- * this is the variant that keeps it.
- *
- * To sample the generator, the field must be dropped between draws (NfcCommandReset): the nonce
- * generator is only reset by a power cycle, so draws taken inside one field session say nothing
- * about whether the card repeats.
+ * Sampling a card's nonce generator with this requires dropping the field between draws
+ * (NfcCommandReset); see applications/main/nfc/helpers/mf_ultralight_key_recovery.h.
  *
  * @param[in, out] instance pointer to the instance to be used in the transaction.
  * @param[out] enc_rnd_b buffer of MF_ULTRALIGHT_C_AUTH_RND_BLOCK_SIZE bytes for ek(RndB). Zeroed
- *             on failure, so a caller that ignores the return value cannot mistake a stale or
- *             uninitialised buffer for a nonce the card actually sent.
+ *             on failure, so a caller cannot mistake a stale buffer for a nonce the card sent.
  * @return MfUltralightErrorNone on success, an error code on failure.
  */
 MfUltralightError
     mf_ultralight_poller_c_read_auth_nonce(MfUltralightPoller* instance, uint8_t* enc_rnd_b);
 
 /**
- * @brief Exchange a raw frame with the card, without validating the response CRC.
+ * @brief Exchange a raw frame with the card, appending and validating nothing.
  *
  * Must ONLY be used inside the callback function.
  *
- * Exists for the counterfeit fingerprint probes and nothing else. A USCUID-UL answers a
- * malformed AUTHENTICATE (a bare 0x1A with no CRC) with a deliberately *wrong* CRC; XOR-ed
- * against the correct CRC over the same bytes, it yields a per-variant constant that identifies
- * the clone. iso14443_3a_poller_send_standard_frame() rejects such a frame as
- * Iso14443_3aErrorWrongCrc (the bytes do reach the caller's buffer, but the error is all a
- * caller sees), so this goes over the raw txrx path, which neither appends nor checks a CRC, and
- * leaves the response's CRC bytes in place for the caller to inspect.
+ * The counterpart of mf_ultralight_poller_read_page() and friends for callers that need the
+ * frame exactly as sent and the response exactly as received: no CRC is appended to @p tx_buffer
+ * and none is checked or trimmed from @p rx_buffer, so a response carrying a deliberately broken
+ * CRC survives instead of being reported as an error. Mirrors mf_classic_poller_send_frame().
  *
  * @param[in, out] instance pointer to the instance to be used in the transaction.
- * @param[in] cmd frame to send, without CRC.
- * @param[in] cmd_len length of @p cmd in bytes, at most MF_ULTRALIGHT_C_PROBE_TX_MAX.
- * @param[in] append_crc true to append a CRC to the outgoing frame, false to send it as-is.
- * @param[out] rx_buffer response, CRC bytes included; reset before use. Its capacity must be at
- *             least MF_ULTRALIGHT_C_PROBE_RX_CAPACITY bytes. A card that rejects the probe
- *             answers with a 4-bit NAK, which arrives as one byte with a bit count of 4; a card
- *             that does not answer at all yields MfUltralightErrorTimeout.
+ * @param[in] tx_buffer frame to send, including a CRC if the card expects one.
+ * @param[out] rx_buffer response, CRC bytes included. A card that rejects the frame answers with
+ *             a 4-bit NAK, which arrives as one byte with a bit count of 4. A response longer
+ *             than this buffer's capacity is reported rather than truncated.
+ * @param[in] fwt_fc frame waiting time, in carrier cycles.
  * @return MfUltralightErrorNone on success, an error code on failure.
  */
-MfUltralightError mf_ultralight_poller_c_probe_raw(
+MfUltralightError mf_ultralight_poller_send_frame(
     MfUltralightPoller* instance,
-    const uint8_t* cmd,
-    size_t cmd_len,
-    bool append_crc,
-    BitBuffer* rx_buffer);
+    const BitBuffer* tx_buffer,
+    BitBuffer* rx_buffer,
+    uint32_t fwt_fc);
 
 /**
  * @brief Read page from card.

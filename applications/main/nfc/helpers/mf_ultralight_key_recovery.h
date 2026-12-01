@@ -57,16 +57,6 @@ extern "C" {
 #define MF_ULTRALIGHT_C_RECOVERY_STEPS (5)
 
 /**
- * @brief Key page numbers (not erase order).
- *
- * The key lives in pages 44..47 and is erased from the highest page down, so page 47 goes first
- * and page 44 last. Use mf_ultralight_c_recovery_next_key_page() rather than re-deriving the
- * direction: zeroing them in the wrong order silently produces nonces whose labels are wrong.
- */
-#define MF_ULTRALIGHT_C_RECOVERY_KEY_PAGE_LOW  (44)
-#define MF_ULTRALIGHT_C_RECOVERY_KEY_PAGE_HIGH (47)
-
-/**
  * @brief Nonce draws used to classify the card's generator, and the number that must come back
  *        clean before it is called genuine.
  *
@@ -269,7 +259,10 @@ bool mf_ultralight_c_recovery_is_complete(const MfUltralightCRecoveryData* data)
 /**
  * @brief The key page to zero next.
  *
- * The only place the erase direction is encoded. Must not be called on a complete collection.
+ * The key pages are erased from MF_ULTRALIGHT_C_KEY_PAGE_LAST downwards, and this is the only
+ * place that direction is encoded: zeroing them in the other order silently produces nonces
+ * whose labels do not match the key states they were sampled at. Must not be called on a
+ * complete collection.
  */
 uint8_t mf_ultralight_c_recovery_next_key_page(const MfUltralightCRecoveryData* data);
 

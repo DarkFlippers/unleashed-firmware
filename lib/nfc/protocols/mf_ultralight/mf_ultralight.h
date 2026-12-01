@@ -82,6 +82,16 @@ extern "C" {
 #define MF_ULTRALIGHT_AES_LOCK_KEY0         (1U << 6) // page 0x2D byte 0 (LOCK_AES_KEY0)
 #define MF_ULTRALIGHT_AES_LOCK_KEY1         (1U << 7) // page 0x2D byte 0 (LOCK_AES_KEY1)
 
+// UL-C (MF0ICU2) configuration layout, the 3DES counterpart to the UL-AES block above. The 3DES
+// key occupies four pages which always read back as zero; a READ of the first config page
+// returns the whole block, hence the byte offsets into it.
+#define MF_ULTRALIGHT_C_KEY_PAGE_FIRST   (0x2C) // 44
+#define MF_ULTRALIGHT_C_KEY_PAGE_LAST    (0x2F) // 47
+#define MF_ULTRALIGHT_C_CFG_FIRST_PAGE   (0x28)
+#define MF_ULTRALIGHT_C_CFG_LOCK_OFFSET  (1) // page 0x28 byte 1 (Lock Byte 3)
+#define MF_ULTRALIGHT_C_CFG_LOCK_KEY     (1U << 7) // page 0x28 byte 1, locks the key pages
+#define MF_ULTRALIGHT_C_CFG_AUTH0_OFFSET (8) // page 0x2A byte 0
+
 typedef enum {
     MfUltralightErrorNone,
     MfUltralightErrorNotPresent,
