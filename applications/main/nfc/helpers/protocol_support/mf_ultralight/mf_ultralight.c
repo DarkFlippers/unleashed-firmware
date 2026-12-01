@@ -10,6 +10,7 @@
 #include "../nfc_protocol_support_common.h"
 #include "../nfc_protocol_support_gui_common.h"
 #include "../nfc_protocol_support_unlock_helper.h"
+#include "../../mf_ultralight_key_recovery.h"
 
 enum {
     SubmenuIndexUnlock = SubmenuIndexCommonMax,
@@ -20,6 +21,7 @@ enum {
     SubmenuIndexWriteCopyKey, // ULC: write all pages including key from source card
     SubmenuIndexRevealUid, // UL-AES Random ID: reveal the hidden real UID (all-zero UIDRetrKey)
     SubmenuIndexRecoverKey, // ULC: recover a counterfeit's 3DES key (erases it; warns first)
+    SubmenuIndexRestoreKey, // ULC: write a key the app recovered back onto the card
 };
 
 enum {
@@ -336,6 +338,20 @@ static void nfc_scene_read_and_saved_menu_on_enter_mf_ultralight(NfcApp* instanc
             SubmenuIndexRecoverKey,
             nfc_protocol_support_common_submenu_callback,
             instance);
+
+        // Only once the app has left a key for this card. Worth the stat: the entry is
+        // meaningless without the file, and a card is only ever in this state between an erase
+        // and its restore.
+        size_t uid_len = 0;
+        const uint8_t* uid = mf_ultralight_get_uid(data, &uid_len);
+        if(mf_ultralight_c_restore_exists(uid, uid_len)) {
+            submenu_add_item(
+                submenu,
+                "Restore Key",
+                SubmenuIndexRestoreKey,
+                nfc_protocol_support_common_submenu_callback,
+                instance);
+        }
     }
 
     // Random ID cards (4-byte UID starting 0x08) hide the real static UID; offer an explicit reveal
@@ -446,6 +462,10 @@ static bool nfc_scene_read_and_saved_menu_on_event_mf_ultralight(
             consumed = true;
         } else if(event.event == SubmenuIndexRecoverKey) {
             scene_manager_next_scene(instance->scene_manager, NfcSceneMfUltralightKeyRecoveryWarn);
+            consumed = true;
+        } else if(event.event == SubmenuIndexRestoreKey) {
+            // No warning screen: this one puts a key back, it does not take anything away.
+            scene_manager_next_scene(instance->scene_manager, NfcSceneMfUltralightKeyRestore);
             consumed = true;
         } else if(event.event == SubmenuIndexWriteKeepKey) {
             instance->mf_ultralight_c_write_context.copy_key = false;

@@ -10,6 +10,9 @@
 #define MF_ULTRALIGHT_C_RECOVERY_FILE_TYPE    "Flipper Ultralight-C key recovery"
 #define MF_ULTRALIGHT_C_RECOVERY_FILE_VERSION (1)
 
+#define MF_ULTRALIGHT_C_RESTORE_FILE_TYPE    "Flipper Ultralight-C key restore"
+#define MF_ULTRALIGHT_C_RESTORE_FILE_VERSION (1)
+
 #define MF_ULTRALIGHT_C_RECOVERY_EXTENSION  ".nfc"
 /** The live file plus this suffix; see mf_ultralight_c_recovery_save(). */
 #define MF_ULTRALIGHT_C_RECOVERY_TMP_SUFFIX ".tmp"
@@ -51,8 +54,12 @@ static bool mf_ultralight_c_recovery_uid_len_valid(size_t uid_len) {
 }
 
 /** Builds "<folder>/<uid hex>.nfc". */
-static void mf_ultralight_c_recovery_path(FuriString* path, const uint8_t* uid, size_t uid_len) {
-    furi_string_printf(path, "%s/", MF_ULTRALIGHT_C_RECOVERY_FOLDER);
+static void mf_ultralight_c_recovery_path(
+    FuriString* path,
+    const char* folder,
+    const uint8_t* uid,
+    size_t uid_len) {
+    furi_string_printf(path, "%s/", folder);
     for(size_t i = 0; i < uid_len; i++) {
         furi_string_cat_printf(path, "%02X", uid[i]);
     }
@@ -399,7 +406,7 @@ MfUltralightCRecoveryLoad mf_ultralight_c_recovery_load(
 
     Storage* storage = furi_record_open(RECORD_STORAGE);
     FuriString* path = furi_string_alloc();
-    mf_ultralight_c_recovery_path(path, uid, uid_len);
+    mf_ultralight_c_recovery_path(path, MF_ULTRALIGHT_C_RECOVERY_FOLDER, uid, uid_len);
 
     FlipperFormat* ff = flipper_format_buffered_file_alloc(storage);
     MfUltralightCRecoveryLoad result = MfUltralightCRecoveryLoadNone;
@@ -461,7 +468,7 @@ bool mf_ultralight_c_recovery_save(const MfUltralightCRecoveryData* data) {
 
     Storage* storage = furi_record_open(RECORD_STORAGE);
     FuriString* path = furi_string_alloc();
-    mf_ultralight_c_recovery_path(path, data->uid, data->uid_len);
+    mf_ultralight_c_recovery_path(path, MF_ULTRALIGHT_C_RECOVERY_FOLDER, data->uid, data->uid_len);
     FuriString* tmp_path = furi_string_alloc_set(path);
     furi_string_cat_str(tmp_path, MF_ULTRALIGHT_C_RECOVERY_TMP_SUFFIX);
 
@@ -507,12 +514,133 @@ bool mf_ultralight_c_recovery_delete(const uint8_t* uid, size_t uid_len) {
 
     Storage* storage = furi_record_open(RECORD_STORAGE);
     FuriString* path = furi_string_alloc();
-    mf_ultralight_c_recovery_path(path, uid, uid_len);
+    mf_ultralight_c_recovery_path(path, MF_ULTRALIGHT_C_RECOVERY_FOLDER, uid, uid_len);
 
     const bool removed = storage_simply_remove(storage, furi_string_get_cstr(path));
     if(!removed) {
         // The file holds key material, so a failure to remove it is worth a line even though
         // the caller has already recovered the key.
+        FURI_LOG_E(TAG, "Failed to delete %s", furi_string_get_cstr(path));
+    }
+
+    furi_string_free(path);
+    furi_record_close(RECORD_STORAGE);
+    return removed;
+}
+
+void mf_ultralight_c_key_swap_order(const uint8_t* in, uint8_t* out) {
+    furi_check(in);
+    furi_check(out);
+    // Through a local copy, so in and out may be the same buffer.
+    uint8_t swapped[MF_ULTRALIGHT_C_RESTORE_KEY_SIZE];
+    const size_t half = sizeof(swapped) / 2;
+    for(size_t i = 0; i < half; i++) {
+        swapped[i] = in[half - 1 - i];
+        swapped[half + i] = in[sizeof(swapped) - 1 - i];
+    }
+    memcpy(out, swapped, sizeof(swapped));
+}
+
+/** Builds the path of a card's restore file. */
+static void mf_ultralight_c_restore_path(FuriString* path, const uint8_t* uid, size_t uid_len) {
+    mf_ultralight_c_recovery_path(path, MF_ULTRALIGHT_C_RESTORE_FOLDER, uid, uid_len);
+}
+
+bool mf_ultralight_c_restore_exists(const uint8_t* uid, size_t uid_len) {
+    furi_check(uid);
+    furi_check(mf_ultralight_c_recovery_uid_len_valid(uid_len));
+
+    Storage* storage = furi_record_open(RECORD_STORAGE);
+    FuriString* path = furi_string_alloc();
+    mf_ultralight_c_restore_path(path, uid, uid_len);
+
+    const bool exists = storage_common_exists(storage, furi_string_get_cstr(path));
+
+    furi_string_free(path);
+    furi_record_close(RECORD_STORAGE);
+    return exists;
+}
+
+MfUltralightCRestoreLoad
+    mf_ultralight_c_restore_load(uint8_t* key, const uint8_t* uid, size_t uid_len) {
+    furi_check(key);
+    furi_check(uid);
+    furi_check(mf_ultralight_c_recovery_uid_len_valid(uid_len));
+
+    Storage* storage = furi_record_open(RECORD_STORAGE);
+    FuriString* path = furi_string_alloc();
+    mf_ultralight_c_restore_path(path, uid, uid_len);
+
+    FlipperFormat* ff = flipper_format_buffered_file_alloc(storage);
+    MfUltralightCRestoreLoad result = MfUltralightCRestoreLoadNone;
+
+    do {
+        if(!storage_common_exists(storage, furi_string_get_cstr(path))) break;
+
+        // Past here the app has written something for this card, so every refusal below is a
+        // damaged file rather than "not cracked yet": reporting absence would tell the user to
+        // go and crack a key the app believes it has already delivered.
+        result = MfUltralightCRestoreLoadDamaged;
+
+        if(!flipper_format_buffered_file_open_existing(ff, furi_string_get_cstr(path))) {
+            FURI_LOG_E(TAG, "Cannot open %s", furi_string_get_cstr(path));
+            break;
+        }
+
+        FuriString* type = furi_string_alloc();
+        uint32_t version = 0;
+        const bool header_ok = flipper_format_read_header(ff, type, &version) &&
+                               furi_string_equal_str(type, MF_ULTRALIGHT_C_RESTORE_FILE_TYPE) &&
+                               version == MF_ULTRALIGHT_C_RESTORE_FILE_VERSION;
+        furi_string_free(type);
+        if(!header_ok) {
+            FURI_LOG_E(TAG, "Bad header or version");
+            break;
+        }
+
+        uint32_t stored_uid_len = 0;
+        uint8_t stored_uid[ISO14443_3A_MAX_UID_SIZE] = {};
+        if(!flipper_format_read_uint32(ff, "UID len", &stored_uid_len, 1) ||
+           !mf_ultralight_c_recovery_uid_len_valid(stored_uid_len) ||
+           !flipper_format_read_hex(ff, "UID", stored_uid, stored_uid_len)) {
+            FURI_LOG_E(TAG, "Missing or invalid UID");
+            break;
+        }
+
+        // The filename is the UID, so a mismatch means the file was renamed or hand-edited, and
+        // writing its key would lock this card with another card's key.
+        if((stored_uid_len != uid_len) || (memcmp(stored_uid, uid, uid_len) != 0)) {
+            FURI_LOG_E(TAG, "UID inside the file does not match its name");
+            break;
+        }
+
+        uint8_t loaded[MF_ULTRALIGHT_C_RESTORE_KEY_SIZE] = {};
+        if(!flipper_format_read_hex(ff, "Key", loaded, sizeof(loaded))) {
+            FURI_LOG_E(TAG, "Missing Key");
+            break;
+        }
+
+        memcpy(key, loaded, sizeof(loaded));
+        result = MfUltralightCRestoreLoadOk;
+    } while(false);
+
+    flipper_format_buffered_file_close(ff);
+    flipper_format_free(ff);
+    furi_string_free(path);
+    furi_record_close(RECORD_STORAGE);
+    return result;
+}
+
+bool mf_ultralight_c_restore_delete(const uint8_t* uid, size_t uid_len) {
+    furi_check(uid);
+    furi_check(mf_ultralight_c_recovery_uid_len_valid(uid_len));
+
+    Storage* storage = furi_record_open(RECORD_STORAGE);
+    FuriString* path = furi_string_alloc();
+    mf_ultralight_c_restore_path(path, uid, uid_len);
+
+    const bool removed = storage_simply_remove(storage, furi_string_get_cstr(path));
+    if(!removed) {
         FURI_LOG_E(TAG, "Failed to delete %s", furi_string_get_cstr(path));
     }
 

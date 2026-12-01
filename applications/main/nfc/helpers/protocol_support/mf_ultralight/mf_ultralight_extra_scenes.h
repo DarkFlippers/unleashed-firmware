@@ -19,6 +19,7 @@ typedef enum {
     MfUltralightExtraSceneAesDictAttackWarn,
     MfUltralightExtraSceneKeyRecoveryWarn,
     MfUltralightExtraSceneKeyRecovery,
+    MfUltralightExtraSceneKeyRestore,
 
     MfUltralightExtraSceneNum,
 } MfUltralightExtraScene;

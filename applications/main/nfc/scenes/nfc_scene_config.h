@@ -35,6 +35,7 @@ ADD_SCENE(nfc, mf_ultralight_key_input, MfUltralightKeyInput)
 ADD_SCENE(nfc, mf_ultralight_capture_pass, MfUltralightCapturePass)
 ADD_SCENE(nfc, mf_ultralight_key_recovery_warn, MfUltralightKeyRecoveryWarn)
 ADD_SCENE(nfc, mf_ultralight_key_recovery, MfUltralightKeyRecovery)
+ADD_SCENE(nfc, mf_ultralight_key_restore, MfUltralightKeyRestore)
 ADD_SCENE(nfc, des_auth_key_input, DesAuthKeyInput)
 ADD_SCENE(nfc, des_auth_unlock_warn, DesAuthUnlockWarn)
 

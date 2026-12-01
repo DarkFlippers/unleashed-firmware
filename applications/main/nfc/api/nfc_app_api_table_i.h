@@ -72,6 +72,12 @@ static constexpr auto nfc_app_api_table = sort(create_array_t<sym_entry>(
     API_METHOD(nfc_text_store_set, void, (NfcApp*, const char*, ...)),
     API_METHOD(nfc_text_store_clear, void, (NfcApp*)),
     API_METHOD(nfc_save_shadow_file, bool, (NfcApp*)),
+    // For the UL-C key restore scene: a recovered key belongs in the dictionary, and the dedup
+    // against both dictionaries lives here rather than being reimplemented in the plugin.
+    API_METHOD(
+        nfc_key_dict_import,
+        void,
+        (NfcKeyDictType type, const uint8_t* keys, size_t key_count, NfcKeyDictImportStats* stats)),
     API_METHOD(nfc_show_loading_label_popup, void, (void*, const char*, bool)),
     API_METHOD(nfc_set_loading_label_progress, void, (void*, float)),
     API_METHOD(nfc_app_run_external, void, (NfcApp*, const char*)),

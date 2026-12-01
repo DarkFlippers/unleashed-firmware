@@ -186,6 +186,7 @@ typedef struct {
  * carry the attack's layout around.
  */
 typedef struct MfUltralightCRecoveryContext MfUltralightCRecoveryContext;
+typedef struct MfUltralightCRestoreContext MfUltralightCRestoreContext;
 
 struct NfcApp {
     DialogsApp* dialogs;
@@ -237,6 +238,8 @@ struct NfcApp {
      * that has no business being resident for the life of the app, or on a scene stack.
      */
     MfUltralightCRecoveryContext* mf_ultralight_c_recovery_context;
+    /** @brief UL-C key restore, live only while that scene is on screen. */
+    MfUltralightCRestoreContext* mf_ultralight_c_restore_context;
     Mfkey32Logger* mfkey32_logger;
     NfcKeyDictType key_dict_type; /**< Which user key dictionary the key scenes act on. */
     MfClassicKeyCache* mfc_key_cache;

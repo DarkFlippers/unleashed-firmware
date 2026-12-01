@@ -340,6 +340,78 @@ bool mf_ultralight_c_recovery_save(const MfUltralightCRecoveryData* data);
  */
 bool mf_ultralight_c_recovery_delete(const uint8_t* uid, size_t uid_len);
 
+/**
+ * @brief Folder holding one restore file per card, named "<UID>.nfc", written by the app.
+ *
+ * Separate from the challenge folder on purpose: the app only ever creates files here, so it
+ * never has to rewrite the one file that is an erased card's only way back.
+ */
+#define MF_ULTRALIGHT_C_RESTORE_FOLDER EXT_PATH("nfc/.ulc_restore")
+
+/**
+ * @brief The 2TDEA key exactly as it sits in pages 0x2C..0x2F.
+ *
+ * Same byte order as mf_ultralight_3des_get_key() and as the Ultralight-C key dictionary, so a
+ * key that authenticates here is a key the dictionary can reuse verbatim.
+ */
+#define MF_ULTRALIGHT_C_RESTORE_KEY_SIZE                                    \
+    ((MF_ULTRALIGHT_C_KEY_PAGE_LAST - MF_ULTRALIGHT_C_KEY_PAGE_FIRST + 1) * \
+     MF_ULTRALIGHT_PAGE_SIZE)
+
+/** @brief Outcome of looking for a card's restore file. */
+typedef enum {
+    MfUltralightCRestoreLoadNone = 0, /**< No file: the app has not delivered a key yet. */
+    MfUltralightCRestoreLoadOk, /**< Key read and its UID matches the card. */
+    /**
+     * @brief A file for this card exists but could not be used.
+     *
+     * Unreadable, wrong version, or carrying another card's UID. Nothing is written: a key from
+     * a file like this would lock the card with something nobody can reproduce.
+     */
+    MfUltralightCRestoreLoadDamaged,
+} MfUltralightCRestoreLoad;
+
+/**
+ * @brief Is there a restore file for this card?
+ *
+ * For deciding whether to offer the restore at all. It does not validate the contents, so a
+ * true here can still be followed by MfUltralightCRestoreLoadDamaged.
+ */
+bool mf_ultralight_c_restore_exists(const uint8_t* uid, size_t uid_len);
+
+/**
+ * @brief Read the key the app recovered for this card.
+ *
+ * @param[out] key MF_ULTRALIGHT_C_RESTORE_KEY_SIZE bytes, written only on
+ *             MfUltralightCRestoreLoadOk.
+ * @param[in] uid UID of the presented card.
+ * @param[in] uid_len length of @p uid.
+ */
+MfUltralightCRestoreLoad
+    mf_ultralight_c_restore_load(uint8_t* key, const uint8_t* uid, size_t uid_len);
+
+/**
+ * @brief Lay a 2TDEA key out the way the card stores it, or read it back.
+ *
+ * Pages 0x2C..0x2F hold each 8-byte half of the key in descending byte order (MF0ICU2 7.5.6), so
+ * the bytes that authenticate are not the bytes the pages hold. Writing a key without this
+ * leaves a card that answers every authentication with a NAK and no indication why.
+ *
+ * The transform is its own inverse, so the same call converts in both directions.
+ *
+ * @param[in] in MF_ULTRALIGHT_C_RESTORE_KEY_SIZE bytes.
+ * @param[out] out MF_ULTRALIGHT_C_RESTORE_KEY_SIZE bytes; may be the same buffer as @p in.
+ */
+void mf_ultralight_c_key_swap_order(const uint8_t* in, uint8_t* out);
+
+/**
+ * @brief Delete a card's restore file.
+ *
+ * Only once the key is back on the card and proven by an authentication: the file is where the
+ * recovered key lives until then.
+ */
+bool mf_ultralight_c_restore_delete(const uint8_t* uid, size_t uid_len);
+
 #ifdef __cplusplus
 }
 #endif
