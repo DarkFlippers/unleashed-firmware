@@ -315,6 +315,22 @@ const uint8_t* mf_ultralight_3des_get_key(const MfUltralightData* data);
 
 // Read the recovered UL-AES DataProtKey (pages 0x30-0x33) as the actual 16-byte AES key value,
 // reversing the card byte order it is stored in. `key` must be MF_ULTRALIGHT_AES_KEY_SIZE bytes.
+/**
+ * @brief Convert a 2TDEA key between authentication order and the card's page order.
+ *
+ * Pages 0x2C..0x2F hold each 8-byte half of the key in descending byte order (MF0ICU2 7.5.6), so
+ * the bytes that authenticate are not the bytes those pages hold. A key written without this
+ * leaves a card that answers every authentication with a NAK and no indication why.
+ *
+ * Authentication order is what mf_ultralight_3des_get_key() returns, what a saved dump's pages
+ * hold, and what the Ultralight-C key dictionary stores. The transform is its own inverse, so
+ * this one call converts in both directions.
+ *
+ * @param[in] in MF_ULTRALIGHT_C_AUTH_DES_KEY_SIZE bytes.
+ * @param[out] out MF_ULTRALIGHT_C_AUTH_DES_KEY_SIZE bytes; may be the same buffer as @p in.
+ */
+void mf_ultralight_3des_key_swap_order(const uint8_t* in, uint8_t* out);
+
 void mf_ultralight_aes_get_key(const MfUltralightData* data, uint8_t* key);
 
 void mf_ultralight_3des_encrypt(

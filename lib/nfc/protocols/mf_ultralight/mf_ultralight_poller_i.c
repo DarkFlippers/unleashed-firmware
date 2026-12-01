@@ -100,7 +100,11 @@ static MfUltralightError mf_ultralight_poller_send_authenticate_cmd(
         if((bit_buffer_get_byte(instance->rx_buffer, 0) != expected_response_code) ||
            (bit_buffer_get_size_bytes(instance->rx_buffer) !=
             MF_ULTRALIGHT_C_AUTH_RESPONSE_SIZE)) {
-            ret = MfUltralightErrorAuth;
+            // Not MfUltralightErrorAuth: the card answered with something that is not an
+            // authentication response at all, which says nothing about the key - and on the
+            // first pass the key has not been exercised yet. Callers that blame the key for
+            // this send the user off to recover a key they already had.
+            ret = MfUltralightErrorProtocol;
             break;
         }
 

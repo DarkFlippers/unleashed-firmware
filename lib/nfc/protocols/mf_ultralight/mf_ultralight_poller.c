@@ -540,7 +540,7 @@ static NfcCommand mf_ultralight_poller_handler_auth_ultralight_c(MfUltralightPol
                 FURI_LOG_D(TAG, "Auth success");
                 if(instance->mode == MfUltralightPollerModeDictAttack) {
                     memcpy(
-                        &instance->data->page[44],
+                        &instance->data->page[MF_ULTRALIGHT_C_KEY_PAGE_FIRST],
                         instance->auth_context.tdes_key.data,
                         MF_ULTRALIGHT_C_AUTH_DES_KEY_SIZE);
                     // Continue to read pages after successful authentication
@@ -548,7 +548,10 @@ static NfcCommand mf_ultralight_poller_handler_auth_ultralight_c(MfUltralightPol
                 }
             }
             if(instance->error != MfUltralightErrorNone || !instance->auth_context.auth_success) {
-                FURI_LOG_E(TAG, "Auth failed");
+                // With the code: "this card does not answer AUTH" and "that key was wrong" are
+                // the two outcomes a dictionary attack most needs to tell apart, and the
+                // success path only logs at a level release builds drop.
+                FURI_LOG_E(TAG, "Auth failed, error %d", instance->error);
                 iso14443_3a_poller_halt(instance->iso14443_3a_poller);
                 if(instance->mode == MfUltralightPollerModeDictAttack) {
                     // Not needed? We already do a callback earlier?
@@ -808,7 +811,7 @@ static NfcCommand
         }
 
         memcpy(
-            &instance->data->page[44],
+            &instance->data->page[MF_ULTRALIGHT_C_KEY_PAGE_FIRST],
             instance->auth_context.tdes_key.data,
             MF_ULTRALIGHT_C_AUTH_DES_KEY_SIZE);
         instance->data->pages_read = instance->pages_total;
@@ -948,13 +951,18 @@ static NfcCommand mf_ultralight_poller_handler_request_write_data(MfUltralightPo
                          instance->auth_context.aes_key.data,
                          MfUltralightAesKeyTypeData) == MfUltralightErrorNone);
             } else {
-                // Any failure here, transport or wrong key, just moves on to the next key, the
-                // same as the AES branch above: the loop ends when the keys run out or the card
-                // stops answering the activate.
-                auth_ok =
-                    (mf_ultralight_poller_c_authenticate(
-                         instance, &instance->mfu_event.data->key_request_data.key) ==
-                     MfUltralightErrorNone);
+                const MfUltralightError auth_error = mf_ultralight_poller_c_authenticate(
+                    instance, &instance->mfu_event.data->key_request_data.key);
+                auth_ok = (auth_error == MfUltralightErrorNone);
+
+                if(!auth_ok && (auth_error != MfUltralightErrorAuth)) {
+                    // Only a wrong key is worth trying the next one for. A card that refuses or
+                    // garbles the handshake will refuse the rest of the dictionary the same way,
+                    // and reporting "locked" after grinding through all of it is a wrong answer
+                    // delivered slowly.
+                    FURI_LOG_E(TAG, "UL write auth: error %d, not trying more keys", auth_error);
+                    break;
+                }
             }
             FURI_LOG_D(TAG, "UL write auth attempt: %s", auth_ok ? "success" : "fail");
         }
@@ -1061,22 +1069,19 @@ static NfcCommand mf_ultralight_poller_handler_write_pages(MfUltralightPoller* i
             break;
         }
 
-        // For ULC key pages (44-47): byte-order correction required.
-        // Flipper stores each 8-byte DES sub-key MSB-first; the card expects each half reversed.
-        // Transform: card_bytes = reverse(flipper[0..7]) || reverse(flipper[8..15])
+        // The UL-C key pages hold the key in a different byte order than the dump does; see
+        // mf_ultralight_3des_key_swap_order().
         MfUltralightPage page_to_write;
-        if(instance->current_page >= 44 && instance->current_page <= 47 &&
+        if(instance->current_page >= MF_ULTRALIGHT_C_KEY_PAGE_FIRST &&
+           instance->current_page <= MF_ULTRALIGHT_C_KEY_PAGE_LAST &&
            write_data->type == MfUltralightTypeMfulC) {
-            const uint8_t* raw = (const uint8_t*)&write_data->page[44];
-            uint8_t xformed[16];
-            for(int i = 0; i < 8; i++) {
-                xformed[i] = raw[7 - i];
-            }
-            for(int i = 0; i < 8; i++) {
-                xformed[8 + i] = raw[15 - i];
-            }
-            uint8_t page_offset = (instance->current_page - 44) * 4;
-            memcpy(page_to_write.data, xformed + page_offset, 4);
+            uint8_t card_order[MF_ULTRALIGHT_C_AUTH_DES_KEY_SIZE];
+            mf_ultralight_3des_key_swap_order(
+                write_data->page[MF_ULTRALIGHT_C_KEY_PAGE_FIRST].data, card_order);
+
+            const uint8_t page_offset = (instance->current_page - MF_ULTRALIGHT_C_KEY_PAGE_FIRST) *
+                                        MF_ULTRALIGHT_PAGE_SIZE;
+            memcpy(page_to_write.data, card_order + page_offset, MF_ULTRALIGHT_PAGE_SIZE);
             FURI_LOG_D(
                 TAG,
                 "Writing KEY page %d (byte-order corrected): %02X %02X %02X %02X",

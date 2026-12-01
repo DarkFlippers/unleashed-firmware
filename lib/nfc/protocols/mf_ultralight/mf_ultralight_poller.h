@@ -167,16 +167,21 @@ MfUltralightError
  *
  * Must ONLY be used inside the callback function.
  *
- * The three-pass 2TDEA handshake in one call, the 3DES counterpart of
- * mf_ultralight_poller_authenticate_aes(): generates RndA, exchanges it, and checks the card's
- * answer. Use it to prove a key rather than driving
+ * The three-pass 2TDEA handshake in one call: generates RndA, exchanges it, and checks the
+ * card's answer. Use it to prove a key rather than driving
  * mf_ultralight_poller_authenticate_start()/_end() by hand, which needs the poller's private
  * crypto context.
  *
+ * On return the key is also the poller's current authentication key, whatever the outcome.
+ *
  * @param[in, out] instance pointer to the instance to be used in the transaction.
- * @param[in] key the 16-byte 2TDEA key, in the order pages 0x2C..0x2F hold it.
- * @return MfUltralightErrorNone if the card proved the key, MfUltralightErrorAuth if the key is
- *         wrong, another error code if the exchange itself failed.
+ * @param[in] key the 16-byte 2TDEA key in authentication order - the order
+ *            mf_ultralight_3des_get_key() returns and the Ultralight-C dictionary stores, which
+ *            is NOT the order the card's own pages 0x2C..0x2F hold it in.
+ * @return MfUltralightErrorNone if the card proved the key; MfUltralightErrorAuth if the card
+ *         completed the handshake and the key is wrong; MfUltralightErrorProtocol if the card
+ *         refused or garbled the exchange, which says nothing about the key; or
+ *         MfUltralightErrorNotPresent / MfUltralightErrorTimeout if it stopped answering.
  */
 MfUltralightError mf_ultralight_poller_c_authenticate(
     MfUltralightPoller* instance,
