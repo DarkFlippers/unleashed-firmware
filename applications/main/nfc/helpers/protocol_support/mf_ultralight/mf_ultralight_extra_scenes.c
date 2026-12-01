@@ -1432,7 +1432,7 @@ static void mf_ultralight_scene_key_recovery_warn_on_enter(NfcApp* nfc) {
     dialog_ex_set_header(dialog_ex, "Erases the key!", 64, 4, AlignCenter, AlignTop);
     dialog_ex_set_text(
         dialog_ex,
-        "Only the phone app\ncan get it back. If\nthat fails, the key\nis gone.",
+        "Only the phone app\ncan get it back.\nIf not, it is gone.",
         4,
         18,
         AlignLeft,
