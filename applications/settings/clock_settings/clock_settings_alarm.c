@@ -8,6 +8,9 @@
 #include <notification/notification_messages.h>
 
 #include <assets_icons.h>
+#include <storage/storage.h>
+
+#include "clock_alarm_schedule.h"
 
 #define TAG "ClockSettingsAlarm"
 
@@ -99,7 +102,8 @@ int32_t clock_settings_alarm(void* p) {
     model.is_snooze = false;
 
     furi_hal_rtc_get_datetime(&model.now);
-    furi_hal_rtc_get_alarm(&model.alarm_start);
+    // The RTC alarm is already reprogrammed to the next occurrence, ring time is now
+    model.alarm_start = model.now;
     model.icon = icon_animation_alloc(&A_Alarm_47x39);
 
     // Alloc message queue
@@ -200,9 +204,14 @@ static void clock_settings_alarm_thread_state_callback(
     }
 }
 
+static void clock_settings_alarm_reschedule_async(void);
+
 static void clock_settings_alarm_start(void* context, uint32_t arg) {
     UNUSED(context);
     UNUSED(arg);
+
+    // Hardware alarm only holds a single occurrence: arm the next one
+    clock_settings_alarm_reschedule_async();
 
     FURI_LOG_I(TAG, "spawning alarm thread");
 
@@ -220,8 +229,79 @@ static void clock_settings_alarm_isr(void* context) {
     furi_timer_pending_callback(clock_settings_alarm_start, NULL, 0);
 }
 
+/* Reschedule requests come from the loader (boot) and the timer task (alarm fired).
+ * At most one worker runs; a request arriving while it runs makes it loop once more. */
+static bool clock_settings_alarm_reschedule_running = false;
+static bool clock_settings_alarm_reschedule_pending = false;
+
+static void clock_settings_alarm_reschedule_thread_state_callback(
+    FuriThread* thread,
+    FuriThreadState state,
+    void* context) {
+    UNUSED(context);
+
+    if(state == FuriThreadStateStopped) {
+        furi_thread_free(thread);
+    }
+}
+
+static void clock_settings_alarm_reschedule_once(void) {
+    // Schedule lives on /int, which is backed by the SD card: wait for it at boot
+    Storage* storage = furi_record_open(RECORD_STORAGE);
+    for(size_t i = 0; i < 100 && storage_sd_status(storage) != FSE_OK; i++) {
+        furi_delay_ms(100);
+    }
+    bool storage_ready = storage_sd_status(storage) == FSE_OK;
+    furi_record_close(RECORD_STORAGE);
+
+    // No SD card or no schedule saved yet (alarm list never opened): keep the RTC alarm as is
+    ClockAlarmSchedule schedule;
+    if(!storage_ready || !clock_alarm_schedule_load(&schedule)) return;
+
+    // Alarm time passed while we were writing the RTC: ring now and arm the one after
+    while(clock_alarm_schedule_apply(&schedule)) {
+        furi_timer_pending_callback(clock_settings_alarm_start, NULL, 0);
+    }
+}
+
+static int32_t clock_settings_alarm_reschedule(void* context) {
+    UNUSED(context);
+
+    bool again;
+    do {
+        clock_settings_alarm_reschedule_once();
+
+        FURI_CRITICAL_ENTER();
+        again = clock_settings_alarm_reschedule_pending;
+        clock_settings_alarm_reschedule_pending = false;
+        if(!again) clock_settings_alarm_reschedule_running = false;
+        FURI_CRITICAL_EXIT();
+    } while(again);
+
+    return 0;
+}
+
+static void clock_settings_alarm_reschedule_async(void) {
+    bool running;
+    FURI_CRITICAL_ENTER();
+    running = clock_settings_alarm_reschedule_running;
+    if(running) {
+        clock_settings_alarm_reschedule_pending = true;
+    } else {
+        clock_settings_alarm_reschedule_running = true;
+    }
+    FURI_CRITICAL_EXIT();
+    if(running) return;
+
+    FuriThread* thread =
+        furi_thread_alloc_ex("ClockAlarmSched", 2048, clock_settings_alarm_reschedule, NULL);
+    furi_thread_set_state_callback(thread, clock_settings_alarm_reschedule_thread_state_callback);
+    furi_thread_start(thread);
+}
+
 void clock_settings_start(void) {
 #ifndef FURI_RAM_EXEC
     furi_hal_rtc_set_alarm_callback(clock_settings_alarm_isr, NULL);
+    clock_settings_alarm_reschedule_async();
 #endif
 }
