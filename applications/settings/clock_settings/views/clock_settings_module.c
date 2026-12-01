@@ -9,12 +9,13 @@
 struct ClockSettingsModule {
     FuriEventLoopTimer* timer;
     View* view;
+    ClockSettingsModuleCallback callback;
+    void* callback_context;
 };
 
 typedef struct {
     DateTime current;
-    DateTime alarm;
-    bool alarm_enabled;
+    char next_alarm[16];
     bool editing;
 
     uint8_t row;
@@ -128,30 +129,19 @@ static void
 
 static void
     clock_settings_module_draw_alarm_callback(Canvas* canvas, ClockSettingsModuleViewModel* model) {
-    char buffer[64];
-
     canvas_set_font(canvas, FontPrimary);
     canvas_draw_str(canvas, 0, ROW_2_Y + 9, "Alarm");
 
-    snprintf(buffer, sizeof(buffer), "%02u", model->alarm.hour);
-    clock_settings_module_draw_block(
-        canvas, 58, ROW_2_Y, 17, ROW_2_H, FontPrimary, get_state(model, 2, 0), buffer);
-    canvas_draw_box(canvas, 81 - 4, ROW_2_Y + ROW_2_H - 4, 2, 2);
-    canvas_draw_box(canvas, 81 - 4, ROW_2_Y + ROW_2_H - 4 - 4, 2, 2);
-
-    snprintf(buffer, sizeof(buffer), "%02u", model->alarm.minute);
-    clock_settings_module_draw_block(
-        canvas, 81, ROW_2_Y, 17, ROW_2_H, FontPrimary, get_state(model, 2, 1), buffer);
-
+    // Next upcoming alarm, OK opens the alarm list
     clock_settings_module_draw_block(
         canvas,
-        106,
+        44,
         ROW_2_Y,
-        22,
+        84,
         ROW_2_H,
         FontPrimary,
-        get_state(model, 2, 2),
-        model->alarm_enabled ? "On" : "Off");
+        model->row == 2 ? EditStateActive : EditStateNone,
+        model->next_alarm);
 }
 
 static void clock_settings_module_draw_callback(Canvas* canvas, void* _model) {
@@ -169,6 +159,7 @@ static bool clock_settings_module_input_navigation_callback(
     } else if(event->key == InputKeyDown) {
         if(model->row < ROW_COUNT - 1) model->row++;
     } else if(event->key == InputKeyOk) {
+        if(model->row == 2) return true; // handled by caller: open alarm list
         model->editing = !model->editing;
     } else if(event->key == InputKeyRight) {
         if(model->column < COLUMN_COUNT - 1) model->column++;
@@ -273,53 +264,12 @@ static bool clock_settings_module_input_date_callback(
     return true;
 }
 
-static bool clock_settings_module_input_alarm_callback(
-    InputEvent* event,
-    ClockSettingsModuleViewModel* model) {
-    if(event->key == InputKeyUp) {
-        if(model->column == 0) {
-            model->alarm.hour++;
-            model->alarm.hour = model->alarm.hour % 24;
-        } else if(model->column == 1) {
-            model->alarm.minute++;
-            model->alarm.minute = model->alarm.minute % 60;
-        } else if(model->column == 2) {
-            model->alarm_enabled = !model->alarm_enabled;
-        } else {
-            furi_crash();
-        }
-    } else if(event->key == InputKeyDown) {
-        if(model->column == 0) {
-            if(model->alarm.hour > 0) {
-                model->alarm.hour--;
-            } else {
-                model->alarm.hour = 23;
-            }
-            model->alarm.hour = model->alarm.hour % 24;
-        } else if(model->column == 1) {
-            if(model->alarm.minute > 0) {
-                model->alarm.minute--;
-            } else {
-                model->alarm.minute = 59;
-            }
-            model->alarm.minute = model->alarm.minute % 60;
-        } else if(model->column == 2) {
-            model->alarm_enabled = !model->alarm_enabled;
-        } else {
-            furi_crash();
-        }
-    } else {
-        return clock_settings_module_input_navigation_callback(event, model);
-    }
-
-    return true;
-}
-
 static bool clock_settings_module_input_callback(InputEvent* event, void* context) {
     furi_assert(context);
 
     ClockSettingsModule* instance = context;
     bool consumed = false;
+    ClockSettingsModuleEvent module_event = ClockSettingsModuleEventNone;
 
     with_view_model(
         instance->view,
@@ -332,40 +282,37 @@ static bool clock_settings_module_input_callback(InputEvent* event, void* contex
                         consumed = clock_settings_module_input_time_callback(event, model);
                     } else if(model->row == 1) {
                         consumed = clock_settings_module_input_date_callback(event, model);
-                    } else if(model->row == 2) {
-                        consumed = clock_settings_module_input_alarm_callback(event, model);
                     } else {
                         furi_crash();
                     }
                 } else {
                     consumed = clock_settings_module_input_navigation_callback(event, model);
+                    if(consumed && model->row == 2 && event->key == InputKeyOk &&
+                       event->type == InputTypeShort) {
+                        module_event = ClockSettingsModuleEventOpenAlarms;
+                    }
                 }
 
                 // Switching between navigate/edit
                 if(model->editing != previous_editing) {
-                    if(model->row == 2) {
-                        if(!model->editing) {
-                            // Disable alarm
-                            furi_hal_rtc_set_alarm(NULL, false);
-                            // Set new alarm
-                            furi_hal_rtc_set_alarm(&model->alarm, model->alarm_enabled);
-                            // Confirm
-                            model->alarm_enabled = furi_hal_rtc_get_alarm(&model->alarm);
-                        }
+                    if(model->editing) {
+                        // stop timer to prevent mess with current date time
+                        furi_event_loop_timer_stop(instance->timer);
                     } else {
-                        if(model->editing) {
-                            // stop timer to prevent mess with current date time
-                            furi_event_loop_timer_stop(instance->timer);
-                        } else {
-                            // save date time and restart timer
-                            furi_hal_rtc_set_datetime(&model->current);
-                            furi_event_loop_timer_start(instance->timer, 1000);
-                        }
+                        // save date time and restart timer
+                        furi_hal_rtc_set_datetime(&model->current);
+                        furi_event_loop_timer_start(instance->timer, 1000);
+                        // next alarm date depends on the current date
+                        module_event = ClockSettingsModuleEventTimeChanged;
                     }
                 }
             }
         },
         true);
+
+    if(module_event != ClockSettingsModuleEventNone && instance->callback) {
+        instance->callback(module_event, instance->callback_context);
+    }
 
     return consumed;
 }
@@ -385,18 +332,6 @@ static void clock_settings_module_view_enter_callback(void* context) {
     ClockSettingsModule* instance = context;
 
     clock_settings_module_timer_callback(context);
-
-    DateTime alarm;
-    bool enabled = furi_hal_rtc_get_alarm(&alarm);
-
-    with_view_model(
-        instance->view,
-        ClockSettingsModuleViewModel * model,
-        {
-            model->alarm = alarm;
-            model->alarm_enabled = enabled;
-        },
-        true);
 
     furi_event_loop_timer_start(instance->timer, 1000);
 }
@@ -435,4 +370,22 @@ void clock_settings_module_free(ClockSettingsModule* instance) {
 View* clock_settings_module_get_view(ClockSettingsModule* instance) {
     furi_assert(instance);
     return instance->view;
+}
+
+void clock_settings_module_set_callback(
+    ClockSettingsModule* instance,
+    ClockSettingsModuleCallback callback,
+    void* context) {
+    furi_assert(instance);
+    instance->callback = callback;
+    instance->callback_context = context;
+}
+
+void clock_settings_module_set_next_alarm(ClockSettingsModule* instance, const char* text) {
+    furi_assert(instance);
+    with_view_model(
+        instance->view,
+        ClockSettingsModuleViewModel * model,
+        { strlcpy(model->next_alarm, text, sizeof(model->next_alarm)); },
+        true);
 }

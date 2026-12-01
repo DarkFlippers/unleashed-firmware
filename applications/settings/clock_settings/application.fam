@@ -5,7 +5,7 @@ App(
     entry_point="clock_settings",
     requires=["gui"],
     provides=["clock_settings_start"],
-    stack_size=1 * 1024,
+    stack_size=2 * 1024,
     order=30,
     fap_libs=["assets"],
     fap_category="assets",
