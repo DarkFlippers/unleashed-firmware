@@ -15,7 +15,7 @@
 - Archive: **New `Phone` tab for the SIM800 phonebook - a `.phone` entry opens straight in the app**
 - BadUSB: **New `DUCKY_LANG` script command - a script picks its own keyboard layout from `badusb/assets/layouts/<name>.kl`, instead of every script running on the one layout set in the app** (the native `.kl` map is ASCII only, and a missing or invalid name falls back to the built-in en-US) (by @ANTONiO-eagle | PR #1224 | Closes #1218)
 - JS: **New `usbdisk.createImage(path, size)` method to create empty disk images**
-- NFC: **Recover and restore the 3DES key on counterfeit/magic Ultralight-C cards** - use `Read -> More -> Recover Key`, crack the key in [qUnleashed](https://github.com/DarkFlippers/qUnleashed), then `More -> Finish Key Recovery` to restore it and add it to the dictionary (genuine NXP cards are automatically detected and refused; based on noproto & doegox's *BREAKMEIFYOUCAN!* attack) (by @mishamyte | PR #1248)
+- NFC: **Recover and restore the 3DES key on counterfeit/magic Ultralight-C cards** - use `Read -> More -> Recover Key`, crack the key in [qUnleashed](https://github.com/DarkFlippers/qUnleashed), then `More -> Finish Key Recovery` to restore it and add it to the dictionary (genuine NXP cards are automatically detected and refused; based on noproto & doegox's "BREAKMEIFYOUCAN!" attack) (by @mishamyte | PR #1248)
 ## Other changes
 - OFW: fix: resolve PVS-Studio warnings reported on dev
 - OFW: Fix BLE key storage callback lifetime across radio restarts
