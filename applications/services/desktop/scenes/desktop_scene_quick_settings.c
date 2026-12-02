@@ -15,24 +15,30 @@ static const NotificationSequence sequence_volume_probe = {
     NULL,
 };
 
-// Private remembered nonzero volume only; upstream notification format is untouched.
-#define HYBRIDUS_MUTE_PATH INT_PATH(".hybridus-mute")
-#define HYBRIDUS_MUTE_MAGIC 0xC8
-#define HYBRIDUS_MUTE_VERSION 1
+#define DESKTOP_QUICK_SETTINGS_RESTORE_VOLUME_PATH    INT_PATH(".desktop-quick-settings-volume")
+#define DESKTOP_QUICK_SETTINGS_RESTORE_VOLUME_MAGIC   0xC8
+#define DESKTOP_QUICK_SETTINGS_RESTORE_VOLUME_VERSION 1
 
 // Scene state holds whether a value was touched but not written to storage yet.
 #define DESKTOP_QUICK_SETTINGS_CLEAN 0
 #define DESKTOP_QUICK_SETTINGS_DIRTY 1
 
-// This file belongs only to this scene. Verify persisted bytes, not a RAM cache:
-// a failed/missing/corrupt read must fall back to the original immediate save.
-// No deferred writes, no change to the format or failure behavior of Mute.
+// Skip the write only if the stored value is valid and unchanged.
 static void desktop_scene_quick_settings_save_restore_volume(uint8_t restore) {
     uint8_t persisted = 0;
-    if(!saved_struct_load(HYBRIDUS_MUTE_PATH, &persisted, sizeof(persisted),
-                          HYBRIDUS_MUTE_MAGIC, HYBRIDUS_MUTE_VERSION) || persisted != restore) {
-        saved_struct_save(HYBRIDUS_MUTE_PATH, &restore, sizeof(restore),
-                          HYBRIDUS_MUTE_MAGIC, HYBRIDUS_MUTE_VERSION);
+    if(!saved_struct_load(
+           DESKTOP_QUICK_SETTINGS_RESTORE_VOLUME_PATH,
+           &persisted,
+           sizeof(persisted),
+           DESKTOP_QUICK_SETTINGS_RESTORE_VOLUME_MAGIC,
+           DESKTOP_QUICK_SETTINGS_RESTORE_VOLUME_VERSION) ||
+       persisted != restore) {
+        saved_struct_save(
+            DESKTOP_QUICK_SETTINGS_RESTORE_VOLUME_PATH,
+            &restore,
+            sizeof(restore),
+            DESKTOP_QUICK_SETTINGS_RESTORE_VOLUME_MAGIC,
+            DESKTOP_QUICK_SETTINGS_RESTORE_VOLUME_VERSION);
     }
 }
 
@@ -65,15 +71,24 @@ void desktop_scene_quick_settings_on_enter(void* context) {
         desktop->notification->settings.vibro_on,
         desktop->settings.dummy_mode);
 
-    uint8_t restore_volume = 10;
-    if(!saved_struct_load(HYBRIDUS_MUTE_PATH, &restore_volume, sizeof(restore_volume),
-                          HYBRIDUS_MUTE_MAGIC, HYBRIDUS_MUTE_VERSION) ||
-       restore_volume == 0 || restore_volume > 20) restore_volume = 10;
+    uint8_t restore_volume = DESKTOP_QUICK_SETTINGS_DEFAULT_RESTORE_LEVEL;
+    if(!saved_struct_load(
+           DESKTOP_QUICK_SETTINGS_RESTORE_VOLUME_PATH,
+           &restore_volume,
+           sizeof(restore_volume),
+           DESKTOP_QUICK_SETTINGS_RESTORE_VOLUME_MAGIC,
+           DESKTOP_QUICK_SETTINGS_RESTORE_VOLUME_VERSION) ||
+       restore_volume == 0 || restore_volume >= DESKTOP_QUICK_SETTINGS_LEVELS) {
+        restore_volume = DESKTOP_QUICK_SETTINGS_DEFAULT_RESTORE_LEVEL;
+    }
     Bt* bt = furi_record_open(RECORD_BT);
     BtSettings settings;
     bt_get_settings(bt, &settings);
-    desktop_quick_settings_set_system_state(desktop->quick_settings, settings.enabled,
-        furi_hal_rtc_is_flag_set(FuriHalRtcFlagHandOrient), restore_volume);
+    desktop_quick_settings_set_system_state(
+        desktop->quick_settings,
+        settings.enabled,
+        furi_hal_rtc_is_flag_set(FuriHalRtcFlagHandOrient),
+        restore_volume);
     furi_record_close(RECORD_BT);
 
     view_dispatcher_switch_to_view(desktop->view_dispatcher, DesktopViewIdQuickSettings);
@@ -130,12 +145,12 @@ bool desktop_scene_quick_settings_on_event(void* context, SceneManagerEvent even
             break;
         }
         case DesktopQuickSettingsEventMuteChanged: {
-            const uint8_t restore = desktop_quick_settings_get_restore_volume(desktop->quick_settings);
+            const uint8_t restore =
+                desktop_quick_settings_get_restore_volume(desktop->quick_settings);
             desktop_scene_quick_settings_save_restore_volume(restore);
             desktop->notification->settings.speaker_volume =
                 desktop_quick_settings_get_volume(desktop->quick_settings);
-            // Mute is SOUND ONLY. Do not use StealthMode, which also suppresses vibration.
-            // Stop a current notification tone; direct-speaker applications retain upstream semantics.
+            // Stop notification audio without changing vibration or Stealth Mode.
             notification_message(desktop->notification, &sequence_reset_sound);
             scene_manager_set_scene_state(
                 desktop->scene_manager, DesktopSceneQuickSettings, DESKTOP_QUICK_SETTINGS_DIRTY);
@@ -155,8 +170,7 @@ bool desktop_scene_quick_settings_on_event(void* context, SceneManagerEvent even
             desktop_scene_quick_settings_save(desktop);
             consumed = true;
             break;
-        case DesktopQuickSettingsEventClose:
-            // Legacy page is an explicit long-Back shortcut, never a sideways trap.
+        case DesktopQuickSettingsEventOpenLockMenu:
             scene_manager_search_and_switch_to_previous_scene(
                 desktop->scene_manager, DesktopSceneMain);
             scene_manager_next_scene(desktop->scene_manager, DesktopSceneLockMenu);
@@ -166,7 +180,6 @@ bool desktop_scene_quick_settings_on_event(void* context, SceneManagerEvent even
             break;
         }
     } else if(event.type == SceneManagerEventTypeBack) {
-        // One Back always exits; there is no nested edit/page mode.
         scene_manager_search_and_switch_to_previous_scene(
             desktop->scene_manager, DesktopSceneMain);
         consumed = true;

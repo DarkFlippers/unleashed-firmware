@@ -4,7 +4,8 @@
 #include "desktop_events.h"
 
 // 0% to 100% in 5% steps, the same grid the LCD & Notifications settings use
-#define DESKTOP_QUICK_SETTINGS_LEVELS 21
+#define DESKTOP_QUICK_SETTINGS_LEVELS                21
+#define DESKTOP_QUICK_SETTINGS_DEFAULT_RESTORE_LEVEL (DESKTOP_QUICK_SETTINGS_LEVELS / 2)
 
 typedef struct DesktopQuickSettingsView DesktopQuickSettingsView;
 
@@ -47,7 +48,10 @@ void desktop_quick_settings_reset(
 float desktop_quick_settings_get_brightness(DesktopQuickSettingsView* quick_settings);
 float desktop_quick_settings_get_volume(DesktopQuickSettingsView* quick_settings);
 void desktop_quick_settings_set_system_state(
-    DesktopQuickSettingsView* quick_settings, bool bluetooth, bool left_hand, uint8_t restore_volume);
+    DesktopQuickSettingsView* quick_settings,
+    bool bluetooth,
+    bool left_hand,
+    uint8_t restore_volume);
 bool desktop_quick_settings_get_bluetooth(DesktopQuickSettingsView* quick_settings);
 bool desktop_quick_settings_get_left_hand(DesktopQuickSettingsView* quick_settings);
 uint8_t desktop_quick_settings_get_restore_volume(DesktopQuickSettingsView* quick_settings);
