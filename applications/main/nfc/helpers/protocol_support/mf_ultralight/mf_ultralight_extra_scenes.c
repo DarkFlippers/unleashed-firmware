@@ -1297,9 +1297,14 @@ static void mf_ultralight_scene_key_recovery_update_view(NfcApp* instance) {
             ctx->retries ? "Retrying..." : "Keep the card still");
         break;
     case MfUltralightCRecoveryStepDone:
+        // Not "the only copy is on the SD card", which this screen used to say and which is
+        // false: what the SD card holds is challenges, and the key is in no file anywhere. It
+        // has to be computed from them. A user told there is a copy may go looking for it, or
+        // may not understand why the app is needed at all. The challenge file's own header has
+        // always said this correctly; the screen did not.
         nfc_text_store_set(
             instance,
-            "\e#Challenges collected\e#\nThe key is erased. The only copy is on the SD card - recover it in the app.");
+            "\e#Challenges collected\e#\nThe card's key is gone. These challenges are the only way back to it - recover it in the app.");
         break;
     case MfUltralightCRecoveryStepFailed:
         nfc_text_store_set(instance, "%s", ctx->failure);
@@ -1811,6 +1816,7 @@ static void mf_ultralight_scene_key_restore_update_view(NfcApp* instance) {
     }
 
     widget_reset(instance->widget);
+
     // A text box rather than a string element: it renders the \e# markup the lines above use,
     // and it wraps, so a failure string does not have to carry its own line breaks. Full screen,
     // because neither scene draws a button.
@@ -1841,8 +1847,9 @@ static void mf_ultralight_scene_key_restore_commit(NfcApp* instance) {
         return;
     }
 
-    ctx->dictionary_outcome = stats.added ? "Added to the UL-C\ndictionary." :
-                                            "Already in the UL-C\ndictionary.";
+    // No line breaks: the done screen is a text box and wraps these itself.
+    ctx->dictionary_outcome = stats.added ? "Added to the UL-C dictionary." :
+                                            "Already in the UL-C dictionary.";
 
     if(!mf_ultralight_c_restore_delete(ctx->uid, ctx->uid_len)) {
         // The key is safe, so this is not a failure - but the menu will keep offering a restore

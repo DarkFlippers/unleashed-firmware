@@ -350,6 +350,15 @@ static void nfc_scene_read_and_saved_menu_on_enter_mf_ultralight(NfcApp* instanc
                 instance);
         }
 
+        // "Finish Key Recovery" rather than "Restore Key": it sits directly under "Recover
+        // Key", and recover and restore are synonyms in ordinary English, so the two labels
+        // gave the user no way to tell which one erases the key and which one puts it back -
+        // the two most opposite things this card can be asked to do. Naming the operation the
+        // entry above started makes the pair a sequence, which is what it is: this one only
+        // exists while a recovery is half done. "Write Key Back" was the other candidate and
+        // is worse here, because "Write" already means something else two entries up - the
+        // "Write (Keep Key)" and "Write (Copy Key)" pair, which write a whole dump to a card.
+        //
         // Only once the app has left a key for this card. Worth the stat: the entry is
         // meaningless without the file, and a card is only ever in this state between an erase
         // and its restore.
@@ -358,7 +367,7 @@ static void nfc_scene_read_and_saved_menu_on_enter_mf_ultralight(NfcApp* instanc
         if(mf_ultralight_c_restore_exists(uid, uid_len)) {
             submenu_add_item(
                 submenu,
-                "Restore Key",
+                "Finish Key Recovery",
                 SubmenuIndexRestoreKey,
                 nfc_protocol_support_common_submenu_callback,
                 instance);
