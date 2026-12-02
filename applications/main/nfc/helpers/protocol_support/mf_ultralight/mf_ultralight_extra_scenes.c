@@ -1270,14 +1270,14 @@ static void mf_ultralight_scene_key_recovery_update_view(NfcApp* instance) {
 
     switch(ctx->step) {
     case MfUltralightCRecoveryStepProbe:
-        nfc_text_store_set(instance, "Checking the card...");
+        nfc_text_store_set(instance, "\e#Checking the card\e#");
         break;
     case MfUltralightCRecoveryStepSample:
         // Attempts against the attempt bound: a flaky card would otherwise be shown passing a
         // limit it is not measured against.
         nfc_text_store_set(
             instance,
-            "Testing the card's RNG\n%zu of %d draws\nKey still intact",
+            "\e#Testing the card's RNG\e#\n%zu of %d draws\nKey still intact",
             ctx->draw_attempts,
             KEY_RECOVERY_PRNG_MAX_ATTEMPTS);
         break;
@@ -1285,9 +1285,12 @@ static void mf_ultralight_scene_key_recovery_update_view(NfcApp* instance) {
     case MfUltralightCRecoveryStepNonce:
         // This is the only screen shown while the key is being destroyed, so it has to say so:
         // a user who walks away here must not mistake it for the gate having refused.
+        // Bold rather than shouted: the line said KEY PARTLY ERASED in capitals because that
+        // was the only emphasis a plain string element had. A text box has one that does not
+        // cost legibility on a 64-pixel screen.
         nfc_text_store_set(
             instance,
-            "%s\nKEY PARTLY ERASED\nCollected %u of %d\n%s",
+            "%s\n\e#Key partly erased\e#\nCollected %u of %d\n%s",
             mf_ultralight_c_recovery_chip_name(ctx->chip),
             ctx->data.wiped_pages + 1,
             MF_ULTRALIGHT_C_RECOVERY_STEPS,
@@ -1296,7 +1299,7 @@ static void mf_ultralight_scene_key_recovery_update_view(NfcApp* instance) {
     case MfUltralightCRecoveryStepDone:
         nfc_text_store_set(
             instance,
-            "Challenges collected.\nKey is ERASED - the only\ncopy is on the SD card.\nRecover it in the app.");
+            "\e#Challenges collected\e#\nThe key is erased. The only copy is on the SD card - recover it in the app.");
         break;
     case MfUltralightCRecoveryStepFailed:
         nfc_text_store_set(instance, "%s", ctx->failure);
@@ -1304,8 +1307,11 @@ static void mf_ultralight_scene_key_recovery_update_view(NfcApp* instance) {
     }
 
     widget_reset(instance->widget);
-    widget_add_string_multiline_element(
-        instance->widget, 64, 32, AlignCenter, AlignCenter, FontSecondary, instance->text_store);
+    // A text box rather than a string element: it renders the \e# markup the lines above use,
+    // and it wraps, so a failure string does not have to carry its own line breaks. Full screen,
+    // because neither scene draws a button.
+    widget_add_text_box_element(
+        instance->widget, 0, 0, 128, 64, AlignCenter, AlignCenter, instance->text_store, false);
 }
 
 static void mf_ultralight_scene_key_recovery_on_enter(NfcApp* instance) {
@@ -1426,14 +1432,16 @@ static void mf_ultralight_scene_key_recovery_warn_on_enter(NfcApp* nfc) {
 
     // The cost has to be on this screen, not in the menu label: it is the last point where the
     // card still has its key, and the only copy afterwards is a file on the SD card.
+    //
+    // Laid out like the two warning dialogs above it in this file - unlock_warn and
+    // aes_dict_attack_warn - because a destructive confirmation that looks unlike the app's
+    // other destructive confirmations reads as a different kind of screen. Same icon, same
+    // corner, same left-aligned text beside it. That costs a line of the message: the icon
+    // starts at x=83, so the text has about fourteen characters to a line.
     dialog_ex_set_header(dialog_ex, "Erases the key!", 64, 4, AlignCenter, AlignTop);
     dialog_ex_set_text(
-        dialog_ex,
-        "Only the phone app\ncan get it back.\nIf not, it is gone.",
-        4,
-        18,
-        AlignLeft,
-        AlignTop);
+        dialog_ex, "Only the phone\napp can get it\nback.", 4, 18, AlignLeft, AlignTop);
+    dialog_ex_set_icon(dialog_ex, 83, 22, &I_WarningDolphinFlip_45x42);
     dialog_ex_set_left_button_text(dialog_ex, "Cancel");
     dialog_ex_set_right_button_text(dialog_ex, "Continue");
 
@@ -1777,12 +1785,12 @@ static void mf_ultralight_scene_key_restore_update_view(NfcApp* instance) {
 
     switch(ctx->step) {
     case MfUltralightCRestoreStepCheck:
-        nfc_text_store_set(instance, "Checking the card...");
+        nfc_text_store_set(instance, "\e#Checking the card\e#");
         break;
     case MfUltralightCRestoreStepWrite:
         nfc_text_store_set(
             instance,
-            "Writing the key back...\nPage %u of %u\n%s",
+            "\e#Writing the key back\e#\nPage %u of %u\n%s",
             ctx->pages_written + 1U,
             MF_ULTRALIGHT_C_RESTORE_KEY_PAGES,
             ctx->retries ? "Retrying..." : "Keep the card still");
@@ -1790,11 +1798,12 @@ static void mf_ultralight_scene_key_restore_update_view(NfcApp* instance) {
     case MfUltralightCRestoreStepVerify:
         nfc_text_store_set(
             instance,
-            "Checking the card took\nthe key...\n%s",
+            "\e#Checking the card took the key\e#\n%s",
             ctx->retries ? "Retrying..." : "Keep the card still");
         break;
     case MfUltralightCRestoreStepDone:
-        nfc_text_store_set(instance, "Key restored and\nverified.\n%s", ctx->dictionary_outcome);
+        nfc_text_store_set(
+            instance, "\e#Key restored and verified\e#\n%s", ctx->dictionary_outcome);
         break;
     case MfUltralightCRestoreStepFailed:
         nfc_text_store_set(instance, "%s", ctx->failure);
@@ -1802,8 +1811,11 @@ static void mf_ultralight_scene_key_restore_update_view(NfcApp* instance) {
     }
 
     widget_reset(instance->widget);
-    widget_add_string_multiline_element(
-        instance->widget, 64, 32, AlignCenter, AlignCenter, FontSecondary, instance->text_store);
+    // A text box rather than a string element: it renders the \e# markup the lines above use,
+    // and it wraps, so a failure string does not have to carry its own line breaks. Full screen,
+    // because neither scene draws a button.
+    widget_add_text_box_element(
+        instance->widget, 0, 0, 128, 64, AlignCenter, AlignCenter, instance->text_store, false);
 }
 
 /**

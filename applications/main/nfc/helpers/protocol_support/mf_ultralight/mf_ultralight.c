@@ -323,21 +323,32 @@ static void nfc_scene_read_and_saved_menu_on_enter_mf_ultralight(NfcApp* instanc
         }
     }
 
-    // UL-C only: the attack is 3DES-specific. Deliberately NOT inside the is_locked block
-    // above - the attack needs AUTH0 >= 0x30, i.e. a card with nothing read-protected, which is
-    // exactly the card that reads end to end and so is never "locked". Gating on is_locked
-    // would hide the entry from every card it works on.
+    // UL-C only: the attack is 3DES-specific.
     //
-    // Offering it this widely is safe because the scene refuses before writing anything unless
-    // the generator is provably weak, so a genuine card cannot be damaged - though it does sit
+    // Gated on is_locked, which for this type reads "the key pages did not come back". A UL-C
+    // whose key is already known reads pages_total and is not locked; one whose key is unknown
+    // stops four pages short, because the key pages answer nothing without authenticating. So
+    // the gate is exactly "there is a key here to recover", and the alternative - offering it on
+    // every UL-C - put a destructive action in front of a user whose card had just read 48/48
+    // with its key found in the dictionary, where the only thing it could do is take the key
+    // away and hand it back.
+    //
+    // Note this is NOT the same as mf_ultralight_3des_key_valid(), which is
+    // `pages_read != pages_total - 4` and therefore calls a card that stopped early - a read
+    // that lost the field at page 10 - a card whose key is known. That card does need the entry.
+    //
+    // Offering it at all is safe because the scene refuses before writing anything unless the
+    // generator is provably weak, so a genuine card cannot be damaged - though it does sit
     // through the draw test before being refused.
     if(data->type == MfUltralightTypeMfulC) {
-        submenu_add_item(
-            submenu,
-            "Recover Key",
-            SubmenuIndexRecoverKey,
-            nfc_protocol_support_common_submenu_callback,
-            instance);
+        if(is_locked) {
+            submenu_add_item(
+                submenu,
+                "Recover Key",
+                SubmenuIndexRecoverKey,
+                nfc_protocol_support_common_submenu_callback,
+                instance);
+        }
 
         // Only once the app has left a key for this card. Worth the stat: the entry is
         // meaningless without the file, and a card is only ever in this state between an erase
