@@ -21,7 +21,7 @@ That list is only for default SubGHz app, apps like *Weather Station* have their
 - Alutech AT-4N `433.92MHz` `AM650` (72 bits, Dynamic)
 - AN-Motors (Alutech) AT4 `433.92MHz` `AM650` (64 bits, Pseudo-Dynamic, KeeLoq based)
 - Ansonic `433MHz` `FM` (12 bits, Static)
-- BelKorn `433.92MHz` `AM650` (118 bits, Dynamic) (Korn, BelGate, Furniteh, other rebrands) - not encrypted, 36 bit serial and a plaintext counter that steps once per click; the frame carries no manufacturer field, so every remote reads as `BelKorn` - Add Manually: **BelKorn**
+- BelKorn `433.92MHz` `AM650` (118 bits, Dynamic) (Korn, BelGate, Furniteh, Euro5, other rebrands) - not encrypted, 36 bit serial and a plaintext counter that steps once per click; the frame carries no manufacturer field, so every remote reads as `BelKorn` - Add Manually: **BelKorn**
 - Beninca ARC (TOGO2VA) `433.92MHz` `AM650` (128 bits, Dynamic AES128) (button code `0` emulates `hidden button` option on the remote)
 - BETT `433.92MHz` `AM650` (18 bits, Static)
 - BFT Mitto `433.92MHz` `AM650` (64 bits, Dynamic, KeeLoq based with Seed) - (newer remotes make the Seed from the serial and decode on the fly in a normal Read; older models have a unique Seed that is required to decode, get it from a remote in programming mode or with the `Seed Capturer` app + qUnleashed; button code `0xF` is programming mode, it sends the Seed in the clear) - Add Manually: **BFT Mitto 433MHz**
@@ -61,8 +61,8 @@ That list is only for default SubGHz app, apps like *Weather Station* have their
 - Proteco MOVER `433.92MHz` `AM650` (24 bits, Static) (TX3) - Add Manually: **Proteco 433MHz**
 - Revers RB2 (Реверс РБ-2 (М)) `433.92MHz` `AM650` (64 bits, Static)
 - Roger `433.92MHz` `AM650` (28 bits, Static)
-- Security+1.0 `315MHz, 433.92MHz, 390MHz` `AM650` (42 bits, Dynamic)
-- Security+2.0 `310MHz, 315MHz, 390MHz, 868MHz` `AM650` (62 bits, Dynamic)
+- Security+1.0 `315MHz, 433.92MHz, 390MHz` `AM650` (42 bits, Dynamic) - (single-protocol and LiftMaster multi-protocol remotes)
+- Security+2.0 `310MHz, 315MHz, 390MHz, 868MHz` `AM650` (62 bits, Dynamic) - (single-protocol and LiftMaster multi-protocol / lead-in burst remotes)
 - Security+2.0 Keypad `315MHz, 390MHz, 868MHz` `AM650` (86 bits, Dynamic) - (wireless keypad frame; edit or try other Pins with `Security+ PIN` app)
 - Somfy Keytis `433.42MHz, 868MHz` `AM650` (80 bits, Dynamic) (KeyGo 4 RTS 4 / Keytis NS 2RTS)
 - Superrollo GW60 `433.92MHz` `AM650` (KeeLoq HCS361) (67 bits, Dynamic, with CRC) (Button codes: `0x3(0xA) Up / 0x5(0xC) Down / 0x7(0xE) Stop`)
@@ -184,7 +184,7 @@ The following manufacturers have KeeLoq support in Unleashed firmware:
 - Sommer `434.42MHz, 868.80MHz` `FSK12K (or FSK476)` (KeeLoq, 64 bits) (normal learning) (TX03-868-4, Pearl, and maybe other models are supported (SOMloq))
 - Stagnoli (KeeLoq, 64 bits) (special learning)
 - Steelmate - `433.92MHz` `AM650` (KeeLoq, 64 bits) (12bit serial part in Hop - normal learning)
-- Stilmatic (R-Tech) - `433.92MHz` `AM650` (KeeLoq, 64 bits) (12bit serial part in Hop - normal learning) (receiver checks for 10bit only (unverified))
+- Stilmatic (R-Tech, Grow Swing, and other rebranded remotes using this mfkey) - `433.92MHz` `AM650` (KeeLoq, 64 bits) (12bit serial part in Hop by default - normal learning) (full 12bit discriminator is kept in `Seed` so 8/10/12bit rebrands replay unchanged; Add Manually defaults to 12bit and Advanced asks for `DISC.`)
 - Telcoma (KeeLoq, 64 bits) (table driven learning)
 - Verex (KeeLoq, 64 bits) (normal learning)
 - Wisniowski  - `433.92MHz` `AM650` (KeeLoq, 64 bits) (12bit serial part in Hop - normal learning)
