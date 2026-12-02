@@ -96,8 +96,14 @@ const char* mf_ultralight_c_recovery_chip_name(MfUltralightCRecoveryChip chip) {
         return "Giantec GT23SC4489";
     case MfUltralightCRecoveryChipUnknown:
     case MfUltralightCRecoveryChipNum:
-        return "unknown";
+        break;
     }
+    // After the switch rather than in a `default:`, which is how gate_message()
+    // and restore_gate_message() do it and for the same reason: a `default:`
+    // would silence -Wswitch, so a chip appended to the enum would render as
+    // "unknown" instead of breaking the build. C still wants a return on the
+    // path where the value is outside the enum, and this is it.
+    return "unknown";
 }
 
 bool mf_ultralight_c_recovery_classify_uscuid(
