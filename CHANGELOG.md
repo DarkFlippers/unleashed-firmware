@@ -1,5 +1,5 @@
 ## Main changes
-- Current API: 88.27
+- Current API: 88.30
 - Apps: Build tag (**27nov2026p3**) - **Check out more Apps updates and fixes by following** [this link](https://github.com/xMasterX/all-the-plugins/commits/dev)
 - SubGHz: **New protocol - BelKorn, 118 bits, rolling code with no encryption, 36 bit serial, with custom buttons** - (Korn, BelGate, Furniteh and other rebrands; the frame carries no manufacturer field, so they all read as `BelKorn`)
 - SubGHz: **Add Manually: `BelKorn`**
@@ -19,6 +19,7 @@
 - SubGHz: **Add Manually: `Alutech AT4L`** (`Alutech AT-4N` protocol with `0x1Dxxxxxx` serial prefix)
 - SubGHz: **Alutech AT-4N CounterMode 1 & 2 now transmit full smart clone packs** - Mode 1 uses a 3-press cycle (`0x0000` x4, `0x0001` x4, then `0xFFFE` x4 + `0xFFFF` x4 in one press for MCSW-3.3M); Mode 2 sends `0x0000..0x0005` (14 frames) in a single press while preserving the file counter
 - JS: **New `usbdisk.createImage(path, size)` method to create empty disk images**
+- NFC: **Recover the 3DES key of a counterfeit Ultralight-C and write it back onto the card - `Read -> More -> Recover Key` erases the four key pages one at a time and saves the challenge each state produced to `nfc/.ulc_recovery/<UID>.nfc`, the [qUnleashed](https://github.com/DarkFlippers/qUnleashed) app searches out the sixteen bytes and writes them back to `nfc/.ulc_restore/<UID>.nfc`, and `More -> Restore Key` puts them on the card, proves them with a real authentication and adds them to the Ultralight-C dictionary** (the clones sold as magic or UID-changeable derive their authentication challenge from a 16-bit generator seeded by the key instead of from a random number, which is the whole reason the key can be found at all; a card is fingerprinted as one of the known clones before anything is written, so a genuine NXP Ultralight-C is refused rather than damaged) (by @mishamyte | PR #1248)
 ## Other changes
 - OFW: fix: resolve PVS-Studio warnings reported on dev
 - OFW: Fix BLE key storage callback lifetime across radio restarts
