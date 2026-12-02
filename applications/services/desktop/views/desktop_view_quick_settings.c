@@ -179,18 +179,43 @@ static void desktop_quick_settings_draw_callback(Canvas* canvas, void* model) {
         canvas_set_color(canvas, ColorBlack);
         canvas_draw_rframe(canvas, x, y, w, h, 4);
     }
-    desktop_quick_settings_button(canvas, 54, 17, 20, "BT", m->bluetooth, m->idx == 2);
-    desktop_quick_settings_button(canvas, 77, 17, 36, "Dummy", m->dummy, m->idx == 3);
-    desktop_quick_settings_button(canvas, 54, 33, 26, "Vibro", m->vibro, m->idx == 4);
-    desktop_quick_settings_button(canvas, 83, 33, 28, "Mute", m->volume == 0, m->idx == 5);
-    desktop_quick_settings_button(
-        canvas, 54, 49, 57, m->left_hand ? "Left hand" : "Right hand", m->left_hand, m->idx == 6);
+    static const struct {
+        uint8_t x, y, width;
+        const char* text;
+    } buttons[] = {
+        {54, 17, 20, "BT"},
+        {77, 17, 36, "Dummy"},
+        {54, 33, 26, "Vibro"},
+        {83, 33, 28, "Mute"},
+        {54, 49, 57, "Right hand"}};
+    const bool states[] = {m->bluetooth, m->dummy, m->vibro, m->volume == 0, m->left_hand};
+    for(size_t i = 0; i < COUNT_OF(buttons); ++i) {
+        const unsigned index = DesktopQuickSettingsIndexBluetooth + i;
+        const char* label = (index == DesktopQuickSettingsIndexHand && m->left_hand) ?
+                                "Left hand" :
+                                buttons[i].text;
+        desktop_quick_settings_button(
+            canvas,
+            buttons[i].x,
+            buttons[i].y,
+            buttons[i].width,
+            label,
+            states[i],
+            m->idx == index);
+    }
 }
 
 View* desktop_quick_settings_get_view(DesktopQuickSettingsView* quick_settings) {
     furi_assert(quick_settings);
     return quick_settings->view;
 }
+
+static const uint8_t desktop_quick_settings_focus[][DesktopQuickSettingsIndexTotalCount] = {
+    [InputKeyLeft] = {0, 0, 1, 2, 1, 4, 1},
+    [InputKeyRight] = {1, 1, 3, 3, 5, 5, 6},
+    [InputKeyUp] = {0, 1, 2, 3, 2, 3, 4},
+    [InputKeyDown] = {0, 1, 4, 5, 6, 6, 6},
+};
 
 static bool desktop_quick_settings_input_callback(InputEvent* event, void* context) {
     furi_assert(event);
@@ -207,63 +232,44 @@ static bool desktop_quick_settings_input_callback(InputEvent* event, void* conte
     if(event->type != InputTypeShort && event->type != InputTypeRepeat) return true;
     bool notify = false;
     DesktopEvent desktop_event = DesktopQuickSettingsEventSave;
+    bool redraw = false;
     with_view_model(
         quick_settings->view,
         DesktopQuickSettingsViewModel * model,
         {
             const uint8_t old_idx = model->idx;
-            if(event->key == InputKeyLeft || event->key == InputKeyRight) {
-                // Horizontal movement always moves focus; no hidden edit/page mode.
-                if(event->key == InputKeyLeft) {
-                    if(model->idx == 1)
-                        model->idx = 0;
-                    else if(model->idx == 3 || model->idx == 5)
-                        model->idx--;
-                    else if(model->idx >= 2)
-                        model->idx = 1;
-                } else {
-                    if(model->idx == 0)
-                        model->idx = 1;
-                    else if(model->idx == 1)
-                        model->idx = model->last_button;
-                    else if(model->idx == 2 || model->idx == 4)
-                        model->idx++;
+            const bool vertical = event->key == InputKeyUp || event->key == InputKeyDown;
+            if(vertical && old_idx < DesktopQuickSettingsIndexBluetooth) {
+                uint8_t* level = old_idx == DesktopQuickSettingsIndexBrightness ?
+                                     &model->brightness :
+                                     &model->volume;
+                const uint8_t next = CLAMP(
+                    (int)*level + (event->key == InputKeyUp ? 1 : -1),
+                    DESKTOP_QUICK_SETTINGS_LEVELS - 1,
+                    0);
+                if(*level != next) {
+                    *level = next;
+                    if(old_idx == DesktopQuickSettingsIndexVolume && next)
+                        model->restore_volume = next;
+                    desktop_event = old_idx == DesktopQuickSettingsIndexBrightness ?
+                                        DesktopQuickSettingsEventBrightnessChanged :
+                                        DesktopQuickSettingsEventVolumeChanged;
+                    notify = true;
                 }
-                if(model->idx >= 2) {
-                    model->last_button = model->idx;
-                    if(model->idx < 6) model->button_column = model->idx % 2;
+            } else if(vertical || event->key == InputKeyLeft || event->key == InputKeyRight) {
+                uint8_t next = desktop_quick_settings_focus[event->key][old_idx];
+                if(event->key == InputKeyRight && old_idx == DesktopQuickSettingsIndexVolume) {
+                    next = model->last_button;
+                } else if(event->key == InputKeyUp && old_idx == DesktopQuickSettingsIndexHand) {
+                    next += model->button_column;
                 }
-                notify = model->idx != old_idx;
-            } else if(event->key == InputKeyUp || event->key == InputKeyDown) {
-                if(model->idx <= 1) {
-                    uint8_t* level = model->idx == 0 ? &model->brightness : &model->volume;
-                    const uint8_t next = CLAMP(
-                        (int)*level + (event->key == InputKeyUp ? 1 : -1),
-                        DESKTOP_QUICK_SETTINGS_LEVELS - 1,
-                        0);
-                    if(*level != next) {
-                        *level = next;
-                        if(model->idx == 1 && next) model->restore_volume = next;
-                        desktop_event = model->idx == 0 ?
-                                            DesktopQuickSettingsEventBrightnessChanged :
-                                            DesktopQuickSettingsEventVolumeChanged;
-                        notify = true;
-                    }
-                } else {
-                    if(event->key == InputKeyDown) {
-                        if(model->idx < 4)
-                            model->idx += 2;
-                        else if(model->idx < 6)
-                            model->idx = 6;
-                    } else {
-                        if(model->idx == 6)
-                            model->idx = 4 + model->button_column;
-                        else if(model->idx >= 4)
-                            model->idx -= 2;
-                    }
-                    model->last_button = model->idx;
-                    if(model->idx < 6) model->button_column = model->idx % 2;
+                model->idx = next;
+                if(next >= DesktopQuickSettingsIndexBluetooth) {
+                    model->last_button = next;
+                    if(next < DesktopQuickSettingsIndexHand) model->button_column = next % 2;
                 }
+                // Preserve save-on-horizontal-exit as well as deferred save on scene exit.
+                notify = !vertical && next != old_idx;
             } else if(event->key == InputKeyOk && event->type == InputTypeShort) {
                 switch(model->idx) {
                 case DesktopQuickSettingsIndexBluetooth:
@@ -300,8 +306,9 @@ static bool desktop_quick_settings_input_callback(InputEvent* event, void* conte
                     break;
                 }
             }
+            redraw = notify || model->idx != old_idx;
         },
-        true);
+        redraw);
     if(notify) quick_settings->callback(desktop_event, quick_settings->context);
     return true;
 }

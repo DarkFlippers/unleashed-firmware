@@ -99,35 +99,24 @@ bool desktop_scene_quick_settings_on_event(void* context, SceneManagerEvent even
     bool consumed = false;
 
     if(event.type == SceneManagerEventTypeCustom) {
+        const NotificationSequence* feedback = NULL;
+        bool save_now = false;
         switch(event.event) {
-        // Every change goes into the live notification settings and is played back at once,
-        // exactly like the matching item in LCD & Notifications does. The two bars only write
-        // to storage once the item is left, so holding a direction does not hammer the flash;
-        // the checkbox is a single press, so it writes straight away.
         case DesktopQuickSettingsEventBrightnessChanged:
             desktop->notification->settings.display_brightness =
                 desktop_quick_settings_get_brightness(desktop->quick_settings);
-            notification_message(desktop->notification, &sequence_display_backlight_force_on);
-            scene_manager_set_scene_state(
-                desktop->scene_manager, DesktopSceneQuickSettings, DESKTOP_QUICK_SETTINGS_DIRTY);
-            consumed = true;
+            feedback = &sequence_display_backlight_force_on;
             break;
         case DesktopQuickSettingsEventVolumeChanged:
             desktop->notification->settings.speaker_volume =
                 desktop_quick_settings_get_volume(desktop->quick_settings);
-            notification_message(desktop->notification, &sequence_volume_probe);
-            scene_manager_set_scene_state(
-                desktop->scene_manager, DesktopSceneQuickSettings, DESKTOP_QUICK_SETTINGS_DIRTY);
-            consumed = true;
+            feedback = &sequence_volume_probe;
             break;
         case DesktopQuickSettingsEventVibroChanged:
             desktop->notification->settings.vibro_on =
                 desktop_quick_settings_get_vibro(desktop->quick_settings);
-            notification_message(desktop->notification, &sequence_single_vibro);
-            scene_manager_set_scene_state(
-                desktop->scene_manager, DesktopSceneQuickSettings, DESKTOP_QUICK_SETTINGS_DIRTY);
-            desktop_scene_quick_settings_save(desktop);
-            consumed = true;
+            feedback = &sequence_single_vibro;
+            save_now = true;
             break;
         case DesktopQuickSettingsEventDummyChanged:
             desktop_set_dummy_mode_state(
@@ -151,11 +140,8 @@ bool desktop_scene_quick_settings_on_event(void* context, SceneManagerEvent even
             desktop->notification->settings.speaker_volume =
                 desktop_quick_settings_get_volume(desktop->quick_settings);
             // Stop notification audio without changing vibration or Stealth Mode.
-            notification_message(desktop->notification, &sequence_reset_sound);
-            scene_manager_set_scene_state(
-                desktop->scene_manager, DesktopSceneQuickSettings, DESKTOP_QUICK_SETTINGS_DIRTY);
-            desktop_scene_quick_settings_save(desktop);
-            consumed = true;
+            feedback = &sequence_reset_sound;
+            save_now = true;
             break;
         }
         case DesktopQuickSettingsEventHandChanged:
@@ -178,6 +164,13 @@ bool desktop_scene_quick_settings_on_event(void* context, SceneManagerEvent even
             break;
         default:
             break;
+        }
+        if(feedback) {
+            notification_message(desktop->notification, feedback);
+            scene_manager_set_scene_state(
+                desktop->scene_manager, DesktopSceneQuickSettings, DESKTOP_QUICK_SETTINGS_DIRTY);
+            if(save_now) desktop_scene_quick_settings_save(desktop);
+            consumed = true;
         }
     } else if(event.type == SceneManagerEventTypeBack) {
         scene_manager_search_and_switch_to_previous_scene(
