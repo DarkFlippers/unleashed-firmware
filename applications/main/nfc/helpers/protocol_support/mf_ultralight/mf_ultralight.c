@@ -10,6 +10,7 @@
 #include "../nfc_protocol_support_common.h"
 #include "../nfc_protocol_support_gui_common.h"
 #include "../nfc_protocol_support_unlock_helper.h"
+#include "../../mf_ultralight_key_recovery.h"
 
 enum {
     SubmenuIndexUnlock = SubmenuIndexCommonMax,
@@ -19,6 +20,8 @@ enum {
     SubmenuIndexWriteKeepKey, // ULC: write data pages, keep target card's existing key
     SubmenuIndexWriteCopyKey, // ULC: write all pages including key from source card
     SubmenuIndexRevealUid, // UL-AES Random ID: reveal the hidden real UID (all-zero UIDRetrKey)
+    SubmenuIndexRecoverKey, // ULC: recover a counterfeit's 3DES key (erases it; warns first)
+    SubmenuIndexRestoreKey, // ULC: write a key the app recovered back onto the card
 };
 
 enum {
@@ -320,6 +323,57 @@ static void nfc_scene_read_and_saved_menu_on_enter_mf_ultralight(NfcApp* instanc
         }
     }
 
+    // UL-C only: the attack is 3DES-specific.
+    //
+    // Gated on is_locked, which for this type reads "the key pages did not come back". A UL-C
+    // whose key is already known reads pages_total and is not locked; one whose key is unknown
+    // stops four pages short, because the key pages answer nothing without authenticating. So
+    // the gate is exactly "there is a key here to recover", and the alternative - offering it on
+    // every UL-C - put a destructive action in front of a user whose card had just read 48/48
+    // with its key found in the dictionary, where the only thing it could do is take the key
+    // away and hand it back.
+    //
+    // Note this is NOT the same as mf_ultralight_3des_key_valid(), which is
+    // `pages_read != pages_total - 4` and therefore calls a card that stopped early - a read
+    // that lost the field at page 10 - a card whose key is known. That card does need the entry.
+    //
+    // Offering it at all is safe because the scene refuses before writing anything unless the
+    // generator is provably weak, so a genuine card cannot be damaged - though it does sit
+    // through the draw test before being refused.
+    if(data->type == MfUltralightTypeMfulC) {
+        if(is_locked) {
+            submenu_add_item(
+                submenu,
+                "Recover Key",
+                SubmenuIndexRecoverKey,
+                nfc_protocol_support_common_submenu_callback,
+                instance);
+        }
+
+        // "Finish Key Recovery" rather than "Restore Key": it sits directly under "Recover
+        // Key", and recover and restore are synonyms in ordinary English, so the two labels
+        // gave the user no way to tell which one erases the key and which one puts it back -
+        // the two most opposite things this card can be asked to do. Naming the operation the
+        // entry above started makes the pair a sequence, which is what it is: this one only
+        // exists while a recovery is half done. "Write Key Back" was the other candidate and
+        // is worse here, because "Write" already means something else two entries up - the
+        // "Write (Keep Key)" and "Write (Copy Key)" pair, which write a whole dump to a card.
+        //
+        // Only once the app has left a key for this card. Worth the stat: the entry is
+        // meaningless without the file, and a card is only ever in this state between an erase
+        // and its restore.
+        size_t uid_len = 0;
+        const uint8_t* uid = mf_ultralight_get_uid(data, &uid_len);
+        if(mf_ultralight_c_restore_exists(uid, uid_len)) {
+            submenu_add_item(
+                submenu,
+                "Finish Key Recovery",
+                SubmenuIndexRestoreKey,
+                nfc_protocol_support_common_submenu_callback,
+                instance);
+        }
+    }
+
     // Random ID cards (4-byte UID starting 0x08) hide the real static UID; offer an explicit reveal
     // action here (see the AuthRequest handler for why it is not done automatically).
     if(data->type == MfUltralightTypeUltralightAES && data->iso14443_3a_data->uid_len == 4 &&
@@ -425,6 +479,13 @@ static bool nfc_scene_read_and_saved_menu_on_event_mf_ultralight(
                     scene_manager_next_scene(instance->scene_manager, dict_scene);
                 }
             }
+            consumed = true;
+        } else if(event.event == SubmenuIndexRecoverKey) {
+            scene_manager_next_scene(instance->scene_manager, NfcSceneMfUltralightKeyRecoveryWarn);
+            consumed = true;
+        } else if(event.event == SubmenuIndexRestoreKey) {
+            // No warning screen: this one puts a key back, it does not take anything away.
+            scene_manager_next_scene(instance->scene_manager, NfcSceneMfUltralightKeyRestore);
             consumed = true;
         } else if(event.event == SubmenuIndexWriteKeepKey) {
             instance->mf_ultralight_c_write_context.copy_key = false;

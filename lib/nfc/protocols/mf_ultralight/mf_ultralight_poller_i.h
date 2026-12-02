@@ -8,8 +8,9 @@
 extern "C" {
 #endif
 
-#define MF_ULTRALIGHT_POLLER_STANDARD_FWT_FC (60000)
-#define MF_ULTRALIGHT_MAX_BUFF_SIZE          (64)
+// Defined in the public mf_ultralight_poller.h so callers driving the poller directly can use
+// the same timing; see the note there on why it has to be this long.
+#define MF_ULTRALIGHT_MAX_BUFF_SIZE (64)
 
 #define MF_ULTRALIGHT_DEFAULT_PASSWORD (0xffffffffUL)
 

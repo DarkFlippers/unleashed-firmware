@@ -510,6 +510,19 @@ NfcError
             break;
         }
 
+        // The HAL stages up to sizeof(instance->rx_buffer) while the caller sizes rx_buffer for
+        // the reply it expects, and nothing ties those two together. Protocols that exchange
+        // frames through iso14443_3a_poller_send_standard_frame() are told about this with
+        // Iso14443_3aErrorBufferOverflow; the ones that come straight through here would instead
+        // abort inside bit_buffer_copy_bits(). Since this is public API and a caller may
+        // legitimately offer a smaller buffer, report it - same reasoning, and the same
+        // resolution, as nfc_texkom_poller_rx() below.
+        if(instance->rx_bits > bit_buffer_get_capacity_bytes(rx_buffer) * BITS_IN_BYTE) {
+            FURI_LOG_E(TAG, "Response of %zu bits does not fit the buffer", instance->rx_bits);
+            ret = NfcErrorInternal;
+            break;
+        }
+
         bit_buffer_copy_bits(rx_buffer, instance->rx_buffer, instance->rx_bits);
     } while(false);
 

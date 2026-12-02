@@ -1,5 +1,5 @@
 ## Main changes
-- Current API: 88.27
+- Current API: 88.30
 - Apps: Build tag (**29nov2026**) - **Check out more Apps updates and fixes by following** [this link](https://github.com/xMasterX/all-the-plugins/commits/dev)
 - SubGHz: **New protocol - BelKorn, 118 bits, rolling code with no encryption, 36-bit serial, with custom buttons and Add Manually** - (Korn, BelGate, Furniteh, Euro5 and other rebrands; the frame carries no manufacturer field, so they all read as `BelKorn`)
 - SubGHz: **New KeeLoq manufacturer - FAAC FIX, with `KL: FAAC FIX` in Add Manually and custom button support** (thanks @Anat01y)
@@ -15,6 +15,7 @@
 - Archive: **New `Phone` tab for the SIM800 phonebook - a `.phone` entry opens straight in the app**
 - BadUSB: **New `DUCKY_LANG` script command - a script picks its own keyboard layout from `badusb/assets/layouts/<name>.kl`, instead of every script running on the one layout set in the app** (the native `.kl` map is ASCII only, and a missing or invalid name falls back to the built-in en-US) (by @ANTONiO-eagle | PR #1224 | Closes #1218)
 - JS: **New `usbdisk.createImage(path, size)` method to create empty disk images**
+- NFC: **Recover the 3DES key of a counterfeit Ultralight-C and write it back onto the card - `Read -> More -> Recover Key` erases the four key pages one at a time and saves the challenge each state produced to `nfc/.ulc_recovery/<UID>.nfc`, the [qUnleashed](https://github.com/DarkFlippers/qUnleashed) app searches out the sixteen bytes and writes them back to `nfc/.ulc_restore/<UID>.nfc`, and `More -> Finish Key Recovery` puts them on the card, proves them with a real authentication and adds them to the Ultralight-C dictionary** (the clones sold as magic or UID-changeable derive their authentication challenge from a 16-bit generator seeded by the key instead of from a random number, which is the whole reason the key can be found at all; a card is fingerprinted as one of the known clones before anything is written, so a genuine NXP Ultralight-C is refused rather than damaged) The attack is noproto and doegox's, published in 2025 as *"BREAKMEIFYOUCAN!: Exploiting Keyspace Reduction and Relay Attacks in 3DES and AES-protected NFC Technologies"* and shipped in Proxmark3 as `tools/mfulc_des_brute`; this is a port of it, not new cryptanalysis. (by @mishamyte | PR #1248)
 ## Other changes
 - OFW: fix: resolve PVS-Studio warnings reported on dev
 - OFW: Fix BLE key storage callback lifetime across radio restarts
