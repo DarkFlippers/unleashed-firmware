@@ -955,13 +955,20 @@ static NfcCommand mf_ultralight_poller_handler_request_write_data(MfUltralightPo
                     instance, &instance->mfu_event.data->key_request_data.key);
                 auth_ok = (auth_error == MfUltralightErrorNone);
 
-                if(!auth_ok && (auth_error != MfUltralightErrorAuth)) {
-                    // Only a wrong key is worth trying the next one for. A card that refuses or
-                    // garbles the handshake will refuse the rest of the dictionary the same way,
-                    // and reporting "locked" after grinding through all of it is a wrong answer
-                    // delivered slowly.
-                    FURI_LOG_E(TAG, "UL write auth: error %d, not trying more keys", auth_error);
+                // Only a card that is gone is worth giving up on. A wrong key does NOT come
+                // back as MfUltralightErrorAuth: that value is returned solely by the final
+                // memcmp in mf_ultralight_poller_c_authenticate(), which needs the card to have
+                // completed all three passes. A card rejects a wrong key at pass two with a NAK,
+                // which fails the exchange and returns Protocol instead - so testing for Auth
+                // here broke on the first dictionary entry and reported every UL-C card as
+                // locked unless its key happened to be first in the file.
+                if(!auth_ok && ((auth_error == MfUltralightErrorNotPresent) ||
+                                (auth_error == MfUltralightErrorTimeout))) {
+                    FURI_LOG_E(TAG, "UL write auth: card gone (error %d)", auth_error);
                     break;
+                }
+                if(!auth_ok) {
+                    FURI_LOG_D(TAG, "UL write auth: key rejected (error %d)", auth_error);
                 }
             }
             FURI_LOG_D(TAG, "UL write auth attempt: %s", auth_ok ? "success" : "fail");

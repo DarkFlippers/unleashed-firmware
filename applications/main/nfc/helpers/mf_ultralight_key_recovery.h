@@ -16,9 +16,10 @@
  * Reduction and Relay Attacks in 3DES and AES-protected NFC Technologies" for the attack itself.
  *
  * @warning Collecting the challenges ERASES the card's key - that is what reduces each step to a
- * single unknown segment. Afterwards the key exists nowhere but in the challenge file, so the
- * file is committed after every step (see mf_ultralight_c_recovery_save()) and is named after the
- * card's UID, so two interrupted recoveries cannot overwrite each other.
+ * single unknown segment. Afterwards the key is in no file and on no card: the challenge file
+ * holds the nonces it has to be computed from, which is why the file is committed after every
+ * step (see mf_ultralight_c_recovery_save()) and is named after the card's UID, so two
+ * interrupted recoveries cannot overwrite each other.
  *
  * This attack does NOT work against genuine NXP cards, and the gate below refuses to erase a card
  * it cannot prove is a clone.
@@ -329,6 +330,17 @@ MfUltralightCRecoveryLoad mf_ultralight_c_recovery_load(
     MfUltralightCRecoveryData* data,
     const uint8_t* uid,
     size_t uid_len);
+
+/**
+ * @brief Create both folders this feature writes into, if they are not already there.
+ *
+ * Called when a recovery starts, which is the last moment before either folder is needed. The
+ * challenge folder is written by this firmware; the restore folder is written by the app over
+ * RPC, and the RPC storage handler cannot create a missing parent - so without this an SD card
+ * that has never run the feature takes the app's key hand-back and silently drops it, after the
+ * card's key pages are already erased.
+ */
+void mf_ultralight_c_recovery_prepare_folders(void);
 
 /**
  * @brief Commit the collection to the card's challenge file.

@@ -969,10 +969,18 @@ static bool mf_ultralight_scene_key_recovery_probe_frame(
  * Separate from do_probe() because the two BitBuffers must outlive every path through the
  * probing: there is no early return between the allocations and the frees, and keeping that true
  * is easier when it is the whole of a function rather than the middle of one.
+ *
+ * Returns its verdict rather than writing through a pointer, and that is load-bearing. It used to
+ * take `MfUltralightCRecoveryChip*`, and because neither classifier writes on a negative verdict
+ * the parameter was in/out in practice: whatever the caller had already put there survived a card
+ * that answered nothing. do_probe() passed `&ctx->chip`, which on a resume holds the value read
+ * from the challenge file, so the guard below compared the file's value against itself and
+ * passed - on a genuine card wearing the cloned UID as readily as on the clone. A return value
+ * cannot be pre-seeded.
  */
-static void mf_ultralight_scene_key_recovery_fingerprint(
-    MfUltralightCRecoveryChip* chip,
-    MfUltralightPoller* poller) {
+static MfUltralightCRecoveryChip
+    mf_ultralight_scene_key_recovery_fingerprint(MfUltralightPoller* poller) {
+    MfUltralightCRecoveryChip chip = MfUltralightCRecoveryChipUnknown;
     // Sized for whatever a clone decides to answer, not for the 11 bytes a well-behaved one
     // sends; the whole point of these frames is that the response is undocumented.
     BitBuffer* tx = bit_buffer_alloc(MF_ULTRALIGHT_C_RECOVERY_PROBE_BUFFER_SIZE);
@@ -984,20 +992,21 @@ static void mf_ultralight_scene_key_recovery_fingerprint(
     if(mf_ultralight_scene_key_recovery_probe_frame(
            poller, uscuid_probe, sizeof(uscuid_probe), false, tx, rx)) {
         mf_ultralight_c_recovery_classify_uscuid(
-            bit_buffer_get_data(rx), bit_buffer_get_size_bytes(rx), chip);
+            bit_buffer_get_data(rx), bit_buffer_get_size_bytes(rx), &chip);
     }
 
-    if(*chip == MfUltralightCRecoveryChipUnknown) {
+    if(chip == MfUltralightCRecoveryChipUnknown) {
         const uint8_t feiju_probe[] = {MF_ULTRALIGHT_CMD_AUTH, 0x2F};
         if(mf_ultralight_scene_key_recovery_probe_frame(
                poller, feiju_probe, sizeof(feiju_probe), true, tx, rx)) {
             mf_ultralight_c_recovery_classify_feiju(
-                bit_buffer_get_data(rx), bit_buffer_get_size_bytes(rx), chip);
+                bit_buffer_get_data(rx), bit_buffer_get_size_bytes(rx), &chip);
         }
     }
 
     bit_buffer_free(rx);
     bit_buffer_free(tx);
+    return chip;
 }
 
 static void mf_ultralight_scene_key_recovery_do_probe(
@@ -1034,7 +1043,10 @@ static void mf_ultralight_scene_key_recovery_do_probe(
         return;
     }
 
-    mf_ultralight_scene_key_recovery_fingerprint(&ctx->chip, poller);
+    const MfUltralightCRecoveryChip probed = mf_ultralight_scene_key_recovery_fingerprint(poller);
+    // What this run believes, for the screen and for the file a fresh run writes. The resume
+    // guard below deliberately does not read it back - that is the bug this shape replaced.
+    ctx->chip = probed;
 
     // Judged now rather than after the generator test, so an OTP-locked or AUTH0-protected card
     // is refused immediately instead of after dozens of draws.
@@ -1049,11 +1061,22 @@ static void mf_ultralight_scene_key_recovery_do_probe(
     if(ctx->data.wiped_pages > 0) {
         // Resuming. The fingerprint is the only thing that can tell this card apart from a
         // genuine one wearing the same UID, and a genuine card does not answer those probes.
-        if(ctx->chip != ctx->data.chip) {
+        //
+        // Judged on `probed`, never on ctx->chip: the latter was seeded from the file on entry,
+        // so comparing it here compared the file against itself and let a card that answered
+        // nothing through - which is every genuine card.
+        //
+        // Both directions of disagreement refuse. A probed Unknown against a file that names a
+        // clone is the dangerous one: it is what a genuine card looks like. The other way round
+        // cannot happen (the file is written from a probe) but costs nothing to cover.
+        if(probed != ctx->data.chip) {
             FURI_LOG_E(
-                TAG, "Resumed card fingerprints as %d, file says %d", ctx->chip, ctx->data.chip);
+                TAG, "Resumed card fingerprints as %d, file says %d", probed, ctx->data.chip);
             mf_ultralight_scene_key_recovery_fail(
-                ctx, "This card is not the\none that was erased.\nRefusing to continue.");
+                ctx,
+                probed == MfUltralightCRecoveryChipUnknown ?
+                    "This card answers nothing.\nA genuine card's key\nwould be destroyed." :
+                    "This card is not the\none that was erased.\nRefusing to continue.");
             return;
         }
         // The erase already happened; the only route back is to finish collecting, so the
@@ -1304,7 +1327,7 @@ static void mf_ultralight_scene_key_recovery_update_view(NfcApp* instance) {
         // always said this correctly; the screen did not.
         nfc_text_store_set(
             instance,
-            "\e#Challenges collected\e#\nThe card's key is gone. These challenges are the only way back to it - recover it in the app.");
+            "\e#Challenges collected\e#\nThe card's key is gone. These challenges are the only way back to it - recover it in qUnleashed.");
         break;
     case MfUltralightCRecoveryStepFailed:
         nfc_text_store_set(instance, "%s", ctx->failure);
@@ -1320,6 +1343,10 @@ static void mf_ultralight_scene_key_recovery_update_view(NfcApp* instance) {
 }
 
 static void mf_ultralight_scene_key_recovery_on_enter(NfcApp* instance) {
+    // Before anything is erased: the app's hand-back writes into the restore folder over RPC and
+    // cannot create it, so the folder has to exist by the time the user reaches that step.
+    mf_ultralight_c_recovery_prepare_folders();
+
     // The firmware allocator zeroes; see the note on pvPortMalloc in furi/core/memmgr.c.
     MfUltralightCRecoveryContext* ctx = malloc(sizeof(MfUltralightCRecoveryContext));
     instance->mf_ultralight_c_recovery_context = ctx;
@@ -1436,7 +1463,8 @@ static void mf_ultralight_scene_key_recovery_warn_on_enter(NfcApp* nfc) {
         dialog_ex, mf_ultralight_scene_key_recovery_warn_dialog_callback);
 
     // The cost has to be on this screen, not in the menu label: it is the last point where the
-    // card still has its key, and the only copy afterwards is a file on the SD card.
+    // card has a key at all. Afterwards the key is on neither the card nor the SD card - the
+    // challenges are what remain, and the key has to be computed from them.
     //
     // Laid out like the two warning dialogs above it in this file - unlock_warn and
     // aes_dict_attack_warn - because a destructive confirmation that looks unlike the app's
@@ -1444,8 +1472,7 @@ static void mf_ultralight_scene_key_recovery_warn_on_enter(NfcApp* nfc) {
     // corner, same left-aligned text beside it. That costs a line of the message: the icon
     // starts at x=83, so the text has about fourteen characters to a line.
     dialog_ex_set_header(dialog_ex, "Erases the key!", 64, 4, AlignCenter, AlignTop);
-    dialog_ex_set_text(
-        dialog_ex, "Only the phone\napp can get it\nback.", 4, 18, AlignLeft, AlignTop);
+    dialog_ex_set_text(dialog_ex, "Only qUnleashed\ncan get it back.", 4, 18, AlignLeft, AlignTop);
     dialog_ex_set_icon(dialog_ex, 83, 22, &I_WarningDolphinFlip_45x42);
     dialog_ex_set_left_button_text(dialog_ex, "Cancel");
     dialog_ex_set_right_button_text(dialog_ex, "Continue");
@@ -1614,8 +1641,8 @@ static void mf_ultralight_scene_key_restore_do_check(
             // MF0ICU2 has AUTH0 = 0x30 with writable key pages, so it would sail through the
             // gate above and lose its key. The fingerprint is the only thing that separates
             // them, which is why the erase refuses on it too.
-            MfUltralightCRecoveryChip probed = MfUltralightCRecoveryChipUnknown;
-            mf_ultralight_scene_key_recovery_fingerprint(&probed, poller);
+            const MfUltralightCRecoveryChip probed =
+                mf_ultralight_scene_key_recovery_fingerprint(poller);
 
             if(probed == MfUltralightCRecoveryChipUnknown) {
                 mf_ultralight_scene_key_restore_fail(
@@ -1858,8 +1885,13 @@ static void mf_ultralight_scene_key_restore_commit(NfcApp* instance) {
         ctx->dictionary_outcome = "In the dictionary.\nCould not clear\n.ulc_restore.";
     }
 
-    // Only now, with the key confirmed elsewhere: this is the file that made it recoverable.
-    mf_ultralight_c_recovery_delete(ctx->uid, ctx->uid_len);
+    // Only now, with the key confirmed elsewhere: these are the challenges that made it
+    // recoverable. Checked, like the restore file above it - a failure leaves key material on
+    // the card after the user has been told both files were cleared, and leaves this card in
+    // the app's list inviting a re-crack of a card that is already done.
+    if(!mf_ultralight_c_recovery_delete(ctx->uid, ctx->uid_len)) {
+        ctx->dictionary_outcome = "In the dictionary.\nCould not clear\n.ulc_recovery.";
+    }
 }
 
 static void mf_ultralight_scene_key_restore_on_enter(NfcApp* instance) {
@@ -1893,7 +1925,7 @@ static void mf_ultralight_scene_key_restore_on_enter(NfcApp* instance) {
         // Reachable: the menu offers this only when the file exists, but it can go away between
         // the menu being built and the scene being entered. No tail - there is nothing kept.
         mf_ultralight_scene_key_restore_fail(
-            ctx, "No recovered key for\nthis card. Crack its\nchallenges in the app.");
+            ctx, "No recovered key for\nthis card. Crack its\nchallenges in qUnleashed.");
         start_poller = false;
         break;
     }

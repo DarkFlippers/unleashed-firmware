@@ -417,7 +417,25 @@ MfUltralightCRecoveryLoad mf_ultralight_c_recovery_load(
     MfUltralightCRecoveryLoad result = MfUltralightCRecoveryLoadNone;
 
     do {
-        if(!storage_common_exists(storage, furi_string_get_cstr(path))) {
+        // Not storage_common_exists(): it is stat() == FSE_OK, so it answers false for an
+        // unmounted or faulty card exactly as it does for a file that is not there. Absence
+        // here starts a fresh run, which re-samples the generator and then files nonces under
+        // labels that do not match how far this card is already erased - the one outcome the
+        // note below exists to prevent. mf_ultralight_c_restore_load() already draws this
+        // distinction; this is the higher-stakes of the two and was missing it.
+        FileInfo info;
+        const FS_Error stat_error =
+            storage_common_stat(storage, furi_string_get_cstr(path), &info);
+        if((stat_error != FSE_OK) && (stat_error != FSE_NOT_EXIST)) {
+            FURI_LOG_E(
+                TAG,
+                "Cannot stat %s: %s",
+                furi_string_get_cstr(path),
+                storage_error_get_desc(stat_error));
+            result = MfUltralightCRecoveryLoadDamaged;
+            break;
+        }
+        if(stat_error == FSE_NOT_EXIST) {
             // A leftover temporary with no live file means a save was interrupted on its very
             // first step. How far the card is erased is unknown, so this is damage, not absence.
             FuriString* tmp_path = furi_string_alloc_set(path);
@@ -465,6 +483,25 @@ MfUltralightCRecoveryLoad mf_ultralight_c_recovery_load(
     return result;
 }
 
+/** mkdir, reporting anything that is not success or "already there". */
+static void mf_ultralight_c_recovery_mkdir(Storage* storage, const char* folder) {
+    const FS_Error error = storage_common_mkdir(storage, folder);
+    if((error != FSE_OK) && (error != FSE_EXIST)) {
+        FURI_LOG_E(TAG, "Cannot create %s: %s", folder, storage_error_get_desc(error));
+    }
+}
+
+void mf_ultralight_c_recovery_prepare_folders(void) {
+    Storage* storage = furi_record_open(RECORD_STORAGE);
+    // Both, and from here rather than from each writer: the app writes into the restore folder
+    // over RPC, and the RPC storage handler opens with FSOM_CREATE_ALWAYS, which FatFS refuses
+    // with FR_NO_PATH when the parent is missing. Nothing else creates it, so on an SD card that
+    // has never run this feature the app's write failed after the card's key was already erased.
+    mf_ultralight_c_recovery_mkdir(storage, MF_ULTRALIGHT_C_RECOVERY_FOLDER);
+    mf_ultralight_c_recovery_mkdir(storage, MF_ULTRALIGHT_C_RESTORE_FOLDER);
+    furi_record_close(RECORD_STORAGE);
+}
+
 bool mf_ultralight_c_recovery_save(const MfUltralightCRecoveryData* data) {
     furi_check(data);
     furi_check(mf_ultralight_c_recovery_uid_len_valid(data->uid_len));
@@ -477,7 +514,7 @@ bool mf_ultralight_c_recovery_save(const MfUltralightCRecoveryData* data) {
     FuriString* tmp_path = furi_string_alloc_set(path);
     furi_string_cat_str(tmp_path, MF_ULTRALIGHT_C_RECOVERY_TMP_SUFFIX);
 
-    storage_common_mkdir(storage, MF_ULTRALIGHT_C_RECOVERY_FOLDER);
+    mf_ultralight_c_recovery_mkdir(storage, MF_ULTRALIGHT_C_RECOVERY_FOLDER);
 
     // Everything goes to the temporary file first. The live file is the only copy of this card's
     // key material, so it is not touched until a complete replacement exists.
@@ -495,7 +532,12 @@ bool mf_ultralight_c_recovery_save(const MfUltralightCRecoveryData* data) {
 
     bool saved = false;
     if(written) {
-        storage_common_remove(storage, furi_string_get_cstr(path));
+        // No remove() of the live file first. storage_common_rename() is copy-then-remove
+        // (storage_external_api.c), so it is not atomic and it removes an existing destination
+        // itself - the extra remove bought nothing and opened the window this used to lose cards
+        // through: live file gone, copy fails part way, and the only complete set of nonces was
+        // the temporary that the failure path then deleted. By then do_wipe() has already zeroed
+        // a key page, so the key existed nowhere at all.
         const FS_Error error = storage_common_rename(
             storage, furi_string_get_cstr(tmp_path), furi_string_get_cstr(path));
         saved = (error == FSE_OK);
@@ -504,7 +546,21 @@ bool mf_ultralight_c_recovery_save(const MfUltralightCRecoveryData* data) {
 
     if(!saved) {
         FURI_LOG_E(TAG, "Failed to save %s", furi_string_get_cstr(path));
-        storage_common_remove(storage, furi_string_get_cstr(tmp_path));
+        // The temporary is removed only when there was nothing in it worth keeping. After a
+        // failed rename it may be the only complete copy, and load() reads "temporary present,
+        // live file absent" as damage rather than absence precisely so that it survives to be
+        // found. Deleting it here destroyed the evidence that function looks for.
+        if(!written) {
+            const FS_Error cleanup =
+                storage_common_remove(storage, furi_string_get_cstr(tmp_path));
+            if((cleanup != FSE_OK) && (cleanup != FSE_NOT_EXIST)) {
+                FURI_LOG_E(
+                    TAG,
+                    "Could not remove %s: %s",
+                    furi_string_get_cstr(tmp_path),
+                    storage_error_get_desc(cleanup));
+            }
+        }
     }
 
     furi_string_free(tmp_path);
