@@ -96,7 +96,6 @@ const char* mf_ultralight_c_recovery_chip_name(MfUltralightCRecoveryChip chip) {
         return "Giantec GT23SC4489";
     case MfUltralightCRecoveryChipUnknown:
     case MfUltralightCRecoveryChipNum:
-    default:
         return "unknown";
     }
 }
@@ -483,11 +482,12 @@ MfUltralightCRecoveryLoad mf_ultralight_c_recovery_load(
     return result;
 }
 
-/** mkdir, reporting anything that is not success or "already there". */
+/** mkdir, saying so when it fails for a reason other than "already there". */
 static void mf_ultralight_c_recovery_mkdir(Storage* storage, const char* folder) {
-    const FS_Error error = storage_common_mkdir(storage, folder);
-    if((error != FSE_OK) && (error != FSE_EXIST)) {
-        FURI_LOG_E(TAG, "Cannot create %s: %s", folder, storage_error_get_desc(error));
+    // storage_simply_mkdir() is exactly this tolerance - FSE_OK or FSE_EXIST -
+    // so the service answers the question and this only adds the log line.
+    if(!storage_simply_mkdir(storage, folder)) {
+        FURI_LOG_E(TAG, "Cannot create %s", folder);
     }
 }
 
@@ -514,7 +514,11 @@ bool mf_ultralight_c_recovery_save(const MfUltralightCRecoveryData* data) {
     FuriString* tmp_path = furi_string_alloc_set(path);
     furi_string_cat_str(tmp_path, MF_ULTRALIGHT_C_RECOVERY_TMP_SUFFIX);
 
-    mf_ultralight_c_recovery_mkdir(storage, MF_ULTRALIGHT_C_RECOVERY_FOLDER);
+    // No mkdir here. mf_ultralight_c_recovery_prepare_folders() runs from the
+    // scene's on_enter and is the only path that reaches this function, so a
+    // mkdir per commit was five Storage round trips per run - each one a FatFS
+    // f_mkdir that walks the parent directory off the SD to answer FR_EXIST,
+    // on the poller thread with the card energised.
 
     // Everything goes to the temporary file first. The live file is the only copy of this card's
     // key material, so it is not touched until a complete replacement exists.

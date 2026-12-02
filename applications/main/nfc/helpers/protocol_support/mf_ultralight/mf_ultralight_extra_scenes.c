@@ -1425,10 +1425,9 @@ static bool mf_ultralight_scene_key_recovery_on_event(NfcApp* instance, SceneMan
     } else if(event.type == SceneManagerEventTypeBack) {
         // Going back one scene lands on the warning dialog, which would re-offer the erase as
         // the way out of a screen that just refused it. Leave to the card menu instead.
-        consumed = scene_manager_search_and_switch_to_previous_scene(
-                       instance->scene_manager, NfcSceneReadMenu) ||
-                   scene_manager_search_and_switch_to_previous_scene(
-                       instance->scene_manager, NfcSceneSavedMenu);
+        const uint32_t prev_scenes[] = {NfcSceneReadMenu, NfcSceneSavedMenu};
+        consumed = scene_manager_search_and_switch_to_previous_scene_one_of(
+            instance->scene_manager, prev_scenes, COUNT_OF(prev_scenes));
     }
 
     return consumed;
@@ -1977,10 +1976,9 @@ static bool mf_ultralight_scene_key_restore_on_event(NfcApp* instance, SceneMana
             consumed = true;
         }
     } else if(event.type == SceneManagerEventTypeBack) {
-        consumed = scene_manager_search_and_switch_to_previous_scene(
-                       instance->scene_manager, NfcSceneReadMenu) ||
-                   scene_manager_search_and_switch_to_previous_scene(
-                       instance->scene_manager, NfcSceneSavedMenu);
+        const uint32_t prev_scenes[] = {NfcSceneReadMenu, NfcSceneSavedMenu};
+        consumed = scene_manager_search_and_switch_to_previous_scene_one_of(
+            instance->scene_manager, prev_scenes, COUNT_OF(prev_scenes));
     }
 
     return consumed;
