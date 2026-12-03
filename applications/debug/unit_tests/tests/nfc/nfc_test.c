@@ -1319,6 +1319,66 @@ static void texkom_test_rejects(const uint8_t* gaps, size_t count, const char* w
     texkom_free(data);
 }
 
+/* The 3DES key order the card stores is not the order the poller authenticates
+ * with: each 8-byte half is reversed. Getting this wrong is the worst failure in
+ * UL-C key restore, because the card takes the WRITEs and then refuses every
+ * later AUTHENTICATE - the key on it is one no later run can reproduce, and the
+ * challenges it was recovered from no longer describe its state. The transform
+ * is its own inverse, which is what lets one function serve both directions.
+ */
+MU_TEST(mf_ultralight_3des_key_swap_order_test) {
+    const uint8_t key[MF_ULTRALIGHT_C_AUTH_DES_KEY_SIZE] = {
+        0x00,
+        0x11,
+        0x22,
+        0x33,
+        0x44,
+        0x55,
+        0x66,
+        0x77,
+        0x88,
+        0x99,
+        0xAA,
+        0xBB,
+        0xCC,
+        0xDD,
+        0xEE,
+        0xFF};
+    const uint8_t expected[MF_ULTRALIGHT_C_AUTH_DES_KEY_SIZE] = {
+        0x77,
+        0x66,
+        0x55,
+        0x44,
+        0x33,
+        0x22,
+        0x11,
+        0x00,
+        0xFF,
+        0xEE,
+        0xDD,
+        0xCC,
+        0xBB,
+        0xAA,
+        0x99,
+        0x88};
+
+    uint8_t out[MF_ULTRALIGHT_C_AUTH_DES_KEY_SIZE] = {0};
+    mf_ultralight_3des_key_swap_order(key, out);
+    mu_assert(memcmp(out, expected, sizeof(out)) == 0, "Each 8-byte half reversed independently");
+
+    /* Self-inverse: the restore scene relies on one function for both
+     * directions. */
+    uint8_t back[MF_ULTRALIGHT_C_AUTH_DES_KEY_SIZE] = {0};
+    mf_ultralight_3des_key_swap_order(out, back);
+    mu_assert(memcmp(back, key, sizeof(back)) == 0, "Swapping twice is the identity");
+
+    /* In place, which the doc permits and the scene uses. */
+    uint8_t same[MF_ULTRALIGHT_C_AUTH_DES_KEY_SIZE] = {0};
+    memcpy(same, key, sizeof(same));
+    mf_ultralight_3des_key_swap_order(same, same);
+    mu_assert(memcmp(same, expected, sizeof(same)) == 0, "in and out may be the same buffer");
+}
+
 MU_TEST(texkom_decode_tk13) {
     uint8_t gaps[TEXKOM_TEST_MAX_GAPS];
     const size_t count = texkom_test_encode_tk13(texkom_test_tk13_frame, gaps);
@@ -1654,6 +1714,7 @@ MU_TEST_SUITE(nfc) {
     MU_RUN_TEST(mf_plus_crypto_cmac_rfc4493);
     MU_RUN_TEST(mf_plus_crypto_data_iv_layout);
 
+    MU_RUN_TEST(mf_ultralight_3des_key_swap_order_test);
     MU_RUN_TEST(texkom_decode_tk13);
     MU_RUN_TEST(texkom_decode_tk15);
     MU_RUN_TEST(texkom_decode_tk17);

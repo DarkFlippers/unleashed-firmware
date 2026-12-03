@@ -17,6 +17,9 @@ typedef enum {
     MfUltralightExtraSceneKeyInput,
     MfUltralightExtraSceneCapturePass,
     MfUltralightExtraSceneAesDictAttackWarn,
+    MfUltralightExtraSceneKeyRecoveryWarn,
+    MfUltralightExtraSceneKeyRecovery,
+    MfUltralightExtraSceneKeyRestore,
 
     MfUltralightExtraSceneNum,
 } MfUltralightExtraScene;

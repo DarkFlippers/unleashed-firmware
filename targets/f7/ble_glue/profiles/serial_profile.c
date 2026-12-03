@@ -1,4 +1,5 @@
 #include "serial_profile.h"
+#include <toolbox/flipper_color_i.h>
 
 #include <gap.h>
 #include <furi_ble/profile_interface.h>
@@ -77,7 +78,7 @@ static void
         furi_hal_version_get_ble_local_device_name_ptr(),
         FURI_HAL_VERSION_DEVICE_NAME_LENGTH);
     config->adv_service.UUID_Type = UUID_TYPE_16;
-    config->adv_service.Service_UUID_16 |= furi_hal_version_get_hw_color();
+    config->adv_service.Service_UUID_16 |= flipper_color_get_reported();
 }
 
 static const FuriHalBleProfileTemplate profile_callbacks = {

@@ -1,5 +1,5 @@
 #include "bt_i.h"
-#include <toolbox/hybridus_color.h>
+#include <toolbox/flipper_color_i.h>
 #include "bt_keys_storage.h"
 
 #include <core/check.h>
@@ -521,8 +521,6 @@ static void bt_handle_reload_keys_settings(Bt* bt) {
 
 static void bt_init_keys_settings(Bt* bt) {
     Storage* storage = furi_record_open(RECORD_STORAGE);
-    // Internal storage is ready; load before the initial serial profile advertises.
-    hybridus_color_load();
     furi_pubsub_subscribe(storage_get_pubsub(storage), bt_storage_callback, bt);
 
     if(storage_sd_status(storage) != FSE_OK) {
@@ -549,9 +547,10 @@ int32_t bt_srv(void* p) {
         return 0;
     }
 
+    flipper_color_load();
     if(furi_hal_bt_start_radio_stack()) {
-        bt_init_keys_settings(bt);
         furi_hal_bt_set_key_storage_change_callback(bt_on_key_storage_change_callback, bt);
+        bt_init_keys_settings(bt);
 
     } else {
         FURI_LOG_E(TAG, "Radio stack start failed");

@@ -26,6 +26,15 @@
 #define SECPLUS_V1_PACKET_1_ACCEPTED   (1 << 0)
 #define SECPLUS_V1_PACKET_2_ACCEPTED   (1 << 1)
 
+/*
+ * The start pulse of each packet follows ~60 ms of silence and can be cut short
+ * by receiver/PA turn-on (~317-383 us for te_short, ~1263-1341 us for te_long)
+ * while subsequent pulses stay within te_delta. Allowing +/- 3 * te_delta on
+ * the start pulse only keeps Packet 1 (200-800 us) and Packet 2 (1200-1800 us)
+ * well separated and matches te_long's existing tolerance in DecoderData.
+ */
+#define SECPLUS_V1_START_BIT_DELTA 3
+
 static const SubGhzBlockConst subghz_protocol_secplus_v1_const = {
     .te_short = 500,
     .te_long = 1500,
@@ -210,17 +219,33 @@ static bool subghz_protocol_secplus_v1_encode(SubGhzProtocolEncoderSecPlus_v1* i
     // Experemental case - we dont know counter size exactly, so just will be think that it is in range of 0xE6000000 - 0xFFFFFFFF
 
     // Check for OFEX (overflow experimental) mode
-    if(furi_hal_subghz_get_rolling_counter_mult() != -0x7FFFFFFF) {
+    int32_t mult = furi_hal_subghz_get_rolling_counter_mult();
+    if(mult != -0x7FFFFFFF) {
+        // Security+ 1.0 steps rolling codes by 2 per press (bit 0 is 0 so bit-reversed
+        // rolling always fits in 20 base-3 digits, <= 0xCFD41B90). Map +/-1 to +/-2
+        // so default "+1" counter mode advances by one real button press.
+        if(mult == 1) {
+            mult = 2;
+        } else if(mult == -1) {
+            mult = -2;
+        }
         // standart counter mode. PULL data from subghz_block_generic_global variables
         if(!subghz_block_generic_global_counter_override_get(&rolling)) {
             // if counter_override_get return FALSE then counter was not changed and we increase counter by standart mult value
-            if((rolling + furi_hal_subghz_get_rolling_counter_mult()) > 0xFFFFFFFF) {
-                rolling = 0xE6000000;
+            int64_t next = (int64_t)rolling + mult;
+            if(next > 0xFFFFFFFFLL) {
+                rolling = 0;
+            } else if(next < 0) {
+                rolling = 0xFFFFFFFE;
             } else {
-                rolling += furi_hal_subghz_get_rolling_counter_mult();
+                rolling = (uint32_t)next;
             }
         }
-        if(rolling < 0xE6000000) rolling = 0xE6000000;
+        // Keep bit-reversed rolling within 20 base-3 digits (<= 3^20 - 1 = 0xCFD41B90),
+        // otherwise the top trit is silently dropped during encoding.
+        if(subghz_protocol_blocks_reverse_key(rolling, 32) > 0xCFD41B90) {
+            rolling = (mult < 0) ? (rolling & 0xFFFFFFFE) : ((rolling + 1) & 0xFFFFFFFE);
+        }
     } else {
         // OFEX (overflow experimental) mode
         if((rolling + 0x1) > 0xFFFFFFFF) {
@@ -388,7 +413,7 @@ void subghz_protocol_decoder_secplus_v1_feed(void* context, bool level, uint32_t
     case SecPlus_v1DecoderStepSearchStartBit:
         if(level) {
             if(DURATION_DIFF(duration, subghz_protocol_secplus_v1_const.te_short) <
-               subghz_protocol_secplus_v1_const.te_delta) {
+               subghz_protocol_secplus_v1_const.te_delta * SECPLUS_V1_START_BIT_DELTA) {
                 instance->base_packet_index = SECPLUS_V1_PACKET_1_INDEX_BASE;
                 instance
                     ->data_array[instance->decoder.decode_count_bit + instance->base_packet_index] =
@@ -397,7 +422,7 @@ void subghz_protocol_decoder_secplus_v1_feed(void* context, bool level, uint32_t
                 instance->decoder.parser_step = SecPlus_v1DecoderStepSaveDuration;
             } else if(
                 DURATION_DIFF(duration, subghz_protocol_secplus_v1_const.te_long) <
-                subghz_protocol_secplus_v1_const.te_delta) {
+                subghz_protocol_secplus_v1_const.te_delta * SECPLUS_V1_START_BIT_DELTA) {
                 instance->base_packet_index = SECPLUS_V1_PACKET_2_INDEX_BASE;
                 instance
                     ->data_array[instance->decoder.decode_count_bit + instance->base_packet_index] =

@@ -254,8 +254,13 @@ static bool keys_dict_add_key_str(KeysDict* instance, FuriString* key) {
     // Written, not inserted: an insert copies the whole file into a scratch file and back again
     // (file_stream_delete_and_insert) even with nothing to shift, which at end of file is pure
     // waste - and quadratic for a caller adding keys in a loop.
+    // Synced here, not left to keys_dict_free(): a buffered write reports success once it
+    // reaches the cache, and the flush that follows cannot report anything to this caller. Every
+    // user of this bool treats it as "the key is saved", and on a full or absent SD card it was
+    // not. Costs one flush per added key, on paths that add a handful at a time.
     if(stream_seek(instance->stream, 0, StreamOffsetFromEnd) &&
-       stream_write_string(instance->stream, key) == furi_string_size(key)) {
+       stream_write_string(instance->stream, key) == furi_string_size(key) &&
+       buffered_file_stream_sync(instance->stream)) {
         instance->total_keys++;
         key_added = true;
     }

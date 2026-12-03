@@ -1,6 +1,7 @@
 #include <furi_hal_info.h>
 #include <furi_hal_region.h>
 #include <furi_hal_version.h>
+#include <toolbox/flipper_color_i.h>
 #include <furi_hal_bt.h>
 #include <furi_hal_crypto.h>
 #include <furi_hal_rtc.h>
@@ -62,7 +63,7 @@ void furi_hal_info_get(PropertyValueCallback out, char sep, void* context) {
 
     // Board Personification
     property_value_out(
-        &property_context, "%d", 2, "hardware", "color", furi_hal_version_get_hw_color());
+        &property_context, "%d", 2, "hardware", "color", flipper_color_get_reported());
 
     if(sep == '.') {
         property_value_out(

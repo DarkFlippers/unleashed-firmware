@@ -1,4 +1,5 @@
 #include <applications.h>
+#include <lib/toolbox/flipper_color.h>
 #include <lib/toolbox/value_index.h>
 
 #include "../desktop_settings_app.h"
@@ -9,11 +10,12 @@
 typedef enum {
     DesktopSettingsPinSetup = 0,
     DesktopSettingsAutoLockDelay,
-    DesktopSettingsAutoPowerOff,
+    DesktopSettingsUsbInhibitAutoLockDelay,
     DesktopSettingsBatteryDisplay,
     DesktopSettingsClockDisplay,
     DesktopSettingsMenuStyle,
     DesktopSettingsChangeName,
+    DesktopSettingsShellColor,
     DesktopSettingsHappyMode,
     DesktopSettingsFavoriteLeftShort,
     DesktopSettingsFavoriteLeftLong,
@@ -76,6 +78,23 @@ const uint32_t displayBatteryPercentage_value[BATTERY_VIEW_COUNT] = {
     DISPLAY_BATTERY_RETRO_3,
     DISPLAY_BATTERY_RETRO_5,
     DISPLAY_BATTERY_BAR_PERCENT};
+
+static const char* const shell_color_text[] = {
+    [FuriHalVersionColorUnknown] = "Default",
+    [FuriHalVersionColorBlack] = "Black",
+    [FuriHalVersionColorWhite] = "White",
+    [FuriHalVersionColorTransparent] = "Transparent",
+};
+
+static void desktop_settings_scene_start_shell_color_changed(VariableItem* item) {
+    const uint8_t color = variable_item_get_current_value_index(item);
+    if(flipper_color_set_override(color)) {
+        variable_item_set_current_value_text(item, shell_color_text[color]);
+    } else {
+        variable_item_set_current_value_index(item, flipper_color_get_override());
+        variable_item_set_current_value_text(item, "Save failed");
+    }
+}
 
 static void desktop_settings_scene_start_menu_style_changed(VariableItem* item) {
     DesktopSettingsApp* app = variable_item_get_context(item);
@@ -228,6 +247,16 @@ void desktop_settings_scene_start_on_enter(void* context) {
     variable_item_set_current_value_text(item, menu_style_text);
 
     variable_item_list_add(variable_item_list, "Change Flipper Name", 0, NULL, app);
+
+    item = variable_item_list_add(
+        variable_item_list,
+        "Shell Color",
+        COUNT_OF(shell_color_text),
+        desktop_settings_scene_start_shell_color_changed,
+        NULL);
+    value_index = flipper_color_get_override();
+    variable_item_set_current_value_index(item, value_index);
+    variable_item_set_current_value_text(item, shell_color_text[value_index]);
 
     variable_item_list_add(variable_item_list, "Happy Mode", 1, NULL, NULL);
 
