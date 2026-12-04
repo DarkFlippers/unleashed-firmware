@@ -24,6 +24,7 @@
 - OFW: BLE HID service: only claim GATT writes to its own attributes
 - NFC: **Fix third-party NFC apps reading the wrong NTAG/Ultralight pages (Weebo "Wrong password" on every amiibo) - the Ultralight AES fields no longer sit in the middle of `MfUltralightData`**
 - NFC: **Fix Texkom reader crashing when the speaker / TIM16 bus is busy**
+- NFC: **Fix MIFARE Classic emulation not being accepted by IronLogic readers (firmware 7.20 and 7.28) - HALT and short frames are now handled like a real card** (by @mishamyte | PR #1254)
 - SubGHz: **Half-rate KeeLoq remotes now show their real manufacturer instead of `Crypt Key`, marked as `KL HR` in the read list and `66b HR` in signal info**
 - SubGHz: **Fix KeeLoq/KeeloqHR false positives on ~250us 66-bit remotes by tightening sync-gap bounds and validating bit period**
 - SubGHz: **Fix missing read list beep/buzz with `Delete old signals` on when memory or the list is full**
