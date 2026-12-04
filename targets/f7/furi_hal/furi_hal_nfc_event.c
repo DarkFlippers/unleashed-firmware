@@ -107,14 +107,18 @@ bool furi_hal_nfc_event_wait_for_specific_irq(
     furi_check(furi_hal_nfc_event);
     furi_check(furi_hal_nfc_event->thread);
 
-    bool irq_received = false;
-    uint32_t event_flag =
-        furi_thread_flags_wait(FuriHalNfcEventInternalTypeIrq, FuriFlagWaitAny, timeout_ms);
-    if(event_flag == FuriHalNfcEventInternalTypeIrq) {
-        uint32_t irq = furi_hal_nfc_get_irq(handle);
-        irq_received = ((irq & mask) == mask);
-        furi_thread_flags_clear(FuriHalNfcEventInternalTypeIrq);
+    // A stale IRQ flag can wake us before the IRQ: keep waiting until it arrives or time is up
+    uint32_t irq = 0;
+    const uint32_t start = furi_get_tick();
+    while((irq & mask) != mask) {
+        const uint32_t elapsed = furi_get_tick() - start;
+        if(elapsed >= timeout_ms) break;
+        uint32_t event_flag = furi_thread_flags_wait(
+            FuriHalNfcEventInternalTypeIrq, FuriFlagWaitAny, timeout_ms - elapsed);
+        if(event_flag & FuriFlagError) break;
+        // The wait cleared the flag; clearing it after the read could lose a new IRQ for good
+        irq |= furi_hal_nfc_get_irq(handle);
     }
 
-    return irq_received;
+    return (irq & mask) == mask;
 }
