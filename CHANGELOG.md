@@ -1,5 +1,5 @@
 ## Main changes
-- Current API: 88.31
+- Current API: 88.30
 - Apps: Build tag (**3dec2026**) - **Check out more Apps updates and fixes by following** [this link](https://github.com/xMasterX/all-the-plugins/commits/dev)
 - SubGHz: **New protocol - BelKorn, 118 bits, rolling code with no encryption, 36-bit serial, with custom buttons and Add Manually** - (Korn, BelGate, Furniteh, Euro5 and other rebrands; the frame carries no manufacturer field, so they all read as `BelKorn`)
 - SubGHz: **New KeeLoq manufacturer - FAAC FIX, with `KL: FAAC FIX` in Add Manually and custom button support** (thanks @Anat01y)
