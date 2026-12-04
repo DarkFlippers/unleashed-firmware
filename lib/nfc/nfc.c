@@ -162,6 +162,8 @@ static int32_t nfc_worker_listener(void* context) {
                 furi_hal_nfc_listener_enable_rx();
             } else if(command == NfcCommandSleep) {
                 furi_hal_nfc_listener_idle();
+            } else if(command == NfcCommandHalt) {
+                furi_hal_nfc_listener_sleep();
             }
         }
     }

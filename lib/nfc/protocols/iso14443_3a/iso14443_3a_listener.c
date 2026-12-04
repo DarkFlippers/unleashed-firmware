@@ -99,7 +99,8 @@ NfcCommand iso14443_3a_listener_run(NfcGenericEvent event, void* context) {
                 instance->iso14443_3a_event.type = Iso14443_3aListenerEventTypeHalted;
                 instance->callback(instance->generic_event, instance->context);
             }
-            command = NfcCommandSleep;
+            // Real cards ignore REQA after HLTA, only WUPA wakes them
+            command = NfcCommandHalt;
         } else {
             if(iso14443_crc_check(Iso14443CrcTypeA, nfc_event->data.buffer)) {
                 instance->iso14443_3a_event.type =

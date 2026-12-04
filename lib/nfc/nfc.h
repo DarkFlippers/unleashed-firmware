@@ -85,6 +85,7 @@ typedef enum {
     NfcCommandReset, /**< Reset the current state. */
     NfcCommandStop, /**< Stop the current operation. */
     NfcCommandSleep, /**< Switch Nfc hardware to low-power mode. */
+    NfcCommandHalt, /**< Listener: enter HALT, where only a wake-up command (e.g. WUPA) is answered. */
 } NfcCommand;
 
 /**

@@ -12,6 +12,10 @@
 
 #define MF_CLASSIC_MAX_BUFF_SIZE (64)
 
+#define MF_CLASSIC_LISTENER_SHORT_FRAME_MAX_BITS (8)
+#define MF_CLASSIC_LISTENER_REQA                 (0x26)
+#define MF_CLASSIC_LISTENER_WUPA                 (0x52)
+
 typedef MfClassicListenerCommand (
     *MfClassicListenerCommandHandler)(MfClassicListener* instance, BitBuffer* buf);
 
@@ -46,7 +50,9 @@ static MfClassicListenerCommand
     MfClassicListenerCommand command = MfClassicListenerCommandNack;
 
     if(bit_buffer_get_byte(buff, 1) == MF_CLASSIC_CMD_HALT_LSB) {
-        command = MfClassicListenerCommandSleep;
+        // A real chip treats the 15-bit form as an invalid frame: IDLE, not HALT
+        command = (bit_buffer_get_size(buff) == 2 * 8) ? MfClassicListenerCommandHalt :
+                                                         MfClassicListenerCommandSleep;
     }
 
     return command;
@@ -554,6 +560,39 @@ static void mf_classic_listener_send_short_frame(MfClassicListener* instance, ui
     iso14443_3a_listener_tx_with_custom_parity(instance->iso14443_3a_listener, tx_buffer);
 }
 
+// No MIFARE Classic command fits in 8 bits: real chips answer none of these after SELECT.
+// The chip stays ACTIVE until we return Sleep, so the probe REQA reaches us, not the hardware.
+static NfcCommand
+    mf_classic_listener_short_frame_handler(MfClassicListener* instance, const BitBuffer* buff) {
+    NfcCommand command = NfcCommandSleep;
+
+    const bool is_7_bit = (bit_buffer_get_size(buff) == 7);
+    const uint8_t cmd = bit_buffer_get_byte(buff, 0);
+    const bool is_req =
+        is_7_bit && ((cmd == MF_CLASSIC_LISTENER_REQA) || (cmd == MF_CLASSIC_LISTENER_WUPA));
+
+    if(is_7_bit && (cmd == MF_CLASSIC_CMD_HALT_MSB)) {
+        mf_classic_listener_reset_state(instance);
+        instance->state = MfClassicListenerStateProbeHalt;
+        command = NfcCommandReset;
+    } else if(instance->state == MfClassicListenerStateProbeHalt) {
+        if(is_req) {
+            const uint8_t* atqa = instance->data->iso14443_3a_data->atqa;
+            bit_buffer_copy_bytes(instance->tx_plain_buffer, atqa, 2);
+            iso14443_3a_listener_tx(instance->iso14443_3a_listener, instance->tx_plain_buffer);
+            instance->state = MfClassicListenerStateProbeActive;
+            command = NfcCommandContinue;
+        } else {
+            command = NfcCommandReset;
+        }
+    } else {
+        // Hardware can't enter READY, so a REQA in ProbeActive goes IDLE too; the reader retries
+        mf_classic_listener_reset_state(instance);
+    }
+
+    return command;
+}
+
 NfcCommand mf_classic_listener_run(NfcGenericEvent event, void* context) {
     furi_assert(context);
     furi_assert(event.event_data);
@@ -570,6 +609,17 @@ NfcCommand mf_classic_listener_run(NfcGenericEvent event, void* context) {
     } else if(
         (iso3_event->type == Iso14443_3aListenerEventTypeReceivedData) ||
         (iso3_event->type == Iso14443_3aListenerEventTypeReceivedStandardFrame)) {
+        if(bit_buffer_get_size(iso3_event->data->buffer) <=
+           MF_CLASSIC_LISTENER_SHORT_FRAME_MAX_BITS) {
+            return mf_classic_listener_short_frame_handler(instance, iso3_event->data->buffer);
+        }
+        if((instance->state == MfClassicListenerStateProbeHalt) ||
+           (instance->state == MfClassicListenerStateProbeActive)) {
+            // Drop the probe SELECT silently; the reader's next REQA + SELECT go to hardware
+            mf_classic_listener_reset_state(instance);
+            return NfcCommandSleep;
+        }
+
         if(instance->comm_state == MfClassicListenerCommStateEncrypted) {
             if(instance->state == MfClassicListenerStateAuthComplete) {
                 crypto1_decrypt(
@@ -625,6 +675,9 @@ NfcCommand mf_classic_listener_run(NfcGenericEvent event, void* context) {
         } else if(mfc_command == MfClassicListenerCommandSleep) {
             mf_classic_listener_reset_state(instance);
             command = NfcCommandSleep;
+        } else if(mfc_command == MfClassicListenerCommandHalt) {
+            mf_classic_listener_reset_state(instance);
+            command = NfcCommandHalt;
         }
     } else if(iso3_event->type == Iso14443_3aListenerEventTypeHalted) {
         mf_classic_listener_reset_state(instance);

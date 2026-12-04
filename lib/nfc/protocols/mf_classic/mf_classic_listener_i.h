@@ -15,11 +15,16 @@ typedef enum {
     MfClassicListenerCommandNack,
     MfClassicListenerCommandSilent,
     MfClassicListenerCommandSleep,
+    MfClassicListenerCommandHalt,
 } MfClassicListenerCommand;
 
 typedef enum {
     MfClassicListenerStateIdle,
     MfClassicListenerStateAuthComplete,
+    // 7-bit 50 probe from protected readers: wait for REQA/WUPA, answer ATQA once
+    MfClassicListenerStateProbeHalt,
+    // ATQA sent after the probe: drop the next frame (the probe SELECT) and go IDLE
+    MfClassicListenerStateProbeActive,
 } MfClassicListenerState;
 
 typedef enum {
