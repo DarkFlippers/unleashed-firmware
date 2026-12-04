@@ -163,7 +163,12 @@ static int32_t nfc_worker_listener(void* context) {
             } else if(command == NfcCommandSleep) {
                 furi_hal_nfc_listener_idle();
             } else if(command == NfcCommandHalt) {
-                furi_hal_nfc_listener_sleep();
+                // A field drop in the same batch already reset the card: stay IDLE
+                if(event & FuriHalNfcEventFieldOff) {
+                    furi_hal_nfc_listener_idle();
+                } else {
+                    furi_hal_nfc_listener_sleep();
+                }
             }
         }
     }

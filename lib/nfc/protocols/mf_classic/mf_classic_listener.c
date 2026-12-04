@@ -45,14 +45,13 @@ static void mf_classic_listener_reset_state(MfClassicListener* instance) {
 
 static MfClassicListenerCommand
     mf_classic_listener_halt_handler(MfClassicListener* instance, BitBuffer* buff) {
-    UNUSED(instance);
-
     MfClassicListenerCommand command = MfClassicListenerCommandNack;
 
     if(bit_buffer_get_byte(buff, 1) == MF_CLASSIC_CMD_HALT_LSB) {
-        // A real chip treats the 15-bit form as an invalid frame: IDLE, not HALT
-        command = (bit_buffer_get_size(buff) == 2 * 8) ? MfClassicListenerCommandHalt :
-                                                         MfClassicListenerCommandSleep;
+        // Only the encrypted HALT has a CRC here (the 3A layer takes the plain one). A real chip
+        // treats a CRC-less or 15-bit (Pixel) HALT as an invalid frame: IDLE, not HALT
+        command = instance->rx_crc_valid ? MfClassicListenerCommandHalt :
+                                           MfClassicListenerCommandSleep;
     }
 
     return command;
@@ -496,7 +495,7 @@ static const MfClassicListenerCmd mf_classic_listener_cmd_handlers[] = {
         .handler = mf_classic_listener_halt_handlers,
     },
     {
-        // This crutch is necessary since some devices (like Pixel) send 15-bit "HALT" command ...
+        // Some devices (like Pixel) send a 15-bit "HALT": answer it with silence (IDLE), not NACK
         .cmd_start_byte = MF_CLASSIC_CMD_HALT_MSB,
         .cmd_len_bits = 15,
         .command_num = COUNT_OF(mf_classic_listener_halt_handlers),
@@ -560,14 +559,14 @@ static void mf_classic_listener_send_short_frame(MfClassicListener* instance, ui
     iso14443_3a_listener_tx_with_custom_parity(instance->iso14443_3a_listener, tx_buffer);
 }
 
-// No MIFARE Classic command fits in 8 bits: real chips answer none of these after SELECT.
-// The chip stays ACTIVE until we return Sleep, so the probe REQA reaches us, not the hardware.
+// No MIFARE Classic command fits in 8 bits. The ST25R3916 stays ACTIVE (auto-anticollision off)
+// until we return Sleep/Halt, so during the probe its REQA reaches us, not the hardware.
 static NfcCommand
     mf_classic_listener_short_frame_handler(MfClassicListener* instance, const BitBuffer* buff) {
     NfcCommand command = NfcCommandSleep;
 
     const bool is_7_bit = (bit_buffer_get_size(buff) == 7);
-    const uint8_t cmd = bit_buffer_get_byte(buff, 0);
+    const uint8_t cmd = bit_buffer_get_byte(buff, 0) & 0x7F;
     const bool is_req =
         is_7_bit && ((cmd == MF_CLASSIC_LISTENER_REQA) || (cmd == MF_CLASSIC_LISTENER_WUPA));
 
@@ -576,17 +575,20 @@ static NfcCommand
         instance->state = MfClassicListenerStateProbeHalt;
         command = NfcCommandReset;
     } else if(instance->state == MfClassicListenerStateProbeHalt) {
+        command = NfcCommandReset;
         if(is_req) {
             const uint8_t* atqa = instance->data->iso14443_3a_data->atqa;
             bit_buffer_copy_bytes(instance->tx_plain_buffer, atqa, 2);
-            iso14443_3a_listener_tx(instance->iso14443_3a_listener, instance->tx_plain_buffer);
-            instance->state = MfClassicListenerStateProbeActive;
-            command = NfcCommandContinue;
-        } else {
-            command = NfcCommandReset;
+            // On a TX error stay in ProbeHalt so the reader's retried REQA gets the ATQA
+            if(iso14443_3a_listener_tx(instance->iso14443_3a_listener, instance->tx_plain_buffer) ==
+               Iso14443_3aErrorNone) {
+                instance->state = MfClassicListenerStateProbeActive;
+                command = NfcCommandContinue;
+            }
         }
     } else {
-        // Hardware can't enter READY, so a REQA in ProbeActive goes IDLE too; the reader retries
+        // Also ends a probe in ProbeActive: anticollision can't follow a firmware ATQA, so go
+        // IDLE and let the hardware answer the reader's retry
         mf_classic_listener_reset_state(instance);
     }
 
@@ -615,7 +617,8 @@ NfcCommand mf_classic_listener_run(NfcGenericEvent event, void* context) {
         }
         if((instance->state == MfClassicListenerStateProbeHalt) ||
            (instance->state == MfClassicListenerStateProbeActive)) {
-            // Drop the probe SELECT silently; the reader's next REQA + SELECT go to hardware
+            // Drop any long frame mid-probe (the probe SELECT) silently; the reader's next
+            // REQA + SELECT go to hardware
             mf_classic_listener_reset_state(instance);
             return NfcCommandSleep;
         }
@@ -625,14 +628,18 @@ NfcCommand mf_classic_listener_run(NfcGenericEvent event, void* context) {
                 crypto1_decrypt(
                     instance->crypto, iso3_event->data->buffer, instance->rx_plain_buffer);
                 rx_buffer_plain = instance->rx_plain_buffer;
-                if(iso14443_crc_check(Iso14443CrcTypeA, rx_buffer_plain)) {
+                instance->rx_crc_valid = iso14443_crc_check(Iso14443CrcTypeA, rx_buffer_plain);
+                if(instance->rx_crc_valid) {
                     iso14443_crc_trim(rx_buffer_plain);
                 }
             } else {
                 rx_buffer_plain = iso3_event->data->buffer;
+                instance->rx_crc_valid = false;
             }
         } else {
             rx_buffer_plain = iso3_event->data->buffer;
+            instance->rx_crc_valid =
+                (iso3_event->type == Iso14443_3aListenerEventTypeReceivedStandardFrame);
         }
 
         MfClassicListenerCommand mfc_command = MfClassicListenerCommandNack;
@@ -680,7 +687,12 @@ NfcCommand mf_classic_listener_run(NfcGenericEvent event, void* context) {
             command = NfcCommandHalt;
         }
     } else if(iso3_event->type == Iso14443_3aListenerEventTypeHalted) {
+        // Mid-auth or mid-probe a real chip can't parse a plain HLTA: it goes IDLE, not HALT
+        const bool busy = (instance->state != MfClassicListenerStateIdle) ||
+                          instance->cmd_in_progress ||
+                          (instance->comm_state == MfClassicListenerCommStateEncrypted);
         mf_classic_listener_reset_state(instance);
+        command = busy ? NfcCommandSleep : NfcCommandHalt;
     }
 
     return command;
