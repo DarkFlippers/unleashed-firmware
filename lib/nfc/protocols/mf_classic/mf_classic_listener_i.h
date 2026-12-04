@@ -21,11 +21,9 @@ typedef enum {
 typedef enum {
     MfClassicListenerStateIdle,
     MfClassicListenerStateAuthComplete,
-    // After the 7-bit 0x50 probe of anti-clone readers (as ChameLab 5e257603): a "HALT" that a
-    // Fudan chip leaves on REQA as well as WUPA, answering ATQA once
-    MfClassicListenerStateProbeHalt,
-    // Probe ATQA sent: drop the next long frame (the probe SELECT) and go IDLE
-    MfClassicListenerStateProbeActive,
+    // After a 7-bit 0x50: ATQA the next REQA/WUPA, then go IDLE, not READY
+    // (as RfidResearchGroup/ChameleonUltra#576)
+    MfClassicListenerStateProbe,
 } MfClassicListenerState;
 
 typedef enum {
@@ -39,8 +37,6 @@ struct MfClassicListener {
     MfClassicListenerCommState comm_state;
 
     MfClassicData* data;
-    // CRC of the frame being handled was present and valid (it is trimmed before handlers run)
-    bool rx_crc_valid;
     BitBuffer* tx_plain_buffer;
     BitBuffer* tx_encrypted_buffer;
     BitBuffer* rx_plain_buffer;

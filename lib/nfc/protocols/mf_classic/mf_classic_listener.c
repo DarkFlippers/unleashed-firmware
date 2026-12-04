@@ -12,6 +12,7 @@
 
 #define MF_CLASSIC_MAX_BUFF_SIZE (64)
 
+// No MIFARE Classic command is 8 bits or shorter
 #define MF_CLASSIC_LISTENER_SHORT_FRAME_MAX_BITS (8)
 #define MF_CLASSIC_LISTENER_REQA                 (0x26)
 #define MF_CLASSIC_LISTENER_WUPA                 (0x52)
@@ -45,13 +46,12 @@ static void mf_classic_listener_reset_state(MfClassicListener* instance) {
 
 static MfClassicListenerCommand
     mf_classic_listener_halt_handler(MfClassicListener* instance, BitBuffer* buff) {
+    UNUSED(instance);
+
     MfClassicListenerCommand command = MfClassicListenerCommandNack;
 
     if(bit_buffer_get_byte(buff, 1) == MF_CLASSIC_CMD_HALT_LSB) {
-        // Only the encrypted HALT has a CRC here (the 3A layer takes the plain one). A real chip
-        // treats a CRC-less or 15-bit (Pixel) HALT as an invalid frame: IDLE, not HALT
-        command = instance->rx_crc_valid ? MfClassicListenerCommandHalt :
-                                           MfClassicListenerCommandSleep;
+        command = MfClassicListenerCommandHalt;
     }
 
     return command;
@@ -559,37 +559,34 @@ static void mf_classic_listener_send_short_frame(MfClassicListener* instance, ui
     iso14443_3a_listener_tx_with_custom_parity(instance->iso14443_3a_listener, tx_buffer);
 }
 
-// No MIFARE Classic command fits in 8 bits. The ST25R3916 stays ACTIVE (auto-anticollision off)
-// until we return Sleep/Halt, so during the probe its REQA reaches us, not the hardware.
+// Hardware anticollision is off while selected: REQA/WUPA and probe frames reach us
 static NfcCommand
     mf_classic_listener_short_frame_handler(MfClassicListener* instance, const BitBuffer* buff) {
-    NfcCommand command = NfcCommandSleep;
+    NfcCommand command = NfcCommandReset;
 
     const bool is_7_bit = (bit_buffer_get_size(buff) == 7);
     const uint8_t cmd = bit_buffer_get_byte(buff, 0) & 0x7F;
-    const bool is_req =
-        is_7_bit && ((cmd == MF_CLASSIC_LISTENER_REQA) || (cmd == MF_CLASSIC_LISTENER_WUPA));
+    const bool is_req = is_7_bit &&
+                        ((cmd == MF_CLASSIC_LISTENER_REQA) || (cmd == MF_CLASSIC_LISTENER_WUPA));
 
     if(is_7_bit && (cmd == MF_CLASSIC_CMD_HALT_MSB)) {
         mf_classic_listener_reset_state(instance);
-        instance->state = MfClassicListenerStateProbeHalt;
-        command = NfcCommandReset;
-    } else if(instance->state == MfClassicListenerStateProbeHalt) {
-        command = NfcCommandReset;
+        instance->state = MfClassicListenerStateProbe;
+    } else if(instance->state == MfClassicListenerStateProbe) {
         if(is_req) {
             const uint8_t* atqa = instance->data->iso14443_3a_data->atqa;
             bit_buffer_copy_bytes(instance->tx_plain_buffer, atqa, 2);
-            // On a TX error stay in ProbeHalt so the reader's retried REQA gets the ATQA
+            // RF pause after the ATQA resets a real chip, so it misses the probe SELECT: go IDLE.
+            // On a TX error stay in the probe, so the reader's retried REQA gets the ATQA
             if(iso14443_3a_listener_tx(instance->iso14443_3a_listener, instance->tx_plain_buffer) ==
                Iso14443_3aErrorNone) {
-                instance->state = MfClassicListenerStateProbeActive;
-                command = NfcCommandContinue;
+                mf_classic_listener_reset_state(instance);
+                command = NfcCommandSleep;
             }
         }
     } else {
-        // Also ends a probe in ProbeActive: anticollision can't follow a firmware ATQA, so go
-        // IDLE and let the hardware answer the reader's retry
         mf_classic_listener_reset_state(instance);
+        command = NfcCommandSleep;
     }
 
     return command;
@@ -615,31 +612,28 @@ NfcCommand mf_classic_listener_run(NfcGenericEvent event, void* context) {
            MF_CLASSIC_LISTENER_SHORT_FRAME_MAX_BITS) {
             return mf_classic_listener_short_frame_handler(instance, iso3_event->data->buffer);
         }
-        if((instance->state == MfClassicListenerStateProbeHalt) ||
-           (instance->state == MfClassicListenerStateProbeActive)) {
-            // Drop any long frame mid-probe (the probe SELECT) silently; the reader's next
-            // REQA + SELECT go to hardware
+        if(instance->state == MfClassicListenerStateProbe) {
+            // A frame over 8 bits ends the probe: IDLE, no reply
             mf_classic_listener_reset_state(instance);
             return NfcCommandSleep;
         }
 
+        // Only a decrypted frame can bring a valid CRC: the 3A layer takes a plain HLTA
+        bool crc_valid = false;
         if(instance->comm_state == MfClassicListenerCommStateEncrypted) {
             if(instance->state == MfClassicListenerStateAuthComplete) {
                 crypto1_decrypt(
                     instance->crypto, iso3_event->data->buffer, instance->rx_plain_buffer);
                 rx_buffer_plain = instance->rx_plain_buffer;
-                instance->rx_crc_valid = iso14443_crc_check(Iso14443CrcTypeA, rx_buffer_plain);
-                if(instance->rx_crc_valid) {
+                crc_valid = iso14443_crc_check(Iso14443CrcTypeA, rx_buffer_plain);
+                if(crc_valid) {
                     iso14443_crc_trim(rx_buffer_plain);
                 }
             } else {
                 rx_buffer_plain = iso3_event->data->buffer;
-                instance->rx_crc_valid = false;
             }
         } else {
             rx_buffer_plain = iso3_event->data->buffer;
-            instance->rx_crc_valid =
-                (iso3_event->type == Iso14443_3aListenerEventTypeReceivedStandardFrame);
         }
 
         MfClassicListenerCommand mfc_command = MfClassicListenerCommandNack;
@@ -684,10 +678,11 @@ NfcCommand mf_classic_listener_run(NfcGenericEvent event, void* context) {
             command = NfcCommandSleep;
         } else if(mfc_command == MfClassicListenerCommandHalt) {
             mf_classic_listener_reset_state(instance);
-            command = NfcCommandHalt;
+            // A real chip takes a HALT without a valid CRC (15-bit, CRC-less) as junk: IDLE
+            command = crc_valid ? NfcCommandHalt : NfcCommandSleep;
         }
     } else if(iso3_event->type == Iso14443_3aListenerEventTypeHalted) {
-        // Mid-auth or mid-probe a real chip can't parse a plain HLTA: it goes IDLE, not HALT
+        // Authed, mid-command or mid-probe a real chip rejects a plain HLTA: IDLE, not HALT
         const bool busy = (instance->state != MfClassicListenerStateIdle) ||
                           instance->cmd_in_progress ||
                           (instance->comm_state == MfClassicListenerCommStateEncrypted);
