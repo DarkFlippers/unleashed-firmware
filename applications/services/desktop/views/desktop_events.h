@@ -2,7 +2,7 @@
 
 typedef enum {
     DesktopMainEventLock,
-    DesktopMainEventOpenLockMenu,
+    DesktopMainEventOpenQuickSettings,
     DesktopMainEventOpenArchive,
     DesktopMainEventOpenFavoriteLeftShort,
     DesktopMainEventOpenFavoriteLeftLong,
@@ -48,8 +48,12 @@ typedef enum {
     DesktopQuickSettingsEventBrightnessChanged,
     DesktopQuickSettingsEventVolumeChanged,
     DesktopQuickSettingsEventVibroChanged,
+    DesktopQuickSettingsEventDummyChanged,
+    DesktopQuickSettingsEventBluetoothChanged,
+    DesktopQuickSettingsEventMuteChanged,
+    DesktopQuickSettingsEventHandChanged,
     DesktopQuickSettingsEventSave,
-    DesktopQuickSettingsEventClose,
+    DesktopQuickSettingsEventOpenLockMenu,
 
     DesktopAnimationEventCheckAnimation,
     DesktopAnimationEventNewIdleAnimation,
