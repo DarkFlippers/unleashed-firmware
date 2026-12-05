@@ -1,4 +1,5 @@
 #include "bt_i.h"
+#include <toolbox/flipper_color_i.h>
 #include "bt_keys_storage.h"
 
 #include <core/check.h>
@@ -546,6 +547,7 @@ int32_t bt_srv(void* p) {
         return 0;
     }
 
+    flipper_color_load();
     if(furi_hal_bt_start_radio_stack()) {
         furi_hal_bt_set_key_storage_change_callback(bt_on_key_storage_change_callback, bt);
         bt_init_keys_settings(bt);
