@@ -26,6 +26,39 @@ typedef struct {
 
 static const uint32_t mf_ultralight_data_format_version = 2;
 
+// Precompiled FAPs (the app catalog builds against upstream headers) index MfUltralightData.page[]
+// themselves, so a field inserted ahead of it silently shifts every page a FAP reads - which is how
+// the UL-AES signature fields once made every amiibo dump fail its PWD check. Keep additions after
+// auth_attempts; the asserts below pin every upstream field to the offset this reference copy of
+// the upstream field order gives it, so padding and compiler flags cannot skew the comparison.
+typedef struct {
+    Iso14443_3aData* iso14443_3a_data;
+    MfUltralightType type;
+    MfUltralightVersion version;
+    MfUltralightSignature signature;
+    MfUltralightCounter counter[MF_ULTRALIGHT_COUNTER_NUM];
+    MfUltralightTearingFlag tearing_flag[MF_ULTRALIGHT_TEARING_FLAG_NUM];
+    MfUltralightPage page[MF_ULTRALIGHT_MAX_PAGE_NUM];
+    uint16_t pages_read;
+    uint16_t pages_total;
+    uint32_t auth_attempts;
+} MfUltralightDataUpstreamLayout;
+
+#define MF_ULTRALIGHT_ASSERT_UPSTREAM_OFFSET(field)                                           \
+    _Static_assert(                                                                           \
+        offsetof(MfUltralightData, field) == offsetof(MfUltralightDataUpstreamLayout, field), \
+        "MfUltralightData." #field " moved: breaks precompiled FAPs")
+
+MF_ULTRALIGHT_ASSERT_UPSTREAM_OFFSET(counter);
+MF_ULTRALIGHT_ASSERT_UPSTREAM_OFFSET(tearing_flag);
+MF_ULTRALIGHT_ASSERT_UPSTREAM_OFFSET(page);
+MF_ULTRALIGHT_ASSERT_UPSTREAM_OFFSET(pages_read);
+MF_ULTRALIGHT_ASSERT_UPSTREAM_OFFSET(pages_total);
+MF_ULTRALIGHT_ASSERT_UPSTREAM_OFFSET(auth_attempts);
+_Static_assert(
+    offsetof(MfUltralightData, aes_signature_present) > offsetof(MfUltralightData, auth_attempts),
+    "Unleashed-only MfUltralightData fields must stay after auth_attempts");
+
 static const MfUltralightFeatures mf_ultralight_features[MfUltralightTypeNum] = {
     [MfUltralightTypeOrigin] =
         {
@@ -793,6 +826,20 @@ const uint8_t* mf_ultralight_3des_get_key(const MfUltralightData* data) {
     furi_check(data->type == MfUltralightTypeMfulC);
 
     return data->page[44].data;
+}
+
+void mf_ultralight_3des_key_swap_order(const uint8_t* in, uint8_t* out) {
+    furi_check(in);
+    furi_check(out);
+
+    // Through a local copy, so in and out may be the same buffer.
+    uint8_t swapped[MF_ULTRALIGHT_C_AUTH_DES_KEY_SIZE];
+    const size_t half = sizeof(swapped) / 2;
+    for(size_t i = 0; i < half; i++) {
+        swapped[i] = in[half - 1 - i];
+        swapped[half + i] = in[sizeof(swapped) - 1 - i];
+    }
+    memcpy(out, swapped, sizeof(swapped));
 }
 
 void mf_ultralight_aes_get_key(const MfUltralightData* data, uint8_t* key) {

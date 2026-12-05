@@ -162,6 +162,13 @@ static int32_t nfc_worker_listener(void* context) {
                 furi_hal_nfc_listener_enable_rx();
             } else if(command == NfcCommandSleep) {
                 furi_hal_nfc_listener_idle();
+            } else if(command == NfcCommandHalt) {
+                // A field drop in the same batch already reset the card: stay IDLE
+                if(event & FuriHalNfcEventFieldOff) {
+                    furi_hal_nfc_listener_idle();
+                } else {
+                    furi_hal_nfc_listener_sleep();
+                }
             }
         }
     }
@@ -507,6 +514,19 @@ NfcError
         if(error != FuriHalNfcErrorNone) {
             FURI_LOG_D(TAG, "Failed in poller RX");
             ret = nfc_process_hal_error(error);
+            break;
+        }
+
+        // The HAL stages up to sizeof(instance->rx_buffer) while the caller sizes rx_buffer for
+        // the reply it expects, and nothing ties those two together. Protocols that exchange
+        // frames through iso14443_3a_poller_send_standard_frame() are told about this with
+        // Iso14443_3aErrorBufferOverflow; the ones that come straight through here would instead
+        // abort inside bit_buffer_copy_bits(). Since this is public API and a caller may
+        // legitimately offer a smaller buffer, report it - same reasoning, and the same
+        // resolution, as nfc_texkom_poller_rx() below.
+        if(instance->rx_bits > bit_buffer_get_capacity_bytes(rx_buffer) * BITS_IN_BYTE) {
+            FURI_LOG_E(TAG, "Response of %zu bits does not fit the buffer", instance->rx_bits);
+            ret = NfcErrorInternal;
             break;
         }
 

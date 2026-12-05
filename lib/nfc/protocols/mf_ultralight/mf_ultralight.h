@@ -82,6 +82,16 @@ extern "C" {
 #define MF_ULTRALIGHT_AES_LOCK_KEY0         (1U << 6) // page 0x2D byte 0 (LOCK_AES_KEY0)
 #define MF_ULTRALIGHT_AES_LOCK_KEY1         (1U << 7) // page 0x2D byte 0 (LOCK_AES_KEY1)
 
+// UL-C (MF0ICU2) configuration layout, the 3DES counterpart to the UL-AES block above. The 3DES
+// key occupies four pages which always read back as zero; a READ of the first config page
+// returns the whole block, hence the byte offsets into it.
+#define MF_ULTRALIGHT_C_KEY_PAGE_FIRST   (0x2C) // 44
+#define MF_ULTRALIGHT_C_KEY_PAGE_LAST    (0x2F) // 47
+#define MF_ULTRALIGHT_C_CFG_FIRST_PAGE   (0x28)
+#define MF_ULTRALIGHT_C_CFG_LOCK_OFFSET  (1) // page 0x28 byte 1 (Lock Byte 3)
+#define MF_ULTRALIGHT_C_CFG_LOCK_KEY     (1U << 7) // page 0x28 byte 1, locks the key pages
+#define MF_ULTRALIGHT_C_CFG_AUTH0_OFFSET (8) // page 0x2A byte 0
+
 typedef enum {
     MfUltralightErrorNone,
     MfUltralightErrorNotPresent,
@@ -226,19 +236,22 @@ typedef struct FURI_PACKED {
     uint8_t rfui3[2];
 } MfUltralightConfigPages;
 
+// Precompiled FAPs reach into this struct directly (page[] above all), and the API minor-version
+// bump they are loaded against does not force a rebuild. Everything up to auth_attempts must keep
+// the upstream field order so those offsets stay put; new fields go after it, never in the middle.
 typedef struct {
     Iso14443_3aData* iso14443_3a_data;
     MfUltralightType type;
     MfUltralightVersion version;
     MfUltralightSignature signature;
-    bool aes_signature_present; // UL-AES 48-byte sig captured (vs the 32-byte `signature` above)
-    uint8_t aes_signature[MF_ULTRALIGHT_AES_SIGNATURE_SIZE];
     MfUltralightCounter counter[MF_ULTRALIGHT_COUNTER_NUM];
     MfUltralightTearingFlag tearing_flag[MF_ULTRALIGHT_TEARING_FLAG_NUM];
     MfUltralightPage page[MF_ULTRALIGHT_MAX_PAGE_NUM];
     uint16_t pages_read;
     uint16_t pages_total;
     uint32_t auth_attempts;
+    bool aes_signature_present; // UL-AES 48-byte sig captured (vs the 32-byte `signature` above)
+    uint8_t aes_signature[MF_ULTRALIGHT_AES_SIGNATURE_SIZE];
 } MfUltralightData;
 
 extern const NfcDeviceBase nfc_device_mf_ultralight;
@@ -302,6 +315,22 @@ const uint8_t* mf_ultralight_3des_get_key(const MfUltralightData* data);
 
 // Read the recovered UL-AES DataProtKey (pages 0x30-0x33) as the actual 16-byte AES key value,
 // reversing the card byte order it is stored in. `key` must be MF_ULTRALIGHT_AES_KEY_SIZE bytes.
+/**
+ * @brief Convert a 2TDEA key between authentication order and the card's page order.
+ *
+ * Pages 0x2C..0x2F hold each 8-byte half of the key in descending byte order (MF0ICU2 7.5.6), so
+ * the bytes that authenticate are not the bytes those pages hold. A key written without this
+ * leaves a card that answers every authentication with a NAK and no indication why.
+ *
+ * Authentication order is what mf_ultralight_3des_get_key() returns, what a saved dump's pages
+ * hold, and what the Ultralight-C key dictionary stores. The transform is its own inverse, so
+ * this one call converts in both directions.
+ *
+ * @param[in] in MF_ULTRALIGHT_C_AUTH_DES_KEY_SIZE bytes.
+ * @param[out] out MF_ULTRALIGHT_C_AUTH_DES_KEY_SIZE bytes; may be the same buffer as @p in.
+ */
+void mf_ultralight_3des_key_swap_order(const uint8_t* in, uint8_t* out);
+
 void mf_ultralight_aes_get_key(const MfUltralightData* data, uint8_t* key);
 
 void mf_ultralight_3des_encrypt(

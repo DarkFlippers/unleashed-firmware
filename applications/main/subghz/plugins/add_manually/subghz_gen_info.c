@@ -19,7 +19,7 @@ void subghz_scene_set_type_fill_generation_infos(GenInfo* infos_dest, SetType ty
     subghz_txrx_gen_key_marantec(&marantec_key);
 
     switch(type) {
-    case SetTypePricenton433:
+    case SetTypePricenton:
         gen_info = (GenInfo){
             .type = GenData,
             .mod = "AM650",
@@ -27,9 +27,14 @@ void subghz_scene_set_type_fill_generation_infos(GenInfo* infos_dest, SetType ty
             .data.name = SUBGHZ_PROTOCOL_PRINCETON_NAME,
             .data.key = (key & 0x00FFFFF0) | 0x4, // btn 0x1, 0x2, 0x4, 0x8
             .data.bits = 24,
-            .data.te = 400};
+            .data.te = 400,
+            .data.te_min = 109,
+            .data.te_max = 689,
+            .data.gt = 30,
+            .data.gt_min = 15,
+            .data.gt_max = 72};
         break;
-    case SetTypeTelcomaEdge433:
+    case SetTypeTelcomaEdge:
         gen_info = (GenInfo){
             .type = GenData,
             .mod = "AM650",
@@ -40,17 +45,7 @@ void subghz_scene_set_type_fill_generation_infos(GenInfo* infos_dest, SetType ty
             .data.key = 0xFF000000 | (key & 0x00FFFFF8),
             .data.bits = 32};
         break;
-    case SetTypePricenton315:
-        gen_info = (GenInfo){
-            .type = GenData,
-            .mod = "AM650",
-            .freq = 315000000,
-            .data.name = SUBGHZ_PROTOCOL_PRINCETON_NAME,
-            .data.key = (key & 0x00FFFFF0) | 0x4, // btn 0x1, 0x2, 0x4, 0x8
-            .data.bits = 24,
-            .data.te = 400};
-        break;
-    case SetTypeZKTeco430:
+    case SetTypeZKTeco:
         gen_info = (GenInfo){
             .type = GenData,
             .mod = "AM650",
@@ -58,7 +53,12 @@ void subghz_scene_set_type_fill_generation_infos(GenInfo* infos_dest, SetType ty
             .data.name = SUBGHZ_PROTOCOL_PRINCETON_NAME,
             .data.key = (key & 0x00FFFF00) | 0x30, // btn 0x30(UP), 0x03(STOP), 0x0C(DOWN)
             .data.bits = 24,
-            .data.te = 357};
+            .data.te = 357,
+            .data.te_min = 109,
+            .data.te_max = 689,
+            .data.gt = 30,
+            .data.gt_min = 15,
+            .data.gt_max = 72};
         break;
     case SetTypeNiceFlo12bit:
         gen_info = (GenInfo){
@@ -80,23 +80,17 @@ void subghz_scene_set_type_fill_generation_infos(GenInfo* infos_dest, SetType ty
             .data.bits = 24,
             .data.te = 0};
         break;
-    case SetTypeFaacTm433:
+    case SetTypeFaacTm:
         gen_info = (GenInfo){
             .type = GenData,
             .mod = "AM650",
             .freq = 433920000,
             .data.name = SUBGHZ_PROTOCOL_FAAC_TM_NAME,
             .data.key = (key & 0xFFF), // 12 dip switches, no button field
-            .data.bits = 12};
-        break;
-    case SetTypeFaacTm868:
-        gen_info = (GenInfo){
-            .type = GenData,
-            .mod = "AM650",
-            .freq = 868000000,
-            .data.name = SUBGHZ_PROTOCOL_FAAC_TM_NAME,
-            .data.key = (key & 0xFFF),
-            .data.bits = 12};
+            .data.bits = 12,
+            .data.te = 400,
+            .data.te_min = 101,
+            .data.te_max = 999};
         break;
     case SetTypeCAME12bit:
         gen_info = (GenInfo){
@@ -118,27 +112,7 @@ void subghz_scene_set_type_fill_generation_infos(GenInfo* infos_dest, SetType ty
             .data.bits = 24,
             .data.te = 0};
         break;
-    case SetTypeCAME12bit868:
-        gen_info = (GenInfo){
-            .type = GenData,
-            .mod = "AM650",
-            .freq = 868350000,
-            .data.name = SUBGHZ_PROTOCOL_CAME_NAME,
-            .data.key = (key & 0x00000FF0) | 0x1, // btn 0x1, 0x2, 0x4
-            .data.bits = 12,
-            .data.te = 0};
-        break;
-    case SetTypeCAME24bit868:
-        gen_info = (GenInfo){
-            .type = GenData,
-            .mod = "AM650",
-            .freq = 868350000,
-            .data.name = SUBGHZ_PROTOCOL_CAME_NAME,
-            .data.key = (key & 0x00FFFFF0) | 0x4, // btn 0x1, 0x2, 0x4, 0x8
-            .data.bits = 24,
-            .data.te = 0};
-        break;
-    case SetTypeRoger_433:
+    case SetTypeRoger:
         gen_info = (GenInfo){
             .type = GenData,
             .mod = "AM650",
@@ -148,7 +122,7 @@ void subghz_scene_set_type_fill_generation_infos(GenInfo* infos_dest, SetType ty
             .data.bits = 28,
             .data.te = 0};
         break;
-    case SetTypeLinear_300_00:
+    case SetTypeLinear:
         gen_info = (GenInfo){
             .type = GenData,
             .mod = "AM650",
@@ -158,7 +132,7 @@ void subghz_scene_set_type_fill_generation_infos(GenInfo* infos_dest, SetType ty
             .data.bits = 10,
             .data.te = 0};
         break;
-    case SetTypeBETT_433:
+    case SetTypeBETT:
         gen_info = (GenInfo){
             .type = GenData,
             .mod = "AM650",
@@ -188,7 +162,7 @@ void subghz_scene_set_type_fill_generation_infos(GenInfo* infos_dest, SetType ty
             .data.bits = 24,
             .data.te = 0};
         break;
-    case SetTypeGangQi_433:
+    case SetTypeGangQi:
         gen_info = (GenInfo){
             .type = GenData,
             .mod = "AM650",
@@ -198,7 +172,7 @@ void subghz_scene_set_type_fill_generation_infos(GenInfo* infos_dest, SetType ty
             .data.bits = 34,
             .data.te = 0};
         break;
-    case SetTypeHollarm_433:
+    case SetTypeHollarm:
         gen_info = (GenInfo){
             .type = GenData,
             .mod = "AM650",
@@ -213,7 +187,7 @@ void subghz_scene_set_type_fill_generation_infos(GenInfo* infos_dest, SetType ty
             .data.bits = 42,
             .data.te = 0};
         break;
-    case SetTypeNordIce_433:
+    case SetTypeNordIce:
         gen_info = (GenInfo){
             .type = GenData,
             .mod = "AM650",
@@ -225,7 +199,7 @@ void subghz_scene_set_type_fill_generation_infos(GenInfo* infos_dest, SetType ty
             .data.bits = 33,
             .data.te = 0};
         break;
-    case SetTypeReversRB2_433:
+    case SetTypeReversRB2:
         gen_info = (GenInfo){
             .type = GenData,
             .mod = "AM650",
@@ -235,7 +209,7 @@ void subghz_scene_set_type_fill_generation_infos(GenInfo* infos_dest, SetType ty
             .data.bits = 64,
             .data.te = 0};
         break;
-    case SetTypeMarantec24_868:
+    case SetTypeMarantec24:
         gen_info = (GenInfo){
             .type = GenData,
             .mod = "AM650",
@@ -245,7 +219,7 @@ void subghz_scene_set_type_fill_generation_infos(GenInfo* infos_dest, SetType ty
             .data.bits = 24,
             .data.te = 0};
         break;
-    case SetTypeMarantec_433:
+    case SetTypeMarantec:
         gen_info = (GenInfo){
             .type = GenData,
             .mod = "AM650",
@@ -256,18 +230,7 @@ void subghz_scene_set_type_fill_generation_infos(GenInfo* infos_dest, SetType ty
             .data.bits = 49,
             .data.te = 0};
         break;
-    case SetTypeMarantec_868:
-        gen_info = (GenInfo){
-            .type = GenData,
-            .mod = "AM650",
-            .freq = 868350000,
-            .data.name =
-                SUBGHZ_PROTOCOL_MARANTEC_NAME, // Button code is 0x4 and crc sum to the end
-            .data.key = marantec_key,
-            .data.bits = 49,
-            .data.te = 0};
-        break;
-    case SetTypeFaacSLH_433:
+    case SetTypeFaacSLH:
         gen_info = (GenInfo){
             .type = GenFaacSLH,
             .mod = "AM650",
@@ -278,18 +241,7 @@ void subghz_scene_set_type_fill_generation_infos(GenInfo* infos_dest, SetType ty
             .faac_slh.seed = (uint32_t)key,
             .faac_slh.manuf = "FAAC_SLH"};
         break;
-    case SetTypeFaacSLH_868:
-        gen_info = (GenInfo){
-            .type = GenFaacSLH,
-            .mod = "AM650",
-            .freq = 868350000,
-            .faac_slh.serial = ((key & 0x00FFFFF0) | 0xA0000006) >> 4,
-            .faac_slh.btn = 0x06,
-            .faac_slh.cnt = 0x02,
-            .faac_slh.seed = (uint32_t)key,
-            .faac_slh.manuf = "FAAC_SLH"};
-        break;
-    case SetTypeGenius_433:
+    case SetTypeGenius:
         // Genius shares the Faac SLH frame and differs only in the manufacture key
         gen_info = (GenInfo){
             .type = GenFaacSLH,
@@ -301,18 +253,7 @@ void subghz_scene_set_type_fill_generation_infos(GenInfo* infos_dest, SetType ty
             .faac_slh.seed = (uint32_t)key,
             .faac_slh.manuf = "Genius"};
         break;
-    case SetTypeGenius_868:
-        gen_info = (GenInfo){
-            .type = GenFaacSLH,
-            .mod = "AM650",
-            .freq = 868350000,
-            .faac_slh.serial = ((key & 0x00FFFFF0) | 0xA0000006) >> 4,
-            .faac_slh.btn = 0x06,
-            .faac_slh.cnt = 0x02,
-            .faac_slh.seed = (uint32_t)key,
-            .faac_slh.manuf = "Genius"};
-        break;
-    case SetTypeBeninca433:
+    case SetTypeBeninca:
         gen_info = (GenInfo){
             .type = GenKeeloq,
             .mod = "AM650",
@@ -322,17 +263,7 @@ void subghz_scene_set_type_fill_generation_infos(GenInfo* infos_dest, SetType ty
             .keeloq.cnt = 0x05,
             .keeloq.manuf = "Beninca"};
         break;
-    case SetTypeBeninca868:
-        gen_info = (GenInfo){
-            .type = GenKeeloq,
-            .mod = "AM650",
-            .freq = 868350000,
-            .keeloq.serial = (key & 0x000FFF00) | 0x00800080,
-            .keeloq.btn = 0x01,
-            .keeloq.cnt = 0x05,
-            .keeloq.manuf = "Beninca"};
-        break;
-    case SetTypeComunello433:
+    case SetTypeComunello:
         gen_info = (GenInfo){
             .type = GenKeeloq,
             .mod = "AM650",
@@ -342,17 +273,7 @@ void subghz_scene_set_type_fill_generation_infos(GenInfo* infos_dest, SetType ty
             .keeloq.cnt = 0x05,
             .keeloq.manuf = "Comunello"};
         break;
-    case SetTypeComunello868:
-        gen_info = (GenInfo){
-            .type = GenKeeloq,
-            .mod = "AM650",
-            .freq = 868460000,
-            .keeloq.serial = key & 0x00FFFFFF,
-            .keeloq.btn = 0x08,
-            .keeloq.cnt = 0x05,
-            .keeloq.manuf = "Comunello"};
-        break;
-    case SetTypeAllmatic433:
+    case SetTypeAllmatic:
         gen_info = (GenInfo){
             .type = GenKeeloq,
             .mod = "AM650",
@@ -362,17 +283,7 @@ void subghz_scene_set_type_fill_generation_infos(GenInfo* infos_dest, SetType ty
             .keeloq.cnt = 0x05,
             .keeloq.manuf = "Beninca"};
         break;
-    case SetTypeAllmatic868:
-        gen_info = (GenInfo){
-            .type = GenKeeloq,
-            .mod = "AM650",
-            .freq = 868350000,
-            .keeloq.serial = (key & 0x00FFFF00) | 0x01000011,
-            .keeloq.btn = 0x0C,
-            .keeloq.cnt = 0x05,
-            .keeloq.manuf = "Beninca"};
-        break;
-    case SetTypeCenturion433:
+    case SetTypeCenturion:
         gen_info = (GenInfo){
             .type = GenKeeloq,
             .mod = "AM650",
@@ -382,7 +293,7 @@ void subghz_scene_set_type_fill_generation_infos(GenInfo* infos_dest, SetType ty
             .keeloq.cnt = 0x03,
             .keeloq.manuf = "Centurion"};
         break;
-    case SetTypeMonarch433:
+    case SetTypeMonarch:
         // Seed carries the discriminator, which differs per remote - 0x100 and 0x280 are the
         // values seen so far. Advanced Add Manually asks for it, the quick path keeps 0x100
         gen_info = (GenInfo){
@@ -395,7 +306,7 @@ void subghz_scene_set_type_fill_generation_infos(GenInfo* infos_dest, SetType ty
             .keeloq_seed.seed = 0x100,
             .keeloq_seed.manuf = "Monarch"};
         break;
-    case SetTypePhantomHiland433:
+    case SetTypePhantomHiland:
         // Seed carries the 12 bit discriminator: serial & 0x3FF in the low 10 bits, the top
         // 2 differing per remote. Advanced Add Manually asks for it, the quick path clears it
         gen_info = (GenInfo){
@@ -408,7 +319,7 @@ void subghz_scene_set_type_fill_generation_infos(GenInfo* infos_dest, SetType ty
             .keeloq_seed.seed = (key & 0x3FF),
             .keeloq_seed.manuf = "Phantom_Hiland"};
         break;
-    case SetTypeKEY433:
+    case SetTypeKEY:
         gen_info = (GenInfo){
             .type = GenKeeloq,
             .mod = "AM650",
@@ -418,7 +329,7 @@ void subghz_scene_set_type_fill_generation_infos(GenInfo* infos_dest, SetType ty
             .keeloq.cnt = 0x03,
             .keeloq.manuf = "KEY"};
         break;
-    case SetTypeJollyMotors433:
+    case SetTypeJollyMotors:
         gen_info = (GenInfo){
             .type = GenKeeloq,
             .mod = "AM650",
@@ -458,7 +369,7 @@ void subghz_scene_set_type_fill_generation_infos(GenInfo* infos_dest, SetType ty
             .keeloq.cnt = 0x03,
             .keeloq.manuf = "Aprimatic"};
         break;
-    case SetTypeGibidi433:
+    case SetTypeGibidi:
         gen_info = (GenInfo){
             .type = GenKeeloq,
             .mod = "AM650",
@@ -478,7 +389,7 @@ void subghz_scene_set_type_fill_generation_infos(GenInfo* infos_dest, SetType ty
             .keeloq.cnt = 0x03,
             .keeloq.manuf = "GSN"};
         break;
-    case SetTypeHomeGate_433_92:
+    case SetTypeHomeGate:
         gen_info = (GenInfo){
             .type = GenKeeloq,
             .mod = "AM650",
@@ -509,16 +420,19 @@ void subghz_scene_set_type_fill_generation_infos(GenInfo* infos_dest, SetType ty
             .keeloq.manuf = "IL-100(Smart)"};
         break;
     case SetTypeStilmatic:
+        // Seed carries the 12 bit discriminator: serial & 0xFFF by default, with 8/10/12 bit
+        // rebrands selectable via Advanced Add Manually
         gen_info = (GenInfo){
-            .type = GenKeeloq,
+            .type = GenKeeloqSeed,
             .mod = "AM650",
             .freq = 433920000,
-            .keeloq.serial = key & 0x0FFFFFFF,
-            .keeloq.btn = 0x01,
-            .keeloq.cnt = 0x03,
-            .keeloq.manuf = "Stilmatic"};
+            .keeloq_seed.serial = key & 0x0FFFFFFF,
+            .keeloq_seed.btn = 0x01,
+            .keeloq_seed.cnt = 0x03,
+            .keeloq_seed.seed = key & 0xFFF,
+            .keeloq_seed.manuf = "Stilmatic"};
         break;
-    case SetTypeSommer_FM_434:
+    case SetTypeSommer_FM476:
         gen_info = (GenInfo){
             .type = GenKeeloq,
             .mod = "FM476",
@@ -528,17 +442,7 @@ void subghz_scene_set_type_fill_generation_infos(GenInfo* infos_dest, SetType ty
             .keeloq.cnt = 0x03,
             .keeloq.manuf = "Sommer"};
         break;
-    case SetTypeSommer_FM_868:
-        gen_info = (GenInfo){
-            .type = GenKeeloq,
-            .mod = "FM476",
-            .freq = 868800000,
-            .keeloq.serial = (key & 0x0000FFFF) | 0x01700000,
-            .keeloq.btn = 0x02,
-            .keeloq.cnt = 0x03,
-            .keeloq.manuf = "Sommer"};
-        break;
-    case SetTypeSommer_FM12K_434:
+    case SetTypeSommer:
         gen_info = (GenInfo){
             .type = GenKeeloq,
             .mod = "FM12K",
@@ -548,17 +452,7 @@ void subghz_scene_set_type_fill_generation_infos(GenInfo* infos_dest, SetType ty
             .keeloq.cnt = 0x03,
             .keeloq.manuf = "Sommer"};
         break;
-    case SetTypeSommer_FM12K_868:
-        gen_info = (GenInfo){
-            .type = GenKeeloq,
-            .mod = "FM12K",
-            .freq = 868800000,
-            .keeloq.serial = key & 0x0000FFFF,
-            .keeloq.btn = 0x02,
-            .keeloq.cnt = 0x03,
-            .keeloq.manuf = "Sommer"};
-        break;
-    case SetTypeDTMNeo433:
+    case SetTypeDTMNeo:
         gen_info = (GenInfo){
             .type = GenKeeloq,
             .mod = "AM650",
@@ -578,19 +472,11 @@ void subghz_scene_set_type_fill_generation_infos(GenInfo* infos_dest, SetType ty
             .keeloq.cnt = 0x03,
             .keeloq.manuf = "Came_Space"};
         break;
-    case SetTypeCameAtomo433:
+    case SetTypeCameAtomo:
         gen_info = (GenInfo){
             .type = GenCameAtomo,
             .mod = "AM650",
             .freq = 433920000,
-            .came_atomo.serial = (key & 0x0FFFFFFF) | 0x10000000,
-            .came_atomo.cnt = 0x03};
-        break;
-    case SetTypeCameAtomo868:
-        gen_info = (GenInfo){
-            .type = GenCameAtomo,
-            .mod = "AM650",
-            .freq = 868350000,
             .came_atomo.serial = (key & 0x0FFFFFFF) | 0x10000000,
             .came_atomo.cnt = 0x03};
         break;
@@ -605,7 +491,7 @@ void subghz_scene_set_type_fill_generation_infos(GenInfo* infos_dest, SetType ty
             .keeloq_seed.seed = key & 0x000FFFFF,
             .keeloq_seed.manuf = "BFT"};
         break;
-    case SetTypeErreka433:
+    case SetTypeErreka:
         gen_info = (GenInfo){
             .type = GenKeeloqSeed,
             .mod = "AM650",
@@ -616,16 +502,14 @@ void subghz_scene_set_type_fill_generation_infos(GenInfo* infos_dest, SetType ty
             .keeloq_seed.seed = key & 0x000FFFFF,
             .keeloq_seed.manuf = "Erreka"};
         break;
-    case SetTypeErreka868:
+    case SetTypeAlutechAT4L:
         gen_info = (GenInfo){
-            .type = GenKeeloqSeed,
+            .type = GenAlutechAt4n,
             .mod = "AM650",
-            .freq = 868350000,
-            .keeloq_seed.serial = key & 0x000FFFFF,
-            .keeloq_seed.btn = 0x02,
-            .keeloq_seed.cnt = 0x02,
-            .keeloq_seed.seed = key & 0x000FFFFF,
-            .keeloq_seed.manuf = "Erreka"};
+            .freq = 433920000,
+            .alutech_at_4n.serial = (key & 0x00FFFFFF) | 0x1D000000,
+            .alutech_at_4n.btn = 0x44,
+            .alutech_at_4n.cnt = 0x03};
         break;
     case SetTypeAlutechAT4N:
         gen_info = (GenInfo){
@@ -672,6 +556,21 @@ void subghz_scene_set_type_fill_generation_infos(GenInfo* infos_dest, SetType ty
             .beninca_arc.btn = 0x02,
             .beninca_arc.cnt = 0x03};
         break;
+    case SetTypeBelKorn:
+        gen_info = (GenInfo){
+            .type = GenBelKorn,
+            .mod = "AM650",
+            .freq = 433920000,
+            // 36 bit serial, big endian; rand() only fills 31 bits so the top one is seeded too
+            .belkorn.serial =
+                {(uint8_t)((key >> 32) & 0x0F),
+                 (uint8_t)(key >> 24),
+                 (uint8_t)(key >> 16),
+                 (uint8_t)(key >> 8),
+                 (uint8_t)key},
+            .belkorn.btn = 0x01, // one-hot: 0x01, 0x02, 0x04, 0x20
+            .belkorn.cnt = 0x05};
+        break;
     case SetTypeJarolift:
         gen_info = (GenInfo){
             .type = GenJarolift,
@@ -690,7 +589,7 @@ void subghz_scene_set_type_fill_generation_infos(GenInfo* infos_dest, SetType ty
             .ditec_gol4.btn = 0x01,
             .ditec_gol4.cnt = 0xC200};
         break;
-    case SetTypeMotorline433:
+    case SetTypeMotorline:
         gen_info = (GenInfo){
             .type = GenKeeloq,
             .mod = "AM650",
@@ -700,7 +599,7 @@ void subghz_scene_set_type_fill_generation_infos(GenInfo* infos_dest, SetType ty
             .keeloq.cnt = 0x03,
             .keeloq.manuf = "Motorline"};
         break;
-    case SetTypeDoorHan_433_92:
+    case SetTypeDoorHan:
         gen_info = (GenInfo){
             .type = GenKeeloq,
             .mod = "AM650",
@@ -710,7 +609,7 @@ void subghz_scene_set_type_fill_generation_infos(GenInfo* infos_dest, SetType ty
             .keeloq.cnt = 0x03,
             .keeloq.manuf = "DoorHan"};
         break;
-    case SetTypeSuperrollo_433_92:
+    case SetTypeSuperrollo:
         gen_info = (GenInfo){
             .type = GenKeeloq,
             .mod = "AM650",
@@ -720,17 +619,7 @@ void subghz_scene_set_type_fill_generation_infos(GenInfo* infos_dest, SetType ty
             .keeloq.cnt = 0x03,
             .keeloq.manuf = "Superrollo"};
         break;
-    case SetTypeDoorHan_315_00:
-        gen_info = (GenInfo){
-            .type = GenKeeloq,
-            .mod = "AM650",
-            .freq = 315000000,
-            .keeloq.serial = key & 0x0FFFFFFF,
-            .keeloq.btn = 0x02,
-            .keeloq.cnt = 0x03,
-            .keeloq.manuf = "DoorHan"};
-        break;
-    case SetTypeNiceFlorS_433_92:
+    case SetTypeNiceFlorS:
         gen_info = (GenInfo){
             .type = GenNiceFlorS,
             .mod = "AM650",
@@ -740,7 +629,7 @@ void subghz_scene_set_type_fill_generation_infos(GenInfo* infos_dest, SetType ty
             .nice_flor_s.cnt = 0x03,
             .nice_flor_s.nice_one = false};
         break;
-    case SetTypeNiceOne_433_92:
+    case SetTypeNiceOne:
         gen_info = (GenInfo){
             .type = GenNiceFlorS,
             .mod = "AM650",
@@ -750,7 +639,7 @@ void subghz_scene_set_type_fill_generation_infos(GenInfo* infos_dest, SetType ty
             .nice_flor_s.cnt = 0x03,
             .nice_flor_s.nice_one = true};
         break;
-    case SetTypeNiceOCode_433_92:
+    case SetTypeNiceOCode:
         gen_info = (GenInfo){
             .type = GenNiceFlorS,
             .mod = "AM650",
@@ -765,7 +654,7 @@ void subghz_scene_set_type_fill_generation_infos(GenInfo* infos_dest, SetType ty
             .nice_flor_s.ic = (uint16_t)rand(),
             .nice_flor_s.o_code = true};
         break;
-    case SetTypeNiceOCodeOne_433_92:
+    case SetTypeNiceOCodeOne:
         gen_info = (GenInfo){
             .type = GenNiceFlorS,
             .mod = "AM650",
@@ -777,7 +666,7 @@ void subghz_scene_set_type_fill_generation_infos(GenInfo* infos_dest, SetType ty
             .nice_flor_s.o_code = true,
             .nice_flor_s.nice_one = true};
         break;
-    case SetTypeNiceOCodeCert_433_92:
+    case SetTypeNiceOCodeCert:
         /* Same remote, plus the receiver certificate it enrols itself with. Both the
          * installer code and the certificate have to be the gate's own, so this one
          * always walks the full chain and asks. */
@@ -792,7 +681,7 @@ void subghz_scene_set_type_fill_generation_infos(GenInfo* infos_dest, SetType ty
             .nice_flor_s.o_code = true,
             .nice_flor_s.nice_one = true};
         break;
-    case SetTypeNiceSmilo_433_92:
+    case SetTypeNiceSmilo:
         gen_info = (GenInfo){
             .type = GenKeeloq,
             .mod = "AM650",
@@ -802,7 +691,7 @@ void subghz_scene_set_type_fill_generation_infos(GenInfo* infos_dest, SetType ty
             .keeloq.cnt = 0x03,
             .keeloq.manuf = "NICE_Smilo"};
         break;
-    case SetTypeNiceMHouse_433_92:
+    case SetTypeNiceMHouse:
         gen_info = (GenInfo){
             .type = GenKeeloq,
             .mod = "AM650",
@@ -812,17 +701,21 @@ void subghz_scene_set_type_fill_generation_infos(GenInfo* infos_dest, SetType ty
             .keeloq.cnt = 0x03,
             .keeloq.manuf = "NICE_MHOUSE"};
         break;
-    case SetTypeDeaMio433:
+    case SetTypeDeaMio:
+        // Seed carries the 12 bit discriminator: serial & 0x3FF in the low 10 bits, the two OVR
+        // bits above them. Advanced Add Manually asks for it so an original remote's bits can be
+        // entered; the quick path sets both, as the remotes this was built from send
         gen_info = (GenInfo){
-            .type = GenKeeloq,
+            .type = GenKeeloqSeed,
             .mod = "AM650",
             .freq = 433920000,
-            .keeloq.serial = (key & 0x0FFFF000) | 0x00000869,
-            .keeloq.btn = 0x02,
-            .keeloq.cnt = 0x03,
-            .keeloq.manuf = "Dea_Mio"};
+            .keeloq_seed.serial = (key & 0x0FFFF000) | 0x00000869,
+            .keeloq_seed.btn = 0x02,
+            .keeloq_seed.cnt = 0x03,
+            .keeloq_seed.seed = 0xC69,
+            .keeloq_seed.manuf = "Dea_Mio"};
         break;
-    case SetTypeGeniusBravo433:
+    case SetTypeGeniusBravo:
         gen_info = (GenInfo){
             .type = GenKeeloq,
             .mod = "AM650",
@@ -832,7 +725,7 @@ void subghz_scene_set_type_fill_generation_infos(GenInfo* infos_dest, SetType ty
             .keeloq.cnt = 0x03,
             .keeloq.manuf = "Genius_Bravo"};
         break;
-    case SetTypeJCM_433_92:
+    case SetTypeJCM:
         gen_info = (GenInfo){
             .type = GenKeeloq,
             .mod = "AM650",
@@ -842,7 +735,7 @@ void subghz_scene_set_type_fill_generation_infos(GenInfo* infos_dest, SetType ty
             .keeloq.cnt = 0x03,
             .keeloq.manuf = "JCM_Tech"};
         break;
-    case SetTypeNovoferm_433_92:
+    case SetTypeNovoferm:
         gen_info = (GenInfo){
             .type = GenKeeloq,
             .mod = "AM650",
@@ -852,7 +745,7 @@ void subghz_scene_set_type_fill_generation_infos(GenInfo* infos_dest, SetType ty
             .keeloq.cnt = 0x03,
             .keeloq.manuf = "Novoferm"};
         break;
-    case SetTypeHormannEcoStar_433_92:
+    case SetTypeHormannEcoStar:
         gen_info = (GenInfo){
             .type = GenKeeloq,
             .mod = "AM650",
@@ -862,7 +755,7 @@ void subghz_scene_set_type_fill_generation_infos(GenInfo* infos_dest, SetType ty
             .keeloq.cnt = 0x03,
             .keeloq.manuf = "EcoStar"};
         break;
-    case SetTypeCardinS449_433FM:
+    case SetTypeCardinS449FM:
         gen_info = (GenInfo){
             .type = GenKeeloq,
             .mod = "FM12K",
@@ -872,7 +765,7 @@ void subghz_scene_set_type_fill_generation_infos(GenInfo* infos_dest, SetType ty
             .keeloq.cnt = 0x03,
             .keeloq.manuf = "Cardin_S449"};
         break;
-    case SetTypePujol433:
+    case SetTypePujol:
         gen_info = (GenInfo){
             .type = GenKeeloq,
             .mod = "AM650",
@@ -882,7 +775,7 @@ void subghz_scene_set_type_fill_generation_infos(GenInfo* infos_dest, SetType ty
             .keeloq.cnt = 0x03,
             .keeloq.manuf = "Pujol"};
         break;
-    case SetTypeET_Blue433:
+    case SetTypeET_Blue:
         gen_info = (GenInfo){
             .type = GenKeeloq,
             .mod = "AM650",
@@ -892,7 +785,7 @@ void subghz_scene_set_type_fill_generation_infos(GenInfo* infos_dest, SetType ty
             .keeloq.cnt = 0x03,
             .keeloq.manuf = "ET_Blue"};
         break;
-    case SetTypeET_Blue_Mix433:
+    case SetTypeET_Blue_Mix:
         gen_info = (GenInfo){
             .type = GenKeeloq,
             .mod = "AM650",
@@ -902,7 +795,7 @@ void subghz_scene_set_type_fill_generation_infos(GenInfo* infos_dest, SetType ty
             .keeloq.cnt = 0x03,
             .keeloq.manuf = "ET_Blue_Mix"};
         break;
-    case SetTypeATA_PTX4_433:
+    case SetTypeATA_PTX4:
         gen_info = (GenInfo){
             .type = GenKeeloq,
             .mod = "AM650",
@@ -912,7 +805,7 @@ void subghz_scene_set_type_fill_generation_infos(GenInfo* infos_dest, SetType ty
             .keeloq.cnt = 0x03,
             .keeloq.manuf = "ATA_PTX4"};
         break;
-    case SetTypePujol_Vario433:
+    case SetTypePujol_Vario:
         gen_info = (GenInfo){
             .type = GenKeeloq,
             .mod = "AM650",
@@ -922,7 +815,7 @@ void subghz_scene_set_type_fill_generation_infos(GenInfo* infos_dest, SetType ty
             .keeloq.cnt = 0x03,
             .keeloq.manuf = "Pujol_Vario"};
         break;
-    case SetTypeSeav433:
+    case SetTypeSeav:
         gen_info = (GenInfo){
             .type = GenKeeloq,
             .mod = "AM650",
@@ -932,7 +825,7 @@ void subghz_scene_set_type_fill_generation_infos(GenInfo* infos_dest, SetType ty
             .keeloq.cnt = 0x03,
             .keeloq.manuf = "Seav"};
         break;
-    case SetTypeWisniowski433:
+    case SetTypeWisniowski:
         gen_info = (GenInfo){
             .type = GenKeeloq,
             .mod = "AM650",
@@ -942,7 +835,7 @@ void subghz_scene_set_type_fill_generation_infos(GenInfo* infos_dest, SetType ty
             .keeloq.cnt = 0x03,
             .keeloq.manuf = "Wisniowski"};
         break;
-    case SetTypeFadini433:
+    case SetTypeFadini:
         gen_info = (GenInfo){
             .type = GenKeeloq,
             .mod = "AM650",
@@ -952,7 +845,7 @@ void subghz_scene_set_type_fill_generation_infos(GenInfo* infos_dest, SetType ty
             .keeloq.cnt = 0x03,
             .keeloq.manuf = "Fadini"};
         break;
-    case SetTypeMc_Garcia433:
+    case SetTypeMc_Garcia:
         gen_info = (GenInfo){
             .type = GenKeeloq,
             .mod = "AM650",
@@ -962,7 +855,7 @@ void subghz_scene_set_type_fill_generation_infos(GenInfo* infos_dest, SetType ty
             .keeloq.cnt = 0x03,
             .keeloq.manuf = "Mc_Garcia"};
         break;
-    case SetTypeClemsa_Mutancode433:
+    case SetTypeClemsa_Mutancode:
         gen_info = (GenInfo){
             .type = GenKeeloq,
             .mod = "AM650",
@@ -972,7 +865,7 @@ void subghz_scene_set_type_fill_generation_infos(GenInfo* infos_dest, SetType ty
             .keeloq.cnt = 0x03,
             .keeloq.manuf = "Clemsa_Mutancode"};
         break;
-    case SetTypeDoormatic433:
+    case SetTypeDoormatic:
         gen_info = (GenInfo){
             .type = GenKeeloq,
             .mod = "AM650",
@@ -982,7 +875,7 @@ void subghz_scene_set_type_fill_generation_infos(GenInfo* infos_dest, SetType ty
             .keeloq.cnt = 0x03,
             .keeloq.manuf = "Doormatic"};
         break;
-    case SetTypeElvox433:
+    case SetTypeElvox:
         gen_info = (GenInfo){
             .type = GenKeeloq,
             .mod = "AM650",
@@ -992,7 +885,7 @@ void subghz_scene_set_type_fill_generation_infos(GenInfo* infos_dest, SetType ty
             .keeloq.cnt = 0x03,
             .keeloq.manuf = "Elvox"};
         break;
-    case SetTypeVerex433:
+    case SetTypeVerex:
         gen_info = (GenInfo){
             .type = GenKeeloq,
             .mod = "AM650",
@@ -1002,7 +895,19 @@ void subghz_scene_set_type_fill_generation_infos(GenInfo* infos_dest, SetType ty
             .keeloq.cnt = 0x03,
             .keeloq.manuf = "Verex"};
         break;
-    case SetTypeFAACRCXT_433_92:
+    case SetTypeFaacFix:
+        // Seed carries the 12 bit discriminator: serial & 0x3FF below both OVR bits, set
+        gen_info = (GenInfo){
+            .type = GenKeeloqSeed,
+            .mod = "AM650",
+            .freq = 433920000,
+            .keeloq_seed.serial = (key & 0x0FFFFFFF),
+            .keeloq_seed.btn = 0x02,
+            .keeloq_seed.cnt = 0x03,
+            .keeloq_seed.seed = (key & 0x3FF) | 0xC00,
+            .keeloq_seed.manuf = "FAAC_FIX"};
+        break;
+    case SetTypeFAACRCXT:
         gen_info = (GenInfo){
             .type = GenKeeloq,
             .mod = "AM650",
@@ -1012,17 +917,7 @@ void subghz_scene_set_type_fill_generation_infos(GenInfo* infos_dest, SetType ty
             .keeloq.cnt = 0x03,
             .keeloq.manuf = "FAAC_RC,XT"};
         break;
-    case SetTypeFAACRCXT_868:
-        gen_info = (GenInfo){
-            .type = GenKeeloq,
-            .mod = "AM650",
-            .freq = 868350000,
-            .keeloq.serial = (key & 0x0000FFFF) | 0x00100000,
-            .keeloq.btn = 0x02,
-            .keeloq.cnt = 0x03,
-            .keeloq.manuf = "FAAC_RC,XT"};
-        break;
-    case SetTypeNormstahl_433_92:
+    case SetTypeNormstahl:
         gen_info = (GenInfo){
             .type = GenKeeloq,
             .mod = "AM650",
@@ -1032,7 +927,7 @@ void subghz_scene_set_type_fill_generation_infos(GenInfo* infos_dest, SetType ty
             .keeloq.cnt = 0x03,
             .keeloq.manuf = "Normstahl"};
         break;
-    case SetTypeHCS101_433_92:
+    case SetTypeHCS101:
         gen_info = (GenInfo){
             .type = GenKeeloq,
             .mod = "AM650",
@@ -1042,43 +937,10 @@ void subghz_scene_set_type_fill_generation_infos(GenInfo* infos_dest, SetType ty
             .keeloq.cnt = 0x03,
             .keeloq.manuf = "HCS101"};
         break;
-    case SetTypeSecPlus_v1_315_00:
-        gen_info = (GenInfo){.type = GenSecPlus1, .mod = "AM650", .freq = 315000000};
-        break;
-    case SetTypeSecPlus_v1_390_00:
-        gen_info = (GenInfo){.type = GenSecPlus1, .mod = "AM650", .freq = 390000000};
-        break;
-    case SetTypeSecPlus_v1_433_00:
+    case SetTypeSecPlus_v1:
         gen_info = (GenInfo){.type = GenSecPlus1, .mod = "AM650", .freq = 433920000};
         break;
-    case SetTypeSecPlus_v2_310_00:
-        gen_info = (GenInfo){
-            .type = GenSecPlus2,
-            .mod = "AM650",
-            .freq = 310000000,
-            .sec_plus_2.serial = (key & 0x7FFFF3FC), // 850LM pairing
-            .sec_plus_2.btn = 0x68,
-            .sec_plus_2.cnt = 0xE500000};
-        break;
-    case SetTypeSecPlus_v2_315_00:
-        gen_info = (GenInfo){
-            .type = GenSecPlus2,
-            .mod = "AM650",
-            .freq = 315000000,
-            .sec_plus_2.serial = (key & 0x7FFFF3FC), // 850LM pairing
-            .sec_plus_2.btn = 0x68,
-            .sec_plus_2.cnt = 0xE500000};
-        break;
-    case SetTypeSecPlus_v2_390_00:
-        gen_info = (GenInfo){
-            .type = GenSecPlus2,
-            .mod = "AM650",
-            .freq = 390000000,
-            .sec_plus_2.serial = (key & 0x7FFFF3FC), // 850LM pairing
-            .sec_plus_2.btn = 0x68,
-            .sec_plus_2.cnt = 0xE500000};
-        break;
-    case SetTypeSecPlus_v2_433_00:
+    case SetTypeSecPlus_v2:
         gen_info = (GenInfo){
             .type = GenSecPlus2,
             .mod = "AM650",
@@ -1087,7 +949,7 @@ void subghz_scene_set_type_fill_generation_infos(GenInfo* infos_dest, SetType ty
             .sec_plus_2.btn = 0x68,
             .sec_plus_2.cnt = 0xE500000};
         break;
-    case SetTypePhoenix_V2_433:
+    case SetTypePhoenix_V2:
         gen_info = (GenInfo){
             .type = GenPhoenixV2,
             .mod = "AM650",
@@ -1095,7 +957,7 @@ void subghz_scene_set_type_fill_generation_infos(GenInfo* infos_dest, SetType ty
             .phoenix_v2.serial = (key & 0x0FFFFFFF) | 0xB0000000,
             .phoenix_v2.cnt = 0x025D};
         break;
-    case SetTypeProteco433:
+    case SetTypeProteco:
         gen_info = (GenInfo){
             .type = GenData,
             .mod = "AM650",
@@ -1105,7 +967,7 @@ void subghz_scene_set_type_fill_generation_infos(GenInfo* infos_dest, SetType ty
             .data.key = (key & 0x00FFFFFC) | 0x2,
             .data.bits = 24};
         break;
-    case SetTypePrastel_433_92:
+    case SetTypePrastel:
         gen_info = (GenInfo){
             .type = GenPrastel,
             .mod = "AM650",

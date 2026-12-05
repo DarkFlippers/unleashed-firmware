@@ -15,11 +15,15 @@ typedef enum {
     MfClassicListenerCommandNack,
     MfClassicListenerCommandSilent,
     MfClassicListenerCommandSleep,
+    MfClassicListenerCommandHalt,
 } MfClassicListenerCommand;
 
 typedef enum {
     MfClassicListenerStateIdle,
     MfClassicListenerStateAuthComplete,
+    // After a 7-bit 0x50: ATQA the next REQA/WUPA, then go IDLE, not READY
+    // (as RfidResearchGroup/ChameleonUltra#576)
+    MfClassicListenerStateProbe,
 } MfClassicListenerState;
 
 typedef enum {
