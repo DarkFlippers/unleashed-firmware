@@ -143,6 +143,7 @@ class Main(App):
                 frame_count = 0
                 frame_rate = 0
                 frame_names = []
+                frame_data_to_name = {}
                 for filename in sorted(filenames):
                     fullfilename = os.path.join(dirpath, filename)
                     if filename == "frame_rate":
@@ -158,11 +159,14 @@ class Main(App):
                         height = temp_height
                     assert width == temp_width
                     assert height == temp_height
-                    frame_name = f"_{icon_name}_{frame_count}"
+                    frame_name = frame_data_to_name.get(data)
+                    if frame_name is None:
+                        frame_name = f"_{icon_name}_{frame_count}"
+                        frame_data_to_name[data] = frame_name
+                        icons_c.write(
+                            ICONS_TEMPLATE_C_FRAME.format(name=frame_name, data=data)
+                        )
                     frame_names.append(frame_name)
-                    icons_c.write(
-                        ICONS_TEMPLATE_C_FRAME.format(name=frame_name, data=data)
-                    )
                     frame_count += 1
                 assert frame_rate > 0
                 assert frame_count > 0
