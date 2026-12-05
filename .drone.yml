@@ -81,8 +81,8 @@ steps:
       - export WORKFLOW_BRANCH_OR_TAG=release-cfw
       - export FORCE_NO_DIRTY=yes
       - export FBT_GIT_SUBMODULE_SHALLOW=1
-      - wget https://github.com/xMasterX/all-the-plugins/releases/latest/download/all-the-apps-base.tgz
-      - tar zxf all-the-apps-base.tgz
+      - wget -q https://github.com/xMasterX/all-the-plugins/releases/latest/download/all-the-apps-base.tgz
+      - rc=0; tar zxf all-the-apps-base.tgz > /tmp/tar.log 2>&1 || rc=$?; [ $rc -eq 0 ] || { echo "TAR EXTRACT FAILED"; tail -80 /tmp/tar.log; exit $rc; }
       - mkdir -p applications/main/extra_resources/resources/apps
       - mkdir -p applications/main/extra_resources/resources/apps_data
       - cp -R base_pack_build/artifacts-base/* applications/main/extra_resources/resources/apps/
@@ -121,8 +121,8 @@ steps:
     image: hfdj/fztools
     pull: never
     commands:
-      - wget https://github.com/xMasterX/all-the-plugins/releases/latest/download/all-the-apps-extra.tgz
-      - tar zxf all-the-apps-extra.tgz
+      - wget -q https://github.com/xMasterX/all-the-plugins/releases/latest/download/all-the-apps-extra.tgz
+      - rc=0; tar zxf all-the-apps-extra.tgz > /tmp/tar.log 2>&1 || rc=$?; [ $rc -eq 0 ] || { echo "TAR EXTRACT FAILED"; tail -80 /tmp/tar.log; exit $rc; }
       - mkdir -p applications/main/extra_resources/resources/apps
       - cp -R extra_pack_build/artifacts-extra/* applications/main/extra_resources/resources/apps/
       - rm -rf extra_pack_build
@@ -171,10 +171,9 @@ steps:
       - cp artifacts-extra-apps/flipper-z-f7-update-${DRONE_TAG}e.tgz .
       - cp artifacts-clean/flipper-z-f7-update-${DRONE_TAG}c.tgz .
       - cp artifacts-default/flipper-z-f7-update-${DRONE_TAG}.tgz .
-      - zip -r artifacts-extra-apps/flipper-z-f7-update-${DRONE_TAG}e.zip artifacts-extra-apps/f7-update-${DRONE_TAG}e
-      - zip -r artifacts-clean/flipper-z-f7-update-${DRONE_TAG}c.zip artifacts-clean/f7-update-${DRONE_TAG}c
-      - zip -r artifacts-default/flipper-z-f7-update-${DRONE_TAG}.zip artifacts-default/f7-update-${DRONE_TAG}
-      - tar czpf artifacts-default/flipper-z-any-scripts-${DRONE_TAG}.tgz scripts
+      - echo "T $(date -u +%T) package start"
+      - rc=0; { zip -rq artifacts-extra-apps/flipper-z-f7-update-${DRONE_TAG}e.zip artifacts-extra-apps/f7-update-${DRONE_TAG}e && zip -rq artifacts-clean/flipper-z-f7-update-${DRONE_TAG}c.zip artifacts-clean/f7-update-${DRONE_TAG}c && zip -rq artifacts-default/flipper-z-f7-update-${DRONE_TAG}.zip artifacts-default/f7-update-${DRONE_TAG} && tar czpf artifacts-default/flipper-z-any-scripts-${DRONE_TAG}.tgz scripts; } > /tmp/pkg.log 2>&1 || rc=$?; [ $rc -eq 0 ] || { echo "PACKAGE FAILED"; tail -80 /tmp/pkg.log; exit $rc; }
+      - echo "T $(date -u +%T) package done"
       - rm -rf artifacts-extra-apps/f7-update-${DRONE_TAG}
       - rm -rf artifacts-clean/f7-update-${DRONE_TAG}
       - rm -rf artifacts-default/f7-update-${DRONE_TAG}
@@ -444,8 +443,8 @@ steps:
       - export WORKFLOW_BRANCH_OR_TAG=dev-cfw
       - export FORCE_NO_DIRTY=yes
       - export FBT_GIT_SUBMODULE_SHALLOW=1
-      - wget https://github.com/xMasterX/all-the-plugins/releases/latest/download/all-the-apps-base.tgz
-      - tar zxf all-the-apps-base.tgz
+      - wget -q https://github.com/xMasterX/all-the-plugins/releases/latest/download/all-the-apps-base.tgz
+      - rc=0; tar zxf all-the-apps-base.tgz > /tmp/tar.log 2>&1 || rc=$?; [ $rc -eq 0 ] || { echo "TAR EXTRACT FAILED"; tail -80 /tmp/tar.log; exit $rc; }
       - mkdir -p applications/main/extra_resources/resources/apps
       - mkdir -p applications/main/extra_resources/resources/apps_data
       - cp -R base_pack_build/artifacts-base/* applications/main/extra_resources/resources/apps/
@@ -484,8 +483,8 @@ steps:
     image: hfdj/fztools
     pull: never
     commands:
-      - wget https://github.com/xMasterX/all-the-plugins/releases/latest/download/all-the-apps-extra.tgz
-      - tar zxf all-the-apps-extra.tgz
+      - wget -q https://github.com/xMasterX/all-the-plugins/releases/latest/download/all-the-apps-extra.tgz
+      - rc=0; tar zxf all-the-apps-extra.tgz > /tmp/tar.log 2>&1 || rc=$?; [ $rc -eq 0 ] || { echo "TAR EXTRACT FAILED"; tail -80 /tmp/tar.log; exit $rc; }
       - mkdir -p applications/main/extra_resources/resources/apps
       - cp -R extra_pack_build/artifacts-extra/* applications/main/extra_resources/resources/apps/
       - rm -rf extra_pack_build
