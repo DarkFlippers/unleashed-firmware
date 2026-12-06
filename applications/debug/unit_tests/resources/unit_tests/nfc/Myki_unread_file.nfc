@@ -1,0 +1,31 @@
+Filetype: Flipper NFC device
+Version: 4
+# Myki application whose card file needs a key to read, so it was saved with no data
+Device type: Mifare DESFire
+UID: 04 2F 19 0A CD 66 80
+ATQA: 03 44
+SAK: 20
+ATS: 06 75 77 81 02 80
+PICC Version: 04 01 01 12 00 1A 05 04 01 01 02 01 1A 05 04 2F 19 0A CD 66 80 CE ED D4 51 80 31 19
+PICC Free Memory: 7520
+PICC Change Key ID: 00
+PICC Config Changeable: true
+PICC Free Create Delete: true
+PICC Free Directory List: true
+PICC Key Changeable: true
+PICC Max Keys: 01
+PICC Key 0 Version: 00
+Application Count: 1
+Application IDs: 00 11 F2
+Application 0011f2 Change Key ID: 00
+Application 0011f2 Config Changeable: true
+Application 0011f2 Free Create Delete: true
+Application 0011f2 Free Directory List: true
+Application 0011f2 Key Changeable: true
+Application 0011f2 Max Keys: 01
+Application 0011f2 Key 0 Version: 00
+Application 0011f2 File IDs: 0F
+Application 0011f2 File 15 Type: 00
+Application 0011f2 File 15 Communication Settings: 00
+Application 0011f2 File 15 Access Rights: 12 30
+Application 0011f2 File 15 Size: 8
