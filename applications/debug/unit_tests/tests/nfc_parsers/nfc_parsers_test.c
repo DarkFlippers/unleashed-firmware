@@ -187,6 +187,36 @@ MU_TEST(nfc_parsers_test_bambu_declines_blank_card) {
 }
 
 /**
+ * The DESFire poller skips a file it needs a key to read, keeps the read successful, and saves the
+ * card without that file's data, so its settings can promise bytes the card never gave. A parser
+ * that trusted the settings reached simple_array_cget_data() on an empty array, and its
+ * furi_check took the whole Flipper down on reading or opening such a card.
+ */
+MU_TEST(nfc_parsers_test_desfire_declines_unread_file) {
+    static const struct {
+        const char* plugin;
+        const char* fixture;
+    } cases[] = {
+        {NFC_PARSERS_PLUGIN_DIR "/opal_parser.fal",
+         NFC_PARSERS_FIXTURE_DIR "/Opal_unread_file.nfc"},
+        {NFC_PARSERS_PLUGIN_DIR "/myki_parser.fal",
+         NFC_PARSERS_FIXTURE_DIR "/Myki_unread_file.nfc"},
+        {NFC_PARSERS_PLUGIN_DIR "/itso_parser.fal",
+         NFC_PARSERS_FIXTURE_DIR "/Itso_unread_file.nfc"},
+    };
+
+    for(size_t i = 0; i < COUNT_OF(cases); i++) {
+        mu_assert(nfc_device_load(test->device, cases[i].fixture), cases[i].fixture);
+
+        const NfcSupportedCardsPlugin* plugin = nfc_parsers_test_load(cases[i].plugin);
+        mu_assert(plugin && plugin->parse, cases[i].plugin);
+
+        furi_string_reset(test->parsed_data);
+        mu_assert(!plugin->parse(test->device, test->parsed_data), cases[i].plugin);
+    }
+}
+
+/**
  * Every parser must load and expose a usable interface. This is the check the build does not do:
  * an unresolved import in a plugin is only a warning at build time, and in the app a parser that
  * fails to load is skipped in silence (nfc_supported_cards.c:287), so a parser can stop working
@@ -233,6 +263,7 @@ MU_TEST_SUITE(nfc_parsers) {
     MU_RUN_TEST(nfc_parsers_test_bambu_unnormalized_variant);
     MU_RUN_TEST(nfc_parsers_test_bambu_declines_near_miss);
     MU_RUN_TEST(nfc_parsers_test_bambu_declines_blank_card);
+    MU_RUN_TEST(nfc_parsers_test_desfire_declines_unread_file);
     MU_RUN_TEST(nfc_parsers_test_all_parsers_load);
 
     nfc_parsers_test_free();
