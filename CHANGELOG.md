@@ -1,51 +1,9 @@
 ## Main changes
 - Current API: 88.30
 - Apps: Build tag (**5dec2026**) - **Check out more Apps updates and fixes by following** [this link](https://github.com/xMasterX/all-the-plugins/commits/dev)
-- SubGHz: **New protocol - BelKorn, 118 bits, rolling code with no encryption, 36-bit serial, with custom buttons and Add Manually** - (Korn, BelGate, Furniteh, Euro5 and other rebrands; the frame carries no manufacturer field, so they all read as `BelKorn`)
-- SubGHz: **New KeeLoq manufacturer - FAAC FIX, with `KL: FAAC FIX` in Add Manually and custom button support** (thanks @Anat01y)
-- SubGHz: **Alutech AT-4N: Add Manually `Alutech AT4L` (`0x1Dxxxxxx` prefix) and full smart clone packs in CounterMode 1 & 2** - Mode 1 uses a 3-press cycle (`0x0000` x4, `0x0001` x4, then `0xFFFE` x4 + `0xFFFF` x4 in one press for MCSW-3.3M); Mode 2 sends `0x0000..0x0005` (14 frames) in a single press while preserving the file counter
-- SubGHz: **The read list names the system a multi-system protocol decoded, instead of the protocol - CAME, Nice FloR-S, Faac SLH and KeeLoq**
-- SubGHz: **DEA Mio preserves the original remote's discriminator, shows it as `Ds:`, and asks for it in Advanced Add Manually**
-- SubGHz: **Stilmatic (R-Tech, Grow Swing and other rebrands) preserves the original remote's discriminator (12-bit by default, also covers 8/10-bit remotes), shows it as `Ds:`, and asks for it in Advanced Add Manually**
-- SubGHz: **Add Manually now has one entry per system, followed by a frequency/modulation picker listing the system's own frequencies first and every other one below**
-- SubGHz: **Advanced Add Manually asks for TE (Princeton, ZKTeco, FAAC TM) and guard time (Princeton, ZKTeco) where the protocol carries them**
-- SubGHz: **`More` on a saved RAW file now has an `Edit` entry that opens it straight in Sub-GHz RAW Edit and returns to Sub-GHz when you leave the editor** (by @Lechnio | PR #1221)
-- Apps: **Sub-GHz RAW Edit v2.0 ships with the firmware now** - no longer part of the extra pack; SD-backed editing with no length limit, Copy/Paste, Undo history, Decode and Locate (by [Lechnio](https://github.com/Lechnio/SubGHz-RAW-Edit))
-- Apps: **New app - SIM800, drives a SIM800 GSM module over GPIO UART: voice calls, SMS (including multipart & UCS2/Cyrillic), incoming SMS alerts, phonebook & SMS presets, inbox, USSD, DTMF, audio and power commands** - `Apps -> GPIO -> SIM800`, see [wiring and powering](/documentation/SIM800.md)
-- Archive: **New `Phone` tab for the SIM800 phonebook - a `.phone` entry opens straight in the app**
-- BadUSB: **New `DUCKY_LANG` script command - a script picks its own keyboard layout from `badusb/assets/layouts/<name>.kl`, instead of every script running on the one layout set in the app** (the native `.kl` map is ASCII only, and a missing or invalid name falls back to the built-in en-US) (by @ANTONiO-eagle | PR #1224 | Closes #1218)
-- JS: **New `usbdisk.createImage(path, size)` method to create empty disk images**
-- NFC: **Recover and restore the 3DES key on counterfeit/magic Ultralight-C cards** - use `Read -> More -> Recover Key`, crack the key in [qUnleashed](https://github.com/DarkFlippers/qUnleashed), then `More -> Finish Key Recovery` to restore it and add it to the dictionary (genuine NXP cards are automatically detected and refused; based on noproto & doegox's "BREAKMEIFYOUCAN!" attack) (by @mishamyte | PR #1248)
+- NFC: Stop Opal, Myki and ITSO parsers crashing on a DESFire file that was not read (#1255) (by @Endika | PR #1255)
 ## Other changes
-- OFW: fix: resolve PVS-Studio warnings reported on dev
-- OFW: Fix BLE key storage callback lifetime across radio restarts
-- OFW: Fix BadUSB `MOUSESCROLL`/`MOUSEMOVE` reading past end of line without arguments
-- OFW: Storage CLI: stop `storage write` and `read_chunks` when the host closes the session
-- OFW: BLE HID service: only claim GATT writes to its own attributes
-- NFC: **Fix third-party NFC apps reading the wrong NTAG/Ultralight pages (Weebo "Wrong password" on every amiibo) - the Ultralight AES fields no longer sit in the middle of `MfUltralightData`**
-- NFC: **Fix Texkom reader crashing when the speaker / TIM16 bus is busy**
-- NFC: **Fix MIFARE Classic emulation not being accepted by IronLogic readers (firmware 7.20 and 7.28) - HALT and short frames are now handled like a real card** (by @mishamyte | PR #1254)
-- SubGHz: **Half-rate KeeLoq remotes now show their real manufacturer instead of `Crypt Key`, marked as `KL HR` in the read list and `66b HR` in signal info**
-- SubGHz: **Fix KeeLoq/KeeloqHR false positives on ~250us 66-bit remotes by tightening sync-gap bounds and validating bit period**
-- SubGHz: **Fix missing read list beep/buzz with `Delete old signals` on when memory or the list is full**
-- Remote Analyzer: **Drop BelGate (now a firmware Sub-GHz protocol) and list self-decoded protocols in `How to use`**
-- SubGHz: **Advanced Add Manually key field is now as long as the protocol's bits, instead of padding it with `00` to 8 bytes**
-- SubGHz: **`subghz rx`, `tx` and `tx_from_file` over the CLI work on the internal radio again, instead of stopping at `Device 0 failed to start`** (by @GodKimba | PR #1216 | Fixes #1215)
-- SubGHz: **Feron frames are verified against their checksum, instead of any 32 bits that fit the timings decoding as Feron** (by @Lechnio | PR #1219)
-- SubGHz: **A settings file from another firmware no longer hides whole groups of protocols in Read - only the bits the `Ignore` options own are kept from a saved `IgnoreFilter`** (by @Lechnio | PR #1220)
-- RFID: **Fix Gallagher writes to EM4305 being shifted by one bit, so the written tag did not read back** (by @Firat17aze | PR #1217)
-- SubGHz: **`Signal settings` and `Radio settings` ship as embedded `.fal` plugins, so their scenes are only resident while the page is open** (by @Lechnio | PR #1222)
-- SubGHz: **Two more frequencies in the default list - 317.0 and 336.1 MHz**
-- SubGHz: **Fix `Edit button` in Signal Settings not saving the new button to the file for static protocols**
-- JS: **Fix `subghz.isExternal()` reporting internal radio when an external CC1101 is connected**
-- GUI: **Fix TextInput writing past its buffer when drawing the cursor and mishandling 256+ character strings** (by @jeje77131 | PR #1239)
-- SubGHz: **Serialize receive history between the worker and GUI, and keep the open signal from being dropped when `Delete old signals` is on** (by @jeje77131 | PR #1240)
-- GPS, Network: **Unsubscribing now waits for a running callback to finish** (by @jeje77131 | PR #1241)
-- SubGHz: **Fix renaming a saved file with a 64+ character name dropping its `.sub` extension** (by @jeje77131 | PR #1242)
-- Furi: **`realloc()` copies only the old block when growing, and `calloc()` checks for overflow** (by @jeje77131 | PR #1243)
-- SubGHz: **Security+ 1.0 & 2.0: decode LiftMaster multi-protocol remotes (1.0 shortened start pulses; 2.0 ~1 ms lead-in burst with ~4.5 ms half-gaps) and fix Security+ 1.0 low-counter / odd-step emulation** (thanks @matzi667 | Fixes #1247)
-- SubGHz: **Fix transmitter scene including `devices.c` instead of `devices.h`** (by @jgalea | PR #1228)
-- Anims: Add winter animations
+- None yet.
 <br><br>
 
 ----
