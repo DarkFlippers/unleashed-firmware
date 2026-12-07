@@ -86,6 +86,7 @@ static void desktop_quick_settings_button(
     int x,
     int y,
     int w,
+    int8_t text_dx,
     const char* label,
     bool on,
     bool selected) {
@@ -95,7 +96,8 @@ static void desktop_quick_settings_button(
     } else {
         canvas_draw_rframe(canvas, x, y, w, 14, 3);
     }
-    canvas_draw_str_aligned(canvas, x + w / 2, y + 7, AlignCenter, AlignCenter, label);
+    canvas_draw_str_aligned(
+        canvas, x + w / 2 + text_dx, y + 7, AlignCenter, AlignCenter, label);
     canvas_set_color(canvas, ColorBlack);
     if(selected) elements_frame(canvas, x - 1, y - 1, w + 2, 15);
 }
@@ -104,11 +106,11 @@ static void desktop_quick_settings_draw_callback(Canvas* canvas, void* model) {
     DesktopQuickSettingsViewModel* m = model;
     canvas_set_color(canvas, ColorBlack);
     // Leave the clipped door art in place around the controls.
-    canvas_draw_icon(canvas, -57, STATUS_BAR_Y_SHIFT, &I_DoorLeft_70x55);
-    canvas_draw_icon(canvas, 116, STATUS_BAR_Y_SHIFT, &I_DoorRight_70x55);
+    canvas_draw_icon(canvas, -58, STATUS_BAR_Y_SHIFT, &I_DoorLeft_70x55);
+    canvas_draw_icon(canvas, 117, STATUS_BAR_Y_SHIFT, &I_DoorRight_70x55);
     canvas_set_font(canvas, FontSecondary);
     for(uint8_t i = 0; i < 2; ++i) {
-        const int x = 15 + 20 * i;
+        const int x = 14 + 20 * i;
         const int y = DESKTOP_QUICK_SETTINGS_SLIDER_TOP;
         const int w = DESKTOP_QUICK_SETTINGS_SLIDER_WIDTH;
         const int h = DESKTOP_QUICK_SETTINGS_SLIDER_HEIGHT;
@@ -136,14 +138,15 @@ static void desktop_quick_settings_draw_callback(Canvas* canvas, void* model) {
     }
     static const struct {
         uint8_t x, y, width;
+        int8_t text_dx;
         const char* text;
     } buttons[] = {
-        {54, 17, 20, "BT"},
-        {77, 17, 36, "Dummy"},
-        {54, 33, 26, "Vibro"},
-        {83, 33, 28, "Mute"},
-        {54, 49, 25, "Right"},
-        {82, 49, 32, "Stealth"}};
+        {53, 17, 20, 0, "BT"},
+        {76, 17, 36, -1, "Dummy"},
+        {53, 33, 26, -1, "Vibro"},
+        {82, 33, 28, 0, "Mute"},
+        {53, 49, 25, 0, "Right"},
+        {81, 49, 34, 0, "Stealth"}};
     const bool states[] = {m->bluetooth, m->dummy, m->vibro, m->volume == 0, m->left_hand, m->stealth};
     for(size_t i = 0; i < COUNT_OF(buttons); ++i) {
         const unsigned index = DesktopQuickSettingsIndexBluetooth + i;
@@ -155,6 +158,7 @@ static void desktop_quick_settings_draw_callback(Canvas* canvas, void* model) {
             buttons[i].x,
             buttons[i].y,
             buttons[i].width,
+            buttons[i].text_dx,
             label,
             states[i],
             m->idx == index);
