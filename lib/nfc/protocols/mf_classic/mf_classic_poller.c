@@ -14,6 +14,9 @@
 
 #define MF_CLASSIC_MAX_BUFF_SIZE (64)
 
+// Consecutive failed activations before the card is reported lost
+#define MF_CLASSIC_POLLER_CARD_LOST_FAILS (3)
+
 // Ordered by frequency, labeled chronologically
 const MfClassicBackdoorKeyPair mf_classic_backdoor_keys[] = {
     {{{0xa3, 0x96, 0xef, 0xa4, 0xe2, 0x4f}}, MfClassicBackdoorAuth3}, // Fudan (static encrypted)
@@ -2383,6 +2386,11 @@ NfcCommand mf_classic_poller_run(NfcGenericEvent event, void* context) {
     NfcCommand command = NfcCommandContinue;
 
     if(iso14443_3a_event->type == Iso14443_3aPollerEventTypeReady) {
+        if(instance->activation_fails && instance->card_state == MfClassicCardStateDetected) {
+            FURI_LOG_I(
+                TAG, "Card answered again after %u field resets", instance->activation_fails);
+        }
+        instance->activation_fails = 0;
         if(instance->card_state == MfClassicCardStateLost) {
             instance->card_state = MfClassicCardStateDetected;
             instance->mfc_event.type = MfClassicPollerEventTypeCardDetected;
@@ -2390,11 +2398,15 @@ NfcCommand mf_classic_poller_run(NfcGenericEvent event, void* context) {
         }
         command = mf_classic_poller_dict_attack_handler[instance->state](instance);
     } else if(iso14443_3a_event->type == Iso14443_3aPollerEventTypeError) {
-        if(instance->card_state == MfClassicCardStateDetected) {
+        // A card can stick after ATQA until unpowered: power-cycle the field before every retry
+        if(instance->card_state == MfClassicCardStateDetected &&
+           ++instance->activation_fails == MF_CLASSIC_POLLER_CARD_LOST_FAILS) {
+            FURI_LOG_W(TAG, "Card lost, activation error %d", iso14443_3a_event->data->error);
             instance->card_state = MfClassicCardStateLost;
             instance->mfc_event.type = MfClassicPollerEventTypeCardLost;
             command = instance->callback(instance->general_event, instance->context);
         }
+        if(command == NfcCommandContinue) command = NfcCommandReset;
     }
 
     return command;
