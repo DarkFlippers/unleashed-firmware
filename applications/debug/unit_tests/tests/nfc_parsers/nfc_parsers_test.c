@@ -37,6 +37,8 @@
 
 #define NFC_PARSERS_BAMBU_PLUGIN NFC_PARSERS_PLUGIN_DIR "/bambu_parser.fal"
 
+#define NFC_PARSERS_NDEF_SLIX_PLUGIN NFC_PARSERS_PLUGIN_DIR "/ndef_slix_parser.fal"
+
 #define NFC_PARSERS_BAMBU_FIXTURE      NFC_PARSERS_FIXTURE_DIR "/Bambu_PLA_Basic.nfc"
 #define NFC_PARSERS_BAMBU_UNNORMALIZED NFC_PARSERS_FIXTURE_DIR "/Bambu_PLA_Basic_unnormalized.nfc"
 #define NFC_PARSERS_BAMBU_WRONG_TYPE   NFC_PARSERS_FIXTURE_DIR "/Bambu_unknown_filament_type.nfc"
@@ -250,6 +252,29 @@ MU_TEST(nfc_parsers_test_smartrider_unnamed_concession) {
 }
 
 /**
+ * Two SLIX cards with no NDEF to read. One gave no blocks at all, which the poller accepts because
+ * Get System Info is optional. The other declares a zero-length data area, which used to wrap into
+ * an unbounded one and let the message length on the card run through the heap. Both crashed.
+ */
+MU_TEST(nfc_parsers_test_slix_ndef_declines_missing_data) {
+    static const char* const fixtures[] = {
+        NFC_PARSERS_FIXTURE_DIR "/Slix_no_memory.nfc",
+        NFC_PARSERS_FIXTURE_DIR "/Slix_ndef_zero_area.nfc",
+    };
+
+    const NfcSupportedCardsPlugin* plugin = nfc_parsers_test_load(NFC_PARSERS_NDEF_SLIX_PLUGIN);
+    mu_assert(plugin && plugin->parse, "could not load " NFC_PARSERS_NDEF_SLIX_PLUGIN "\r\n");
+
+    for(size_t i = 0; i < COUNT_OF(fixtures); i++) {
+        mu_assert(nfc_device_load(test->device, fixtures[i]), fixtures[i]);
+        mu_assert_int_eq(plugin->protocol, nfc_device_get_protocol(test->device));
+
+        furi_string_reset(test->parsed_data);
+        mu_assert(!plugin->parse(test->device, test->parsed_data), fixtures[i]);
+    }
+}
+
+/**
  * Every parser must load and expose a usable interface. This is the check the build does not do:
  * an unresolved import in a plugin is only a warning at build time, and in the app a parser that
  * fails to load is skipped in silence (nfc_supported_cards.c:287), so a parser can stop working
@@ -298,6 +323,7 @@ MU_TEST_SUITE(nfc_parsers) {
     MU_RUN_TEST(nfc_parsers_test_bambu_declines_blank_card);
     MU_RUN_TEST(nfc_parsers_test_desfire_declines_unread_file);
     MU_RUN_TEST(nfc_parsers_test_smartrider_unnamed_concession);
+    MU_RUN_TEST(nfc_parsers_test_slix_ndef_declines_missing_data);
     MU_RUN_TEST(nfc_parsers_test_all_parsers_load);
 
     nfc_parsers_test_free();
