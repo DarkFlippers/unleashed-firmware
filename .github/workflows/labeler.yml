@@ -2,63 +2,46 @@ name: "PR Labeler"
 
 # Auto-labels PRs with area/* based on the files they touch (see .github/labeler.yml).
 #
-# Runs on `workflow_run` after "PR Labeler trigger" (labeler-trigger.yml) completes
-# for a PR. A `pull_request` run cannot label fork PRs (the fork's token is read-only),
-# and GitHub now blocks `pull_request_target` on public repositories by default.
-# A `workflow_run` run uses this file from the default branch with a write token.
+# pull_request, not pull_request_target: since 2026-12-02 GitHub blocks
+# pull_request_target in a public repository unless an Actions event policy
+# allows it, and from then every run here ended in startup_failure before any
+# job began. Going back needs such a policy, and would read the label config
+# from dev again rather than from the pull request.
 #
-# This workflow never checks out or executes PR code. It finds the PR through the
-# API, and actions/labeler reads the changed-file list through the API.
+# On pull_request the token below gets its write scope only for a pull request
+# from a branch of this repository. One from a fork gets a read-only token
+# whatever this file asks for, so the labeler could not write a label; the job
+# is skipped for those instead of failing, and a fork's pull request is
+# labelled by hand.
 #
-# Note: `workflow_run` workflows only ever run from the default branch, so changes here
-# take effect once merged to dev and can't be exercised from a PR branch.
+# pull_request also does not run while the pull request has a merge conflict,
+# so one opened in conflict is labelled by the push that resolves it. If a
+# change on dev clears the conflict instead, nothing runs until the next push;
+# close and reopen it, or label it by hand.
+#
+# The labeler fetches the label config at the pull request's merge commit, so a
+# change to .github/labeler.yml is exercised by its own pull request.
 on:
-  workflow_run:
-    workflows: ["PR Labeler trigger"]
-    types: [completed]
+  pull_request:
+    types: [opened, synchronize, reopened]
 
 permissions:
   contents: read
   pull-requests: write
 
+concurrency:
+  group: labeler-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
 jobs:
-  resolve:
-    if: github.event.workflow_run.event == 'pull_request'
-    runs-on: ubuntu-latest
-    outputs:
-      pr: ${{ steps.find.outputs.pr }}
-    steps:
-      - name: Find the PR
-        id: find
-        env:
-          GH_TOKEN: ${{ github.token }}
-          REPO: ${{ github.repository }}
-          HEAD_OWNER: ${{ github.event.workflow_run.head_repository.owner.login }}
-          HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
-          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
-        run: |
-          set -euo pipefail
-
-          # workflow_run.pull_requests is empty for fork PRs, so look the PR up by
-          # its head branch, and only accept it if its head is still the commit the
-          # trigger ran on. A newer push starts its own trigger run.
-          pr=$(gh api -X GET "repos/$REPO/pulls" -f state=open -f head="$HEAD_OWNER:$HEAD_BRANCH" \
-                 --jq 'first(.[] | select(.head.sha == $ENV.HEAD_SHA) | .number) // empty')
-
-          if [ -z "$pr" ]; then
-            echo "No open PR from $HEAD_OWNER:$HEAD_BRANCH at $HEAD_SHA; nothing to label."
-            exit 0
-          fi
-          echo "Labeling PR #$pr"
-          echo "pr=$pr" >> "$GITHUB_OUTPUT"
-
   label:
-    needs: resolve
-    if: needs.resolve.outputs.pr != ''
+    name: Apply area labels
+    if: github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/labeler@v5
+      - name: Apply labels
+        uses: actions/labeler@v5
         with:
-          pr-number: ${{ needs.resolve.outputs.pr }}
+          configuration-path: .github/labeler.yml
           # Only add labels; never strip labels applied by hand.
           sync-labels: false
