@@ -177,6 +177,7 @@ struct MfClassicPoller {
     MfClassicPollerState state;
     MfClassicAuthState auth_state;
     MfClassicCardState card_state;
+    uint8_t activation_fails;
 
     MfClassicType current_type_check;
     uint8_t sectors_total;
