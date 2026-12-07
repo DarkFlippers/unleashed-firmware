@@ -613,6 +613,7 @@ NfcCommand mf_classic_poller_handler_request_read_sector(MfClassicPoller* instan
         sec_read_ctx->current_block =
             mf_classic_get_first_block_num_of_sector(sec_read->sector_num);
         sec_read_ctx->auth_passed = false;
+        sec_read_ctx->key_worked = false;
         instance->state = MfClassicPollerStateReadSectorBlocks;
     }
 
@@ -623,6 +624,7 @@ NfcCommand mf_classic_poller_handler_request_read_sector_blocks(MfClassicPoller*
     NfcCommand command = NfcCommandContinue;
 
     MfClassicPollerReadContext* sec_read_ctx = &instance->mode_ctx.read_ctx;
+    uint8_t sec_tr_num = mf_classic_get_sector_trailer_num_by_sector(sec_read_ctx->current_sector);
 
     do {
         MfClassicError error = MfClassicErrorNone;
@@ -642,9 +644,17 @@ NfcCommand mf_classic_poller_handler_request_read_sector_blocks(MfClassicPoller*
                 sec_read_ctx->key_type,
                 NULL,
                 false);
-            if(error != MfClassicErrorNone) break;
+            if(error != MfClassicErrorNone) {
+                // Auth is per sector: a rejected key fails on every block, so skip to the end.
+                // Any other failure, or a key that already worked here, is RF: retry next block.
+                if(instance->auth_key_rejected && !sec_read_ctx->key_worked) {
+                    sec_read_ctx->current_block = sec_tr_num;
+                }
+                break;
+            }
 
             sec_read_ctx->auth_passed = true;
+            sec_read_ctx->key_worked = true;
             if(!mf_classic_is_key_found(
                    instance->data, sec_read_ctx->current_sector, sec_read_ctx->key_type)) {
                 mf_classic_set_key_found(
@@ -668,7 +678,6 @@ NfcCommand mf_classic_poller_handler_request_read_sector_blocks(MfClassicPoller*
         }
     } while(false);
 
-    uint8_t sec_tr_num = mf_classic_get_sector_trailer_num_by_sector(sec_read_ctx->current_sector);
     sec_read_ctx->current_block++;
     if(sec_read_ctx->current_block > sec_tr_num) {
         mf_classic_poller_halt(instance);
