@@ -4,6 +4,7 @@
 - NFC: Stop Opal, Myki and ITSO parsers crashing on a DESFire file that was not read (#1255) (by @Endika | PR #1255)
 - SubGHz: Fix Signal Settings plugin failing to load ("Settings plugin is missing or outdated") by exporting `subghz_save_to_file` in the SubGHz app API
 - NFC: **Fix "Lost the tag!" during MIFARE Classic reads when the card only recovers after being lifted** (by @mishamyte | PR #1257)
+- NFC: **Fix "Don't move" lasting ~8 s on MIFARE Classic reads, and Bip cards never reaching their parser's read** (by @mishamyte)
 ## Other changes
 - None yet.
 <br><br>

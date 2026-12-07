@@ -512,7 +512,7 @@ static bool bambu_parse(const NfcDevice* device, FuriString* parsed_data) {
 
 static const NfcSupportedCardsPlugin bambu_plugin = {
     .protocol = NfcProtocolMfClassic,
-    .verify = NULL, // No early verify - validation done in parse()
+    .verify = NULL, // Needs the UID: bambu_read() checks sector 0
     .read = bambu_read,
     .parse = bambu_parse,
 };

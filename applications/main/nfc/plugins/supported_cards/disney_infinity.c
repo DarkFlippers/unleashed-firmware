@@ -110,7 +110,7 @@ static bool disney_infinity_parse(const NfcDevice* device, FuriString* parsed_da
 /* Actual implementation of app<>plugin interface */
 static const NfcSupportedCardsPlugin disney_infinity_plugin = {
     .protocol = NfcProtocolMfClassic,
-    .verify = NULL, // Need UID to verify key(s)
+    .verify = NULL, // Needs the UID: disney_infinity_read() checks sector 0
     .read = disney_infinity_read,
     .parse = disney_infinity_parse,
 };
