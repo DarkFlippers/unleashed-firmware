@@ -1,0 +1,24 @@
+name: "PR Labeler trigger"
+
+# First half of PR auto-labeling. GitHub blocks `pull_request_target` on public
+# repositories by default (enforced since 2026-12-02), so labeling is split in two:
+#
+#   1. This workflow runs on `pull_request`. For a fork PR it gets a read-only token,
+#      so it cannot label anything. It runs no PR code and exists only so that its
+#      completion can be watched.
+#   2. labeler.yml runs on `workflow_run` when this workflow completes. That run uses
+#      the default branch's copy of labeler.yml with a write token, looks the PR up
+#      through the API and applies the labels.
+#
+# The "PR Labeler" workflow matches this workflow by its `name:`. Rename both together.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+
+permissions: {}
+
+jobs:
+  trigger:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "PR #${{ github.event.pull_request.number }} - labels are applied by the PR Labeler workflow"

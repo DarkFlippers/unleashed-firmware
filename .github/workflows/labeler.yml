@@ -1,21 +1,64 @@
 name: "PR Labeler"
 
 # Auto-labels PRs with area/* based on the files they touch (see .github/labeler.yml).
-# pull_request_target is used so PRs from forks can be labeled too — this workflow
-# never checks out or runs PR code, so it is safe against the usual _target risks.
+#
+# Runs on `workflow_run` after "PR Labeler trigger" (labeler-trigger.yml) completes
+# for a PR. A `pull_request` run cannot label fork PRs (the fork's token is read-only),
+# and GitHub now blocks `pull_request_target` on public repositories by default.
+# A `workflow_run` run uses this file from the default branch with a write token.
+#
+# This workflow never checks out or executes PR code. It finds the PR through the
+# API, and actions/labeler reads the changed-file list through the API.
+#
+# Note: `workflow_run` workflows only ever run from the default branch, so changes here
+# take effect once merged to dev and can't be exercised from a PR branch.
 on:
-  pull_request_target:
-    types: [opened, synchronize, reopened]
+  workflow_run:
+    workflows: ["PR Labeler trigger"]
+    types: [completed]
 
 permissions:
   contents: read
   pull-requests: write
 
 jobs:
+  resolve:
+    if: github.event.workflow_run.event == 'pull_request'
+    runs-on: ubuntu-latest
+    outputs:
+      pr: ${{ steps.find.outputs.pr }}
+    steps:
+      - name: Find the PR
+        id: find
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          HEAD_OWNER: ${{ github.event.workflow_run.head_repository.owner.login }}
+          HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          set -euo pipefail
+
+          # workflow_run.pull_requests is empty for fork PRs, so look the PR up by
+          # its head branch, and only accept it if its head is still the commit the
+          # trigger ran on. A newer push starts its own trigger run.
+          pr=$(gh api -X GET "repos/$REPO/pulls" -f state=open -f head="$HEAD_OWNER:$HEAD_BRANCH" \
+                 --jq 'first(.[] | select(.head.sha == $ENV.HEAD_SHA) | .number) // empty')
+
+          if [ -z "$pr" ]; then
+            echo "No open PR from $HEAD_OWNER:$HEAD_BRANCH at $HEAD_SHA; nothing to label."
+            exit 0
+          fi
+          echo "Labeling PR #$pr"
+          echo "pr=$pr" >> "$GITHUB_OUTPUT"
+
   label:
+    needs: resolve
+    if: needs.resolve.outputs.pr != ''
     runs-on: ubuntu-latest
     steps:
       - uses: actions/labeler@v5
         with:
+          pr-number: ${{ needs.resolve.outputs.pr }}
           # Only add labels; never strip labels applied by hand.
           sync-labels: false
