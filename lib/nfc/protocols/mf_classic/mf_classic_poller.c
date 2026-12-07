@@ -680,7 +680,10 @@ NfcCommand mf_classic_poller_handler_request_read_sector_blocks(MfClassicPoller*
 
     sec_read_ctx->current_block++;
     if(sec_read_ctx->current_block > sec_tr_num) {
-        mf_classic_poller_halt(instance);
+        // A failed auth or read has already halted the card: a second HALT only waits out the FWT
+        if(instance->iso14443_3a_poller->state != Iso14443_3aPollerStateIdle) {
+            mf_classic_poller_halt(instance);
+        }
         instance->state = MfClassicPollerStateRequestReadSector;
     }
 
