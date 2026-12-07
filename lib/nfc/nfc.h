@@ -84,7 +84,8 @@ typedef enum {
     NfcCommandContinue, /**< Continue operation normally. */
     NfcCommandReset, /**< Reset the current state. */
     NfcCommandStop, /**< Stop the current operation. */
-    NfcCommandSleep, /**< Switch Nfc hardware to low-power mode. */
+    NfcCommandSleep, /**< Listener: return to IDLE (ISO14443-A: REQA or WUPA wakes it). */
+    NfcCommandHalt, /**< Listener: enter HALT (ISO14443-A: only WUPA wakes it). */
 } NfcCommand;
 
 /**

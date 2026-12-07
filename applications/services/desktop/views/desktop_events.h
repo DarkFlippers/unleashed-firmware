@@ -37,14 +37,6 @@ typedef enum {
     DesktopDebugEventToggleDebugMode,
     DesktopDebugEventExit,
 
-    //DesktopLockMenuEventLock,
-    DesktopLockMenuEventBt,
-    DesktopLockMenuEventDummyModeOn,
-    DesktopLockMenuEventDummyModeOff,
-    DesktopLockMenuEventStealthModeOn,
-    DesktopLockMenuEventStealthModeOff,
-    DesktopLockMenuEventOpenQuickSettings,
-
     DesktopQuickSettingsEventBrightnessChanged,
     DesktopQuickSettingsEventVolumeChanged,
     DesktopQuickSettingsEventVibroChanged,
@@ -52,8 +44,8 @@ typedef enum {
     DesktopQuickSettingsEventBluetoothChanged,
     DesktopQuickSettingsEventMuteChanged,
     DesktopQuickSettingsEventHandChanged,
+    DesktopQuickSettingsEventStealthChanged,
     DesktopQuickSettingsEventSave,
-    DesktopQuickSettingsEventOpenLockMenu,
 
     DesktopAnimationEventCheckAnimation,
     DesktopAnimationEventNewIdleAnimation,

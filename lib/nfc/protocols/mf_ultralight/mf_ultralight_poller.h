@@ -8,6 +8,16 @@ extern "C" {
 #endif
 
 /**
+ * @brief Frame waiting time the poller allows for a card's answer, in carrier cycles.
+ *
+ * ~50x the ISO14443-3A frame delay the stack passes by default, because a UL-C needs that long
+ * to run its 3DES: the AUTHENTICATE frames time out outright under the default. Public so that
+ * callers driving the poller through mf_ultralight_poller_send_frame() can use the same timing
+ * rather than copying the number.
+ */
+#define MF_ULTRALIGHT_POLLER_STANDARD_FWT_FC (60000)
+
+/**
  * @brief MfUltralightPoller opaque type definition.
  */
 typedef struct MfUltralightPoller MfUltralightPoller;
@@ -129,6 +139,77 @@ MfUltralightError mf_ultralight_poller_authenticate_end(
     const uint8_t* RndB,
     const uint8_t* request,
     uint8_t* response);
+
+/**
+ * @brief Read one UL-C authentication nonce without knowing the key.
+ *
+ * Must ONLY be used inside the callback function.
+ *
+ * Sends AUTHENTICATE part 1 (0x1A 0x00) and hands back the card's encrypted nonce ek(RndB)
+ * verbatim, leaving the authentication deliberately unfinished. Unlike
+ * mf_ultralight_poller_authenticate_start(), no key is involved, so this works against a card
+ * whose key is unknown. mf_ultralight_poller_authentication_test() is the same exchange with the
+ * nonce discarded.
+ *
+ * Sampling a card's nonce generator with this requires dropping the field between draws
+ * (NfcCommandReset); see applications/main/nfc/helpers/mf_ultralight_key_recovery.h.
+ *
+ * @param[in, out] instance pointer to the instance to be used in the transaction.
+ * @param[out] enc_rnd_b buffer of MF_ULTRALIGHT_C_AUTH_RND_BLOCK_SIZE bytes for ek(RndB). Zeroed
+ *             on failure, so a caller cannot mistake a stale buffer for a nonce the card sent.
+ * @return MfUltralightErrorNone on success, an error code on failure.
+ */
+MfUltralightError
+    mf_ultralight_poller_c_read_auth_nonce(MfUltralightPoller* instance, uint8_t* enc_rnd_b);
+
+/**
+ * @brief Run the whole Ultralight-C authentication with a known key.
+ *
+ * Must ONLY be used inside the callback function.
+ *
+ * The three-pass 2TDEA handshake in one call: generates RndA, exchanges it, and checks the
+ * card's answer. Use it to prove a key rather than driving
+ * mf_ultralight_poller_authenticate_start()/_end() by hand, which needs the poller's private
+ * crypto context.
+ *
+ * On return the key is also the poller's current authentication key, whatever the outcome.
+ *
+ * @param[in, out] instance pointer to the instance to be used in the transaction.
+ * @param[in] key the 16-byte 2TDEA key in authentication order - the order
+ *            mf_ultralight_3des_get_key() returns and the Ultralight-C dictionary stores, which
+ *            is NOT the order the card's own pages 0x2C..0x2F hold it in.
+ * @return MfUltralightErrorNone if the card proved the key; MfUltralightErrorAuth if the card
+ *         completed the handshake and the key is wrong; MfUltralightErrorProtocol if the card
+ *         refused or garbled the exchange, which says nothing about the key; or
+ *         MfUltralightErrorNotPresent / MfUltralightErrorTimeout if it stopped answering.
+ */
+MfUltralightError mf_ultralight_poller_c_authenticate(
+    MfUltralightPoller* instance,
+    const MfUltralightC3DesAuthKey* key);
+
+/**
+ * @brief Exchange a raw frame with the card, appending and validating nothing.
+ *
+ * Must ONLY be used inside the callback function.
+ *
+ * The counterpart of mf_ultralight_poller_read_page() and friends for callers that need the
+ * frame exactly as sent and the response exactly as received: no CRC is appended to @p tx_buffer
+ * and none is checked or trimmed from @p rx_buffer, so a response carrying a deliberately broken
+ * CRC survives instead of being reported as an error. Mirrors mf_classic_poller_send_frame().
+ *
+ * @param[in, out] instance pointer to the instance to be used in the transaction.
+ * @param[in] tx_buffer frame to send, including a CRC if the card expects one.
+ * @param[out] rx_buffer response, CRC bytes included. A card that rejects the frame answers with
+ *             a 4-bit NAK, which arrives as one byte with a bit count of 4. A response longer
+ *             than this buffer's capacity is reported rather than truncated.
+ * @param[in] fwt_fc frame waiting time, in carrier cycles.
+ * @return MfUltralightErrorNone on success, an error code on failure.
+ */
+MfUltralightError mf_ultralight_poller_send_frame(
+    MfUltralightPoller* instance,
+    const BitBuffer* tx_buffer,
+    BitBuffer* rx_buffer,
+    uint32_t fwt_fc);
 
 /**
  * @brief Read page from card.

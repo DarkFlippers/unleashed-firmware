@@ -1,25 +1,10 @@
 ## Main changes
-- Current API: 88.27
-- Apps: Build tag (**16nov2026**) - **Check out more Apps updates and fixes by following** [this link](https://github.com/xMasterX/all-the-plugins/commits/dev)
-- SubGHz: **New protocol - BelKorn, 118 bits, rolling code with no encryption, 36 bit serial, with custom buttons** - (Korn, BelGate, Furniteh and other rebrands; the frame carries no manufacturer field, so they all read as `BelKorn`)
-- SubGHz: **Add Manually: `BelKorn`**
-- SubGHz: **The read list names the system a multi-system protocol decoded, instead of the protocol - CAME, Nice FloR-S, Faac SLH and KeeLoq**
-- SubGHz: **DEA Mio sends back the discriminator the original remote sent, instead of always setting the overflow bits**
-- SubGHz: **DEA Mio asks for the discriminator in Advanced Add Manually and shows it as `Ds:`**
-- SubGHz: **Advanced Add Manually asks for TE where the protocol carries one - Princeton, ZKTeco and FAAC TM**
-- SubGHz: **Advanced Add Manually asks for the guard time after TE, where the protocol carries one - Princeton and ZKTeco**
-- SubGHz: **Add Manually has one entry per system, with the frequency and modulation picked in the next screen**
-- SubGHz: **The band picker lists the system's own frequencies first and every other one below, so an odd installation can still be crafted**
+- Current API: 88.30
+- Apps: Build tag (**5dec2026**) - **Check out more Apps updates and fixes by following** [this link](https://github.com/xMasterX/all-the-plugins/commits/dev)
+- NFC: Stop Opal, Myki and ITSO parsers crashing on a DESFire file that was not read (#1255) (by @Endika | PR #1255)
+- SubGHz: Fix Signal Settings plugin failing to load ("Settings plugin is missing or outdated") by exporting `subghz_save_to_file` in the SubGHz app API
 ## Other changes
-- OFW: fix: resolve PVS-Studio warnings reported on dev
-- NFC: **Fix third-party NFC apps reading the wrong NTAG/Ultralight pages (Weebo "Wrong password" on every amiibo) - the Ultralight AES fields no longer sit in the middle of `MfUltralightData`**
-- SubGHz: **Fix the read list beep going missing with `Delete old signals` on and memory full**
-- SubGHz: **A signal turned away by a full read list now buzzes with `Delete old signals` on too**
-- Remote Analyzer: **BelGate dropped from the app, it is a firmware Sub-GHz protocol now**
-- Remote Analyzer: **`How to use` lists the protocols the app decodes on its own**
-- SubGHz: **Advanced Add Manually key field is now as long as the protocol's bits, instead of padding it with `00` to 8 bytes**
-- SubGHz: **Fix Add Manually failing on FAAC TM - only Princeton carries a `Guard_time`, so writing one into every TE protocol broke it**
-- SubGHz: **`subghz rx`, `tx` and `tx_from_file` over the CLI work on the internal radio again, instead of stopping at `Device 0 failed to start`** (by @GodKimba | PR #1216 | Fixes #1215)
+- None yet.
 <br><br>
 
 ----

@@ -19,6 +19,9 @@ App(
         "!mosgortrans",
         "!gallagher",
         "!nfc_emv_parser.c",
+        # Ultralight-C key recovery: only its extra scene uses it, and that lives in the
+        # nfc_mf_ultralight plugin, whose sources already glob helpers/mf_ultralight_*.c.
+        "!mf_ultralight_key_recovery.c",
         # Protocol scenes that live in their plugin. The app keeps only the thunks under scenes/.
         "!*_extra_scenes.c",
     ],

@@ -20,6 +20,8 @@ static const NotificationSequence sequence_volume_probe = {
 #define DESKTOP_QUICK_SETTINGS_RESTORE_VOLUME_VERSION 1
 
 // Scene state holds whether a value was touched but not written to storage yet.
+#define LEVEL_TO_VALUE(level) ((float)(level) / (DESKTOP_QUICK_SETTINGS_LEVELS - 1))
+
 #define DESKTOP_QUICK_SETTINGS_CLEAN 0
 #define DESKTOP_QUICK_SETTINGS_DIRTY 1
 
@@ -64,12 +66,6 @@ void desktop_scene_quick_settings_on_enter(void* context) {
         desktop->scene_manager, DesktopSceneQuickSettings, DESKTOP_QUICK_SETTINGS_CLEAN);
     desktop_quick_settings_set_callback(
         desktop->quick_settings, desktop_scene_quick_settings_callback, desktop);
-    desktop_quick_settings_reset(
-        desktop->quick_settings,
-        desktop->notification->settings.display_brightness,
-        desktop->notification->settings.speaker_volume,
-        desktop->notification->settings.vibro_on,
-        desktop->settings.dummy_mode);
 
     uint8_t restore_volume = DESKTOP_QUICK_SETTINGS_DEFAULT_RESTORE_LEVEL;
     if(!saved_struct_load(
@@ -84,12 +80,17 @@ void desktop_scene_quick_settings_on_enter(void* context) {
     Bt* bt = furi_record_open(RECORD_BT);
     BtSettings settings;
     bt_get_settings(bt, &settings);
-    desktop_quick_settings_set_system_state(
+    furi_record_close(RECORD_BT);
+    desktop_quick_settings_reset(
         desktop->quick_settings,
+        desktop->notification->settings.display_brightness,
+        desktop->notification->settings.speaker_volume,
+        desktop->notification->settings.vibro_on,
+        desktop->settings.dummy_mode,
         settings.enabled,
         furi_hal_rtc_is_flag_set(FuriHalRtcFlagHandOrient),
+        furi_hal_rtc_is_flag_set(FuriHalRtcFlagStealthMode),
         restore_volume);
-    furi_record_close(RECORD_BT);
 
     view_dispatcher_switch_to_view(desktop->view_dispatcher, DesktopViewIdQuickSettings);
 }
@@ -99,35 +100,40 @@ bool desktop_scene_quick_settings_on_event(void* context, SceneManagerEvent even
     bool consumed = false;
 
     if(event.type == SceneManagerEventTypeCustom) {
+        DesktopQuickSettingsViewModel state = {0};
+        if(event.event >= DesktopQuickSettingsEventBrightnessChanged &&
+           event.event <= DesktopQuickSettingsEventStealthChanged) {
+            state = desktop_quick_settings_snapshot(desktop->quick_settings);
+        }
         const NotificationSequence* feedback = NULL;
         bool save_now = false;
         switch(event.event) {
         case DesktopQuickSettingsEventBrightnessChanged:
             desktop->notification->settings.display_brightness =
-                desktop_quick_settings_get_brightness(desktop->quick_settings);
+                LEVEL_TO_VALUE(state.brightness);
             feedback = &sequence_display_backlight_force_on;
             break;
         case DesktopQuickSettingsEventVolumeChanged:
             desktop->notification->settings.speaker_volume =
-                desktop_quick_settings_get_volume(desktop->quick_settings);
+                LEVEL_TO_VALUE(state.volume);
             feedback = &sequence_volume_probe;
             break;
         case DesktopQuickSettingsEventVibroChanged:
             desktop->notification->settings.vibro_on =
-                desktop_quick_settings_get_vibro(desktop->quick_settings);
+                state.vibro;
             feedback = &sequence_single_vibro;
             save_now = true;
             break;
         case DesktopQuickSettingsEventDummyChanged:
             desktop_set_dummy_mode_state(
-                desktop, desktop_quick_settings_get_dummy(desktop->quick_settings));
+                desktop, state.dummy);
             consumed = true;
             break;
         case DesktopQuickSettingsEventBluetoothChanged: {
             Bt* bt = furi_record_open(RECORD_BT);
             BtSettings settings;
             bt_get_settings(bt, &settings);
-            settings.enabled = desktop_quick_settings_get_bluetooth(desktop->quick_settings);
+            settings.enabled = state.bluetooth;
             bt_set_settings(bt, &settings);
             furi_record_close(RECORD_BT);
             consumed = true;
@@ -135,17 +141,17 @@ bool desktop_scene_quick_settings_on_event(void* context, SceneManagerEvent even
         }
         case DesktopQuickSettingsEventMuteChanged: {
             const uint8_t restore =
-                desktop_quick_settings_get_restore_volume(desktop->quick_settings);
+                state.restore_volume;
             desktop_scene_quick_settings_save_restore_volume(restore);
             desktop->notification->settings.speaker_volume =
-                desktop_quick_settings_get_volume(desktop->quick_settings);
+                LEVEL_TO_VALUE(state.volume);
             // Stop notification audio without changing vibration or Stealth Mode.
             feedback = &sequence_reset_sound;
             save_now = true;
             break;
         }
         case DesktopQuickSettingsEventHandChanged:
-            if(desktop_quick_settings_get_left_hand(desktop->quick_settings)) {
+            if(state.left_hand) {
                 furi_hal_rtc_set_flag(FuriHalRtcFlagHandOrient);
             } else {
                 furi_hal_rtc_reset_flag(FuriHalRtcFlagHandOrient);
@@ -156,10 +162,8 @@ bool desktop_scene_quick_settings_on_event(void* context, SceneManagerEvent even
             desktop_scene_quick_settings_save(desktop);
             consumed = true;
             break;
-        case DesktopQuickSettingsEventOpenLockMenu:
-            scene_manager_search_and_switch_to_previous_scene(
-                desktop->scene_manager, DesktopSceneMain);
-            scene_manager_next_scene(desktop->scene_manager, DesktopSceneLockMenu);
+        case DesktopQuickSettingsEventStealthChanged:
+            desktop_set_stealth_mode_state(desktop, state.stealth);
             consumed = true;
             break;
         default:

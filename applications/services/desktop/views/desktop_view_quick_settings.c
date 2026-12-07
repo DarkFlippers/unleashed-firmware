@@ -15,10 +15,11 @@ typedef enum {
     DesktopQuickSettingsIndexVibro,
     DesktopQuickSettingsIndexMute,
     DesktopQuickSettingsIndexHand,
+    DesktopQuickSettingsIndexStealth,
     DesktopQuickSettingsIndexTotalCount
 } DesktopQuickSettingsIndex;
 
-// One page: two direct-adjust vertical sliders, a 2x2 toggle grid and hand button.
+// One page: two direct-adjust vertical sliders and a 2x3 toggle grid.
 #define DESKTOP_QUICK_SETTINGS_SLIDER_TOP    18
 #define DESKTOP_QUICK_SETTINGS_SLIDER_HEIGHT 43
 #define DESKTOP_QUICK_SETTINGS_SLIDER_WIDTH  17
@@ -28,10 +29,6 @@ static uint8_t desktop_quick_settings_level_from_value(float value) {
         (int32_t)roundf(value * (DESKTOP_QUICK_SETTINGS_LEVELS - 1)),
         DESKTOP_QUICK_SETTINGS_LEVELS - 1,
         0);
-}
-
-static float desktop_quick_settings_value_from_level(uint8_t level) {
-    return (float)level / (DESKTOP_QUICK_SETTINGS_LEVELS - 1);
 }
 
 void desktop_quick_settings_set_callback(
@@ -49,7 +46,11 @@ void desktop_quick_settings_reset(
     float brightness,
     float volume,
     bool vibro,
-    bool dummy) {
+    bool dummy,
+    bool bluetooth,
+    bool left_hand,
+    bool stealth,
+    uint8_t restore_volume) {
     furi_assert(quick_settings);
     with_view_model(
         quick_settings->view,
@@ -57,78 +58,27 @@ void desktop_quick_settings_reset(
         {
             model->idx = 0;
             model->last_button = DesktopQuickSettingsIndexBluetooth;
-            model->button_column = 0;
-            model->restore_volume = DESKTOP_QUICK_SETTINGS_DEFAULT_RESTORE_LEVEL;
-            model->bluetooth = false;
-            model->left_hand = false;
+            model->restore_volume = restore_volume;
+            model->bluetooth = bluetooth;
+            model->left_hand = left_hand;
             model->brightness = desktop_quick_settings_level_from_value(brightness);
             model->volume = desktop_quick_settings_level_from_value(volume);
             model->vibro = vibro;
             model->dummy = dummy;
+            model->stealth = stealth;
         },
         true);
 }
 
-// Share the model lock and byte read across getters to reduce flash usage.
-static __attribute__((noinline)) uint8_t
-    desktop_quick_settings_get_field(DesktopQuickSettingsView* quick_settings, size_t offset) {
-    furi_assert(quick_settings);
-    uint8_t value = 0;
+// A coherent snapshot avoids repeated view locks for Mute and its saved level.
+DesktopQuickSettingsViewModel desktop_quick_settings_snapshot(DesktopQuickSettingsView* quick_settings) {
+    DesktopQuickSettingsViewModel result;
     with_view_model(
         quick_settings->view,
         DesktopQuickSettingsViewModel * model,
-        { value = ((const unsigned char*)model)[offset]; },
+        { result = *model; },
         false);
-    return value;
-}
-
-float desktop_quick_settings_get_brightness(DesktopQuickSettingsView* quick_settings) {
-    return desktop_quick_settings_value_from_level(desktop_quick_settings_get_field(
-        quick_settings, offsetof(DesktopQuickSettingsViewModel, brightness)));
-}
-
-float desktop_quick_settings_get_volume(DesktopQuickSettingsView* quick_settings) {
-    return desktop_quick_settings_value_from_level(desktop_quick_settings_get_field(
-        quick_settings, offsetof(DesktopQuickSettingsViewModel, volume)));
-}
-
-bool desktop_quick_settings_get_vibro(DesktopQuickSettingsView* quick_settings) {
-    return desktop_quick_settings_get_field(
-        quick_settings, offsetof(DesktopQuickSettingsViewModel, vibro));
-}
-
-bool desktop_quick_settings_get_dummy(DesktopQuickSettingsView* quick_settings) {
-    return desktop_quick_settings_get_field(
-        quick_settings, offsetof(DesktopQuickSettingsViewModel, dummy));
-}
-
-void desktop_quick_settings_set_system_state(
-    DesktopQuickSettingsView* quick_settings,
-    bool bluetooth,
-    bool left_hand,
-    uint8_t restore_volume) {
-    with_view_model(
-        quick_settings->view,
-        DesktopQuickSettingsViewModel * model,
-        {
-            model->bluetooth = bluetooth;
-            model->left_hand = left_hand;
-            model->restore_volume = CLAMP(restore_volume, DESKTOP_QUICK_SETTINGS_LEVELS - 1, 1);
-        },
-        true);
-}
-
-bool desktop_quick_settings_get_bluetooth(DesktopQuickSettingsView* quick_settings) {
-    return desktop_quick_settings_get_field(
-        quick_settings, offsetof(DesktopQuickSettingsViewModel, bluetooth));
-}
-bool desktop_quick_settings_get_left_hand(DesktopQuickSettingsView* quick_settings) {
-    return desktop_quick_settings_get_field(
-        quick_settings, offsetof(DesktopQuickSettingsViewModel, left_hand));
-}
-uint8_t desktop_quick_settings_get_restore_volume(DesktopQuickSettingsView* quick_settings) {
-    return desktop_quick_settings_get_field(
-        quick_settings, offsetof(DesktopQuickSettingsViewModel, restore_volume));
+    return result;
 }
 
 static void desktop_quick_settings_button(
@@ -168,16 +118,21 @@ static void desktop_quick_settings_draw_callback(Canvas* canvas, void* model) {
         if(m->idx == i) elements_bold_rounded_frame(canvas, x - 1, y - 1, w + 1, h + 2);
         canvas_draw_rframe(canvas, x, y, w, h, 4);
         canvas_draw_icon(canvas, x + (w - icon_get_width(icon)) / 2, y + 6, icon);
-        char text[5];
-        snprintf(
-            text, sizeof(text), "%u", (unsigned)level * 100 / (DESKTOP_QUICK_SETTINGS_LEVELS - 1));
+        char text[4];
+        if(level == 20) {
+            memcpy(text, "100", sizeof(text));
+        } else {
+            const unsigned pos = level >= 2;
+            text[0] = '0' + (level >> 1);
+            text[pos] = (level & 1) ? '5' : '0';
+            text[pos + 1] = '\0';
+        }
         canvas_draw_str_aligned(canvas, x + w / 2, y + 30, AlignCenter, AlignCenter, text);
         if(fill) {
             canvas_set_color(canvas, ColorXOR);
             canvas_draw_box(canvas, x + 1, y + h - 1 - fill, w - 2, fill);
         }
         canvas_set_color(canvas, ColorBlack);
-        canvas_draw_rframe(canvas, x, y, w, h, 4);
     }
     static const struct {
         uint8_t x, y, width;
@@ -187,12 +142,13 @@ static void desktop_quick_settings_draw_callback(Canvas* canvas, void* model) {
         {77, 17, 36, "Dummy"},
         {54, 33, 26, "Vibro"},
         {83, 33, 28, "Mute"},
-        {54, 49, 57, "Right hand"}};
-    const bool states[] = {m->bluetooth, m->dummy, m->vibro, m->volume == 0, m->left_hand};
+        {54, 49, 25, "Right"},
+        {82, 49, 32, "Stealth"}};
+    const bool states[] = {m->bluetooth, m->dummy, m->vibro, m->volume == 0, m->left_hand, m->stealth};
     for(size_t i = 0; i < COUNT_OF(buttons); ++i) {
         const unsigned index = DesktopQuickSettingsIndexBluetooth + i;
         const char* label = (index == DesktopQuickSettingsIndexHand && m->left_hand) ?
-                                "Left hand" :
+                                "Left" :
                                 buttons[i].text;
         desktop_quick_settings_button(
             canvas,
@@ -211,24 +167,34 @@ View* desktop_quick_settings_get_view(DesktopQuickSettingsView* quick_settings) 
 }
 
 static const uint8_t desktop_quick_settings_focus[][DesktopQuickSettingsIndexTotalCount] = {
-    [InputKeyLeft] = {0, 0, 1, 2, 1, 4, 1},
-    [InputKeyRight] = {1, 1, 3, 3, 5, 5, 6},
-    [InputKeyUp] = {0, 1, 2, 3, 2, 3, 4},
-    [InputKeyDown] = {0, 1, 4, 5, 6, 6, 6},
+    [InputKeyLeft] = {0, 0, 1, 2, 1, 4, 1, 6},
+    [InputKeyRight] = {1, 1, 3, 3, 5, 5, 7, 7},
+    [InputKeyUp] = {0, 1, 2, 3, 2, 3, 4, 5},
+    [InputKeyDown] = {0, 1, 4, 5, 6, 7, 6, 7},
+};
+
+static const uint8_t quick_toggle_offsets[] = {
+    offsetof(DesktopQuickSettingsViewModel, bluetooth),
+    offsetof(DesktopQuickSettingsViewModel, dummy),
+    offsetof(DesktopQuickSettingsViewModel, vibro),
+    0,
+    offsetof(DesktopQuickSettingsViewModel, left_hand),
+    offsetof(DesktopQuickSettingsViewModel, stealth),
+};
+static const uint8_t quick_toggle_events[] = {
+    DesktopQuickSettingsEventBluetoothChanged,
+    DesktopQuickSettingsEventDummyChanged,
+    DesktopQuickSettingsEventVibroChanged,
+    DesktopQuickSettingsEventMuteChanged,
+    DesktopQuickSettingsEventHandChanged,
+    DesktopQuickSettingsEventStealthChanged,
 };
 
 static bool desktop_quick_settings_input_callback(InputEvent* event, void* context) {
     furi_assert(event);
     furi_assert(context);
     DesktopQuickSettingsView* quick_settings = context;
-    if(event->key == InputKeyBack) {
-        if(event->type == InputTypeLong) {
-            quick_settings->callback(
-                DesktopQuickSettingsEventOpenLockMenu, quick_settings->context);
-            return true;
-        }
-        return false;
-    }
+    if(event->key == InputKeyBack) return false;
     if(event->type != InputTypeShort && event->type != InputTypeRepeat) return true;
     bool notify = false;
     DesktopEvent desktop_event = DesktopQuickSettingsEventSave;
@@ -260,50 +226,29 @@ static bool desktop_quick_settings_input_callback(InputEvent* event, void* conte
                 uint8_t next = desktop_quick_settings_focus[event->key][old_idx];
                 if(event->key == InputKeyRight && old_idx == DesktopQuickSettingsIndexVolume) {
                     next = model->last_button;
-                } else if(event->key == InputKeyUp && old_idx == DesktopQuickSettingsIndexHand) {
-                    next += model->button_column;
                 }
                 model->idx = next;
                 if(next >= DesktopQuickSettingsIndexBluetooth) {
                     model->last_button = next;
-                    if(next < DesktopQuickSettingsIndexHand) model->button_column = next % 2;
                 }
                 // Preserve save-on-horizontal-exit as well as deferred save on scene exit.
                 notify = !vertical && next != old_idx;
             } else if(event->key == InputKeyOk && event->type == InputTypeShort) {
-                switch(model->idx) {
-                case DesktopQuickSettingsIndexBluetooth:
-                    model->bluetooth = !model->bluetooth;
-                    desktop_event = DesktopQuickSettingsEventBluetoothChanged;
-                    notify = true;
-                    break;
-                case DesktopQuickSettingsIndexDummy:
-                    model->dummy = !model->dummy;
-                    desktop_event = DesktopQuickSettingsEventDummyChanged;
-                    notify = true;
-                    break;
-                case DesktopQuickSettingsIndexVibro:
-                    model->vibro = !model->vibro;
-                    desktop_event = DesktopQuickSettingsEventVibroChanged;
-                    notify = true;
-                    break;
-                case DesktopQuickSettingsIndexMute:
-                    if(model->volume) {
-                        model->restore_volume = model->volume;
-                        model->volume = 0;
+                if(old_idx >= DesktopQuickSettingsIndexBluetooth) {
+                    const unsigned button = old_idx - DesktopQuickSettingsIndexBluetooth;
+                    if(old_idx == DesktopQuickSettingsIndexMute) {
+                        if(model->volume) {
+                            model->restore_volume = model->volume;
+                            model->volume = 0;
+                        } else {
+                            model->volume = model->restore_volume;
+                        }
                     } else {
-                        model->volume = model->restore_volume;
+                        bool* state = (bool*)((unsigned char*)model + quick_toggle_offsets[button]);
+                        *state = !*state;
                     }
-                    desktop_event = DesktopQuickSettingsEventMuteChanged;
+                    desktop_event = quick_toggle_events[button];
                     notify = true;
-                    break;
-                case DesktopQuickSettingsIndexHand:
-                    model->left_hand = !model->left_hand;
-                    desktop_event = DesktopQuickSettingsEventHandChanged;
-                    notify = true;
-                    break;
-                default:
-                    break;
                 }
             }
             redraw = notify || model->idx != old_idx;

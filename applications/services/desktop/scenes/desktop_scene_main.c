@@ -126,7 +126,6 @@ bool desktop_scene_main_on_event(void* context, SceneManagerEvent event) {
         } break;
 
         case DesktopMainEventLock:
-            scene_manager_set_scene_state(desktop->scene_manager, DesktopSceneLockMenu, 0);
             desktop_lock(desktop);
             consumed = true;
             break;
@@ -219,7 +218,6 @@ bool desktop_scene_main_on_event(void* context, SceneManagerEvent event) {
                 desktop_scene_main_open_app_or_profile(
                     desktop, &desktop->settings.dummy_apps[DummyAppUpLong]);
             } else {
-                scene_manager_set_scene_state(desktop->scene_manager, DesktopSceneLockMenu, 0);
                 desktop_lock(desktop);
             }
             break;

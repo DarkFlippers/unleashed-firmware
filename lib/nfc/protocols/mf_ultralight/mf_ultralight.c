@@ -828,6 +828,20 @@ const uint8_t* mf_ultralight_3des_get_key(const MfUltralightData* data) {
     return data->page[44].data;
 }
 
+void mf_ultralight_3des_key_swap_order(const uint8_t* in, uint8_t* out) {
+    furi_check(in);
+    furi_check(out);
+
+    // Through a local copy, so in and out may be the same buffer.
+    uint8_t swapped[MF_ULTRALIGHT_C_AUTH_DES_KEY_SIZE];
+    const size_t half = sizeof(swapped) / 2;
+    for(size_t i = 0; i < half; i++) {
+        swapped[i] = in[half - 1 - i];
+        swapped[half + i] = in[sizeof(swapped) - 1 - i];
+    }
+    memcpy(out, swapped, sizeof(swapped));
+}
+
 void mf_ultralight_aes_get_key(const MfUltralightData* data, uint8_t* key) {
     furi_check(data);
     furi_check(key);

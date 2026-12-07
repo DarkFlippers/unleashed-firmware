@@ -77,6 +77,12 @@ static MfUltralightError mf_ultralight_poller_send_authenticate_cmd(
 
     bit_buffer_copy_bytes(instance->tx_buffer, cmd, length);
 
+    // Written up front, not only on success: every caller passes an 8-byte buffer it then reads,
+    // and a failed exchange that leaves stale or uninitialised bytes there is dangerous rather
+    // than merely wrong - two such results comparing equal is what a nonce-repeat test reads as
+    // evidence of a weak card.
+    memset(response, 0, MF_ULTRALIGHT_C_AUTH_RND_BLOCK_SIZE);
+
     MfUltralightError ret = MfUltralightErrorNone;
     Iso14443_3aError error = Iso14443_3aErrorNone;
     do {
@@ -94,7 +100,11 @@ static MfUltralightError mf_ultralight_poller_send_authenticate_cmd(
         if((bit_buffer_get_byte(instance->rx_buffer, 0) != expected_response_code) ||
            (bit_buffer_get_size_bytes(instance->rx_buffer) !=
             MF_ULTRALIGHT_C_AUTH_RESPONSE_SIZE)) {
-            ret = MfUltralightErrorAuth;
+            // Not MfUltralightErrorAuth: the card answered with something that is not an
+            // authentication response at all, which says nothing about the key - and on the
+            // first pass the key has not been exercised yet. Callers that blame the key for
+            // this send the user off to recover a key they already had.
+            ret = MfUltralightErrorProtocol;
             break;
         }
 
@@ -108,12 +118,36 @@ static MfUltralightError mf_ultralight_poller_send_authenticate_cmd(
 }
 
 MfUltralightError mf_ultralight_poller_authentication_test(MfUltralightPoller* instance) {
-    furi_check(instance);
+    uint8_t enc_rnd_b[MF_ULTRALIGHT_C_AUTH_RND_BLOCK_SIZE];
+    return mf_ultralight_poller_c_read_auth_nonce(instance, enc_rnd_b);
+}
 
+MfUltralightError
+    mf_ultralight_poller_c_read_auth_nonce(MfUltralightPoller* instance, uint8_t* enc_rnd_b) {
+    furi_check(instance);
+    furi_check(enc_rnd_b);
+
+    // Same first pass as the real authentication, but the nonce is handed back instead of
+    // being decrypted, and no second pass follows. The card is left mid-authentication; the
+    // caller is expected to drop the field, which is also what resets the nonce generator.
     uint8_t auth_cmd[2] = {MF_ULTRALIGHT_CMD_AUTH, 0x00};
-    uint8_t dummy[MF_ULTRALIGHT_C_AUTH_RND_BLOCK_SIZE];
     return mf_ultralight_poller_send_authenticate_cmd(
-        instance, auth_cmd, sizeof(auth_cmd), true, dummy);
+        instance, auth_cmd, sizeof(auth_cmd), true, enc_rnd_b);
+}
+
+MfUltralightError mf_ultralight_poller_send_frame(
+    MfUltralightPoller* instance,
+    const BitBuffer* tx_buffer,
+    BitBuffer* rx_buffer,
+    uint32_t fwt_fc) {
+    furi_check(instance);
+    furi_check(tx_buffer);
+    furi_check(rx_buffer);
+
+    const Iso14443_3aError error =
+        iso14443_3a_poller_txrx(instance->iso14443_3a_poller, tx_buffer, rx_buffer, fwt_fc);
+
+    return mf_ultralight_process_error(error);
 }
 
 MfUltralightError mf_ultralight_poller_authenticate_start(
@@ -126,7 +160,8 @@ MfUltralightError mf_ultralight_poller_authenticate_start(
 
     MfUltralightError ret = MfUltralightErrorNone;
     do {
-        uint8_t encRndB[MF_ULTRALIGHT_C_AUTH_RND_BLOCK_SIZE] = {0};
+        // send_authenticate_cmd() zeroes this before the exchange.
+        uint8_t encRndB[MF_ULTRALIGHT_C_AUTH_RND_BLOCK_SIZE];
         uint8_t auth_cmd[2] = {MF_ULTRALIGHT_CMD_AUTH, 0x00};
         ret = mf_ultralight_poller_send_authenticate_cmd(
             instance, auth_cmd, sizeof(auth_cmd), true, encRndB /* instance->encRndB */);
@@ -190,6 +225,36 @@ MfUltralightError mf_ultralight_poller_authenticate_end(
     } while(false);
 
     return ret;
+}
+
+MfUltralightError mf_ultralight_poller_c_authenticate(
+    MfUltralightPoller* instance,
+    const MfUltralightC3DesAuthKey* key) {
+    furi_check(instance);
+    furi_check(key);
+
+    instance->auth_context.tdes_key = *key;
+
+    uint8_t request[MF_ULTRALIGHT_C_AUTH_DATA_SIZE];
+    uint8_t rnd_a[MF_ULTRALIGHT_C_AUTH_RND_BLOCK_SIZE];
+    furi_hal_random_fill_buf(rnd_a, sizeof(rnd_a));
+
+    MfUltralightError error = mf_ultralight_poller_authenticate_start(instance, rnd_a, request);
+    if(error != MfUltralightErrorNone) return error;
+
+    // Not RndB: after the call above, request holds the ciphertext that was sent, and CBC
+    // decrypts the card's answer against its last block. The parameter is named RndB because the
+    // plaintext used to live at that offset.
+    uint8_t received_rnd_a[MF_ULTRALIGHT_C_AUTH_RND_BLOCK_SIZE] = {};
+    error = mf_ultralight_poller_authenticate_end(
+        instance, request + MF_ULTRALIGHT_C_AUTH_RND_B_BLOCK_OFFSET, request, received_rnd_a);
+    if(error != MfUltralightErrorNone) return error;
+
+    // The card answers with RndA rotated left by one byte. Anything else means it decrypted the
+    // challenge with a different key than the one passed in.
+    mf_ultralight_3des_shift_data(rnd_a);
+    return (memcmp(rnd_a, received_rnd_a, sizeof(received_rnd_a)) == 0) ? MfUltralightErrorNone :
+                                                                          MfUltralightErrorAuth;
 }
 
 MfUltralightError mf_ultralight_poller_authenticate_aes(
