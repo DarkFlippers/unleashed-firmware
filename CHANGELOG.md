@@ -8,7 +8,7 @@
 - NFC: **Speed up MIFARE Classic reads when a key is wrong: a rejected key is tried once per sector, not on every block** (by @mishamyte | PR #1261 | Closes #1259)
 - Desktop: **Free 12 KB of flash by loading the level-up animations from the SD card** (by @mishamyte | PR #1263 | Closes #1262)
 - Desktop: **Consolidated Quick Settings panel on Up** - replaces the old lock menu with a single screen featuring direct Brightness and Volume sliders alongside `BT`, `Dummy`, `Vibro`, `Mute`, `Left`/`Right` hand, and `Stealth` toggles (by @ANTONiO-eagle | PR #1225)
-- NFC: **Save emulation sessions as Proxmark3 `.trace` files** (NFC > Debug > Emulation Trace, while Debug is on) (by @mishamyte | Closes #1265)
+- NFC: **Save emulation sessions as Proxmark3 `.trace` files** (NFC > Debug > Emulation Trace, while Debug is on) (by @mishamyte | PR #1266 | Closes #1265)
 ## Other changes
 - None yet.
 <br><br>
