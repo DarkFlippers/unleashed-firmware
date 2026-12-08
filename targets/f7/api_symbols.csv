@@ -1,5 +1,5 @@
 entry,status,name,type,params
-Version,+,88.30,,
+Version,+,88.31,,
 Header,+,applications/drivers/subghz/cc1101_ext/cc1101_ext_interconnect.h,,
 Header,+,applications/services/applications.h,,
 Header,+,applications/services/bt/bt_service/bt.h,,
@@ -1653,9 +1653,12 @@ Function,+,furi_hal_nfc_felica_listener_set_sensf_res_data,FuriHalNfcError,"cons
 Function,+,furi_hal_nfc_field_detect_start,FuriHalNfcError,
 Function,+,furi_hal_nfc_field_detect_stop,FuriHalNfcError,
 Function,+,furi_hal_nfc_field_is_present,_Bool,
+Function,-,furi_hal_nfc_get_irq_timestamp,uint32_t,
 Function,+,furi_hal_nfc_init,FuriHalNfcError,
 Function,+,furi_hal_nfc_is_hal_ready,FuriHalNfcError,
+Function,-,furi_hal_nfc_iso14443a_listener_is_raw_rx_parity,_Bool,
 Function,+,furi_hal_nfc_iso14443a_listener_set_col_res_data,FuriHalNfcError,"uint8_t*, uint8_t, uint8_t*, uint8_t"
+Function,-,furi_hal_nfc_iso14443a_listener_set_raw_rx_parity,void,_Bool
 Function,+,furi_hal_nfc_iso14443a_listener_tx_custom_parity,FuriHalNfcError,"const uint8_t*, const uint8_t*, size_t"
 Function,+,furi_hal_nfc_iso14443a_poller_trx_short_frame,FuriHalNfcError,FuriHalNfcaShortFrame
 Function,+,furi_hal_nfc_iso14443a_poller_tx_custom_parity,FuriHalNfcError,"const uint8_t*, size_t"
@@ -3190,6 +3193,7 @@ Function,+,nfc_set_fdt_poll_fc,void,"Nfc*, uint32_t"
 Function,+,nfc_set_fdt_poll_poll_us,void,"Nfc*, uint32_t"
 Function,+,nfc_set_guard_time_us,void,"Nfc*, uint32_t"
 Function,+,nfc_set_mask_receive_time_fc,void,"Nfc*, uint32_t"
+Function,+,nfc_set_trace_callback,void,"Nfc*, uint32_t, NfcTraceCallback, void*"
 Function,+,nfc_start,void,"Nfc*, NfcEventCallback, void*"
 Function,+,nfc_stop,void,Nfc*
 Function,+,nfc_texkom_poller_rx,NfcError,"Nfc*, BitBuffer*"

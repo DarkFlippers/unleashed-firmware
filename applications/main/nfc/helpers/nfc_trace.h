@@ -1,0 +1,46 @@
+/**
+ * @file nfc_trace.h
+ * @brief Emulation trace: frames exchanged with a reader, saved as Proxmark3 `.trace` files.
+ *
+ * Files go to /ext/nfc/.traces. On a PC: `trace load -f <file>` then `trace list -1 -t <type>`,
+ * the type being the file name's suffix (mf, 14a, 15 or felica).
+ */
+#pragma once
+
+#include <lib/nfc/nfc.h>
+#include <lib/nfc/nfc_device.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+typedef enum {
+    NfcTraceModeOff,
+    NfcTraceModeOn,
+    NfcTraceModeOnReaderParity, /**< Also keep the reader's parity bits (experimental) */
+
+    NfcTraceModeNum,
+} NfcTraceMode;
+
+/** Reads the setting kept in the NFC Debug menu; it applies only while the system Debug flag is set. Off if unset. */
+NfcTraceMode nfc_trace_mode_load(void);
+
+/** @return true if the setting was written */
+bool nfc_trace_mode_save(NfcTraceMode mode);
+
+typedef struct NfcTraceWriter NfcTraceWriter;
+
+/**
+ * Starts tracing the emulation of a device to a new file. Call before the listener starts.
+ *
+ * @param raw_rx_parity also keep the reader's parity bits (ISO14443-3A only)
+ * @return the writer, or NULL if PM3 cannot decode the protocol or the file could not be created
+ */
+NfcTraceWriter* nfc_trace_writer_alloc(Nfc* nfc, const NfcDevice* device, bool raw_rx_parity);
+
+/** Stops tracing and closes the file, removing it if nothing was captured. Call after the listener stopped. */
+void nfc_trace_writer_free(NfcTraceWriter* instance);
+
+#ifdef __cplusplus
+}
+#endif
