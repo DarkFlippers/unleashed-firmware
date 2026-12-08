@@ -223,7 +223,7 @@ struct NfcApp {
     NfcPoller* poller;
     NfcScanner* scanner;
     NfcListener* listener;
-    NfcTraceWriter* trace_writer;
+    NfcTrace* trace;
     NfcTraceMode trace_mode;
 
     FelicaAuthenticationContext* felica_auth;

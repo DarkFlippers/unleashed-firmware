@@ -968,21 +968,21 @@ static void nfc_protocol_support_scene_save_name_on_exit(NfcApp* instance) {
 
 // Must run before the listener starts: the trace callback is set on an idle Nfc
 static void nfc_protocol_support_trace_start(NfcApp* instance) {
-    furi_check(!instance->trace_writer);
+    furi_check(!instance->trace);
     // Paused while the system Debug flag is off, which also hides the menu that switches it
     if(instance->trace_mode == NfcTraceModeOff || !furi_hal_rtc_is_flag_set(FuriHalRtcFlagDebug)) {
         return;
     }
 
-    instance->trace_writer = nfc_trace_writer_alloc(
+    instance->trace = nfc_trace_start(
         instance->nfc, instance->nfc_device, instance->trace_mode == NfcTraceModeOnReaderParity);
 }
 
 // Must run after the listener stopped
 static void nfc_protocol_support_trace_stop(NfcApp* instance) {
-    if(!instance->trace_writer) return;
-    nfc_trace_writer_free(instance->trace_writer);
-    instance->trace_writer = NULL;
+    if(!instance->trace) return;
+    nfc_trace_stop(instance->trace);
+    instance->trace = NULL;
 }
 
 // SceneEmulate

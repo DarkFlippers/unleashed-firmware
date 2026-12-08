@@ -4,6 +4,8 @@
  *
  * Files go to /ext/nfc/.traces. On a PC: `trace load -f <file>` then `trace list -1 -t <type>`,
  * the type being the file name's suffix (mf, 14a, 15 or felica).
+ *
+ * The app keeps only the setting and this loader: the writer is the nfc_trace plugin.
  */
 #pragma once
 
@@ -22,24 +24,32 @@ typedef enum {
     NfcTraceModeNum,
 } NfcTraceMode;
 
-/** Reads the setting kept in the NFC Debug menu; it applies only while the system Debug flag is set. Off if unset. */
+/**
+ * Reads the setting kept in the NFC Debug menu, Off if unset. It applies only while the system
+ * Debug flag is set.
+ */
 NfcTraceMode nfc_trace_mode_load(void);
 
 /** @return true if the setting was written */
 bool nfc_trace_mode_save(NfcTraceMode mode);
 
-typedef struct NfcTraceWriter NfcTraceWriter;
+typedef struct NfcTrace NfcTrace;
 
 /**
- * Starts tracing the emulation of a device to a new file. Call before the listener starts.
+ * Loads the nfc_trace plugin and starts tracing the emulation of a device. Call before the
+ * listener starts: the trace callback can only be set on an Nfc that is not running.
  *
  * @param raw_rx_parity also keep the reader's parity bits (ISO14443-3A only)
- * @return the writer, or NULL if PM3 cannot decode the protocol or the file could not be created
+ * @return the trace, or NULL if PM3 cannot decode the protocol, the plugin did not load or the
+ *         file could not be created
  */
-NfcTraceWriter* nfc_trace_writer_alloc(Nfc* nfc, const NfcDevice* device, bool raw_rx_parity);
+NfcTrace* nfc_trace_start(Nfc* nfc, const NfcDevice* device, bool raw_rx_parity);
 
-/** Stops tracing and closes the file, removing it if nothing was captured. Call after the listener stopped. */
-void nfc_trace_writer_free(NfcTraceWriter* instance);
+/**
+ * Stops tracing, closes the file (removed if nothing was captured) and unloads the plugin. Call
+ * after the listener stopped.
+ */
+void nfc_trace_stop(NfcTrace* instance);
 
 #ifdef __cplusplus
 }
