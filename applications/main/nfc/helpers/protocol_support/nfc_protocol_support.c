@@ -966,6 +966,25 @@ static void nfc_protocol_support_scene_save_name_on_exit(NfcApp* instance) {
     text_input_reset(instance->text_input);
 }
 
+// Must run before the listener starts: the trace callback is set on an idle Nfc
+static void nfc_protocol_support_trace_start(NfcApp* instance) {
+    furi_check(!instance->trace);
+    // Paused while the system Debug flag is off, which also hides the menu that switches it
+    if(instance->trace_mode == NfcTraceModeOff || !furi_hal_rtc_is_flag_set(FuriHalRtcFlagDebug)) {
+        return;
+    }
+
+    instance->trace = nfc_trace_start(
+        instance->nfc, instance->nfc_device, instance->trace_mode == NfcTraceModeOnReaderParity);
+}
+
+// Must run after the listener stopped
+static void nfc_protocol_support_trace_stop(NfcApp* instance) {
+    if(!instance->trace) return;
+    nfc_trace_stop(instance->trace);
+    instance->trace = NULL;
+}
+
 // SceneEmulate
 /**
  * @brief Current view displayed on the emulation scene.
@@ -1037,6 +1056,7 @@ static void nfc_protocol_support_scene_emulate_on_enter(NfcApp* instance) {
     text_box_set_focus(text_box, TextBoxFocusEnd);
     furi_string_reset(instance->text_box_store);
 
+    nfc_protocol_support_trace_start(instance);
     // instance->listener is allocated in the respective on_enter() handler
     base->scene_emulate.on_enter(instance);
 
@@ -1092,9 +1112,13 @@ static bool
 static void nfc_protocol_support_scene_emulate_stop_listener(NfcApp* instance) {
     // on_enter returns at the failure gate without allocating one, and nfc_listener_stop()
     // furi_checks its argument.
-    if(!instance->listener) return;
+    if(!instance->listener) {
+        nfc_protocol_support_trace_stop(instance);
+        return;
+    }
 
     nfc_listener_stop(instance->listener);
+    nfc_protocol_support_trace_stop(instance);
 
     const NfcProtocol protocol = nfc_device_get_protocol(instance->nfc_device);
 
@@ -1343,6 +1367,7 @@ static bool nfc_protocol_support_scene_rpc_setup_ui_and_emulate(NfcApp* instance
     notification_message(instance->notifications, &sequence_display_backlight_on);
     nfc_blink_emulate_start(instance);
 
+    nfc_protocol_support_trace_start(instance);
     base->scene_emulate.on_enter(instance);
 
     instance->rpc_state = NfcRpcStateEmulating;

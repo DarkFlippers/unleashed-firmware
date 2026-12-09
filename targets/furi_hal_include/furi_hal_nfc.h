@@ -437,6 +437,36 @@ FuriHalNfcError furi_hal_nfc_iso14443a_listener_set_col_res_data(
     uint8_t sak);
 
 /**
+ * @brief Get the cycle counter value latched by the last NFC IRQ.
+ *
+ * The IRQ line rises at the first chip interrupt of a batch and stays high until the batch is
+ * read: this is the frame end after a lone RXE or TXE, but its start when RXS and RXE share
+ * a batch. Free of the worker thread's wake-up latency either way.
+ *
+ * @returns DWT cycle counter value at the last rising edge of the NFC IRQ line.
+ */
+uint32_t furi_hal_nfc_get_irq_timestamp(void);
+
+/**
+ * @brief Deliver reader frames with their on-air parity bits in listener mode.
+ *
+ * Takes effect at the next activation, once the chip has finished anticollision, and is
+ * removed again on sleep or idle, so the automatic collision resolution keeps checking parity
+ * itself. Not applied when a WUPA woke the chip from HALT (Active*): there the chip goes deaf
+ * after the first transparent TX until the field drops. Experimental.
+ *
+ * @param[in] enable true to keep the parity bits in the received data.
+ */
+void furi_hal_nfc_iso14443a_listener_set_raw_rx_parity(bool enable);
+
+/**
+ * @brief Check whether received ISO14443-3A frames currently carry their parity bits.
+ *
+ * @returns true if each received byte is followed by its parity bit.
+ */
+bool furi_hal_nfc_iso14443a_listener_is_raw_rx_parity(void);
+
+/**
  * @brief Transmit ISO14443 (Type A) frame with custom parity bits in listener mode.
  *
  * @param[in] tx_data pointer to a byte array containing the data to be transmitted.

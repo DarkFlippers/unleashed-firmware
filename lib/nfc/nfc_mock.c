@@ -400,6 +400,18 @@ void nfc_stop(Nfc* instance) {
     }
 }
 
+// The transport has no radio timing to trace
+void nfc_set_trace_callback(
+    Nfc* instance,
+    uint32_t flags,
+    NfcTraceCallback callback,
+    void* context) {
+    furi_check(instance);
+    UNUSED(flags);
+    UNUSED(callback);
+    UNUSED(context);
+}
+
 // Called from worker thread
 
 NfcError nfc_listener_tx(Nfc* instance, const BitBuffer* tx_buffer) {

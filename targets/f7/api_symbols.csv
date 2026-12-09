@@ -1,5 +1,5 @@
 entry,status,name,type,params
-Version,+,88.31,,
+Version,+,88.32,,
 Header,+,applications/drivers/subghz/cc1101_ext/cc1101_ext_interconnect.h,,
 Header,+,applications/services/applications.h,,
 Header,+,applications/services/bt/bt_service/bt.h,,
@@ -35,6 +35,7 @@ Header,+,applications/services/gui/modules/text_box.h,,
 Header,+,applications/services/gui/modules/text_input.h,,
 Header,+,applications/services/gui/modules/validators.h,,
 Header,+,applications/services/gui/modules/variable_item_list.h,,
+Header,+,applications/services/gui/modules/wheel_input.h,,
 Header,+,applications/services/gui/modules/widget.h,,
 Header,+,applications/services/gui/modules/widget_elements/widget_element.h,,
 Header,+,applications/services/gui/view_dispatcher.h,,
@@ -1658,9 +1659,12 @@ Function,+,furi_hal_nfc_felica_listener_set_sensf_res_data,FuriHalNfcError,"cons
 Function,+,furi_hal_nfc_field_detect_start,FuriHalNfcError,
 Function,+,furi_hal_nfc_field_detect_stop,FuriHalNfcError,
 Function,+,furi_hal_nfc_field_is_present,_Bool,
+Function,-,furi_hal_nfc_get_irq_timestamp,uint32_t,
 Function,+,furi_hal_nfc_init,FuriHalNfcError,
 Function,+,furi_hal_nfc_is_hal_ready,FuriHalNfcError,
+Function,-,furi_hal_nfc_iso14443a_listener_is_raw_rx_parity,_Bool,
 Function,+,furi_hal_nfc_iso14443a_listener_set_col_res_data,FuriHalNfcError,"uint8_t*, uint8_t, uint8_t*, uint8_t"
+Function,-,furi_hal_nfc_iso14443a_listener_set_raw_rx_parity,void,_Bool
 Function,+,furi_hal_nfc_iso14443a_listener_tx_custom_parity,FuriHalNfcError,"const uint8_t*, const uint8_t*, size_t"
 Function,+,furi_hal_nfc_iso14443a_poller_trx_short_frame,FuriHalNfcError,FuriHalNfcaShortFrame
 Function,+,furi_hal_nfc_iso14443a_poller_tx_custom_parity,FuriHalNfcError,"const uint8_t*, size_t"
@@ -3195,6 +3199,7 @@ Function,+,nfc_set_fdt_poll_fc,void,"Nfc*, uint32_t"
 Function,+,nfc_set_fdt_poll_poll_us,void,"Nfc*, uint32_t"
 Function,+,nfc_set_guard_time_us,void,"Nfc*, uint32_t"
 Function,+,nfc_set_mask_receive_time_fc,void,"Nfc*, uint32_t"
+Function,+,nfc_set_trace_callback,void,"Nfc*, uint32_t, NfcTraceCallback, void*"
 Function,+,nfc_start,void,"Nfc*, NfcEventCallback, void*"
 Function,+,nfc_stop,void,Nfc*
 Function,+,nfc_texkom_poller_rx,NfcError,"Nfc*, BitBuffer*"
@@ -5263,6 +5268,14 @@ Function,-,vsprintf,int,"char*, const char*, __gnuc_va_list"
 Function,-,vsscanf,int,"const char*, const char*, __gnuc_va_list"
 Function,-,wcstombs,size_t,"char*, const wchar_t*, size_t"
 Function,-,wctomb,int,"char*, wchar_t"
+Function,+,wheel_input_alloc,WheelInput*,
+Function,+,wheel_input_free,void,WheelInput*
+Function,+,wheel_input_get_view,View*,WheelInput*
+Function,+,wheel_input_reset,void,WheelInput*
+Function,+,wheel_input_set_format,void,"WheelInput*, uint8_t, uint8_t, const char*"
+Function,+,wheel_input_set_header_text,void,"WheelInput*, const char*"
+Function,+,wheel_input_set_result_callback,void,"WheelInput*, WheelInputCallback, void*, int32_t, int32_t, int32_t"
+Function,+,wheel_input_set_validator,void,"WheelInput*, WheelInputValidatorCallback, void*"
 Function,+,widget_add_button_element,void,"Widget*, GuiButtonType, const char*, ButtonCallback, void*"
 Function,+,widget_add_circle_element,void,"Widget*, uint8_t, uint8_t, uint8_t, _Bool"
 Function,+,widget_add_icon_element,void,"Widget*, uint8_t, uint8_t, const Icon*"

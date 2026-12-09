@@ -8,6 +8,8 @@
 #include <nfc/protocols/mf_classic/mf_classic_poller_sync.h>
 #include <flipper_format/flipper_format.h>
 
+#include "mf_classic_parser_util.h"
+
 #define TAG     "DisneyInfinity"
 #define UID_LEN 7
 
@@ -41,14 +43,19 @@ static bool disney_infinity_read(Nfc* nfc, NfcDevice* device) {
     MfClassicDeviceKeys keys = {};
 
     do {
+        // One key opens every sector, A and B alike
+        MfClassicKey key = {};
+        di_key(uid_bytes, &key);
+        if(!mf_classic_parser_sector_auth(nfc, 0, &key, &key)) break;
+
         MfClassicType type = MfClassicTypeMini;
         MfClassicError error = mf_classic_poller_sync_detect_type(nfc, &type);
         if(error != MfClassicErrorNone) break;
 
         data->type = type;
         for(size_t i = 0; i < mf_classic_get_total_sectors_num(data->type); i++) {
-            di_key(uid_bytes, &keys.key_a[i]);
-            di_key(uid_bytes, &keys.key_b[i]);
+            keys.key_a[i] = key;
+            keys.key_b[i] = key;
             FURI_BIT_SET(keys.key_a_mask, i);
             FURI_BIT_SET(keys.key_b_mask, i);
         }
@@ -103,7 +110,7 @@ static bool disney_infinity_parse(const NfcDevice* device, FuriString* parsed_da
 /* Actual implementation of app<>plugin interface */
 static const NfcSupportedCardsPlugin disney_infinity_plugin = {
     .protocol = NfcProtocolMfClassic,
-    .verify = NULL, // Need UID to verify key(s)
+    .verify = NULL, // Needs the UID: disney_infinity_read() checks sector 0
     .read = disney_infinity_read,
     .parse = disney_infinity_parse,
 };

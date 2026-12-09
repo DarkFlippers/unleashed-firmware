@@ -245,3 +245,39 @@ Max butthurt: 13
 Min level: 1
 Max level: 3
 Weight: 4
+
+Name: L1_Happy_holidays_128x64
+Min butthurt: 0
+Max butthurt: 14
+Min level: 1
+Max level: 3
+Weight: 3
+
+Name: L1_Sleigh_ride_128x64
+Min butthurt: 0
+Max butthurt: 14
+Min level: 1
+Max level: 3
+Weight: 4
+
+Name: L1_New_year_128x64
+Min butthurt: 0
+Max butthurt: 14
+Min level: 1
+Max level: 3
+Weight: 4
+
+# Level-up animations: level 0 keeps them out of the idle rotation
+Name: Levelup1_128x64
+Min butthurt: 0
+Max butthurt: 0
+Min level: 0
+Max level: 0
+Weight: 0
+
+Name: Levelup2_128x64
+Min butthurt: 0
+Max butthurt: 0
+Min level: 0
+Max level: 0
+Weight: 0
