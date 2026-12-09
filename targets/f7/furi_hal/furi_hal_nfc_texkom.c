@@ -421,9 +421,9 @@ static FuriHalNfcError furi_hal_nfc_texkom_listener_init(const FuriHalSpiBusHand
 
     furi_hal_nfc_texkom_signal = texkom_signal_alloc(&gpio_spi_r_mosi);
 
-    // Touch only what this mode needs. A SET_DEFAULT here would also wipe the IO drive strength,
-    // supply, thermal and MISO pull-down settings that furi_hal_nfc_init() works out once per boot
-    // and that nothing puts back.
+    // Touch only what this mode needs. A SET_DEFAULT here would also wipe the boot setup (IO drive
+    // strength, supply, thermal, MISO pull-downs), and deinit would have to call
+    // furi_hal_nfc_chip_setup() to put it back.
     st25r3916_change_reg_bits(
         handle,
         ST25R3916_REG_OP_CONTROL,
