@@ -65,6 +65,7 @@ typedef enum {
 
     SubGhzCustomEventByteInputDone,
     SubGhzCustomEventNumberInputDone,
+    SubGhzCustomEventWheelInputDone,
 } SubGhzCustomEvent;
 
 /* One entry per system, with no band in the name: Add Manually asks for the frequency and

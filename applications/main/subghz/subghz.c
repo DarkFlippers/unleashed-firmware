@@ -150,6 +150,13 @@ SubGhz* subghz_alloc(bool alloc_for_tx_only) {
             SubGhzViewIdByteInput,
             byte_input_get_view(subghz->byte_input));
 
+        // Wheel Input
+        subghz->wheel_input = wheel_input_alloc();
+        view_dispatcher_add_view(
+            subghz->view_dispatcher,
+            SubGhzViewIdWheelInput,
+            wheel_input_get_view(subghz->wheel_input));
+
         // Custom Widget
         subghz->widget = widget_alloc();
         view_dispatcher_add_view(
@@ -237,6 +244,9 @@ SubGhz* subghz_alloc(bool alloc_for_tx_only) {
 #endif
     //Init Error_str
     subghz->error_str = furi_string_alloc();
+    if(alloc_for_tx_only) {
+        subghz->wheel_input = NULL;
+    }
 
     return subghz;
 }
@@ -274,6 +284,10 @@ void subghz_free(SubGhz* subghz, bool alloc_for_tx_only) {
         // ByteInput
         view_dispatcher_remove_view(subghz->view_dispatcher, SubGhzViewIdByteInput);
         byte_input_free(subghz->byte_input);
+
+        // WheelInput
+        view_dispatcher_remove_view(subghz->view_dispatcher, SubGhzViewIdWheelInput);
+        wheel_input_free(subghz->wheel_input);
 
         // Custom Widget
         view_dispatcher_remove_view(subghz->view_dispatcher, SubGhzViewIdWidget);
