@@ -59,6 +59,7 @@ typedef struct {
     FuriMutex* mutex; /**< Pointer to the mutex serving as global NFC HAL lock. */
     FuriHalNfcMode mode; /**< Currently selected operating mode. */
     FuriHalNfcTech tech; /**< Currently selected NFC technology. */
+    bool supply_3v; /**< Chip supply measured below 3.6 V at boot. */
 } FuriHalNfc;
 
 /**
@@ -77,6 +78,15 @@ void furi_hal_nfc_event_init(void);
  * @param[in] event bitmask of one or more events to be emitted.
  */
 void furi_hal_nfc_event_set(FuriHalNfcEventInternalType event);
+
+/**
+ * @brief Write the chip setup that furi_hal_nfc_init() applies once per boot.
+ *
+ * A mode that resets the chip to its defaults calls this when it ends, with the oscillator on.
+ *
+ * @param[in] handle pointer to the SPI handle associated with the NFC chip.
+ */
+void furi_hal_nfc_chip_setup(const FuriHalSpiBusHandle* handle);
 
 /**
  * @brief Initialise GPIO to generate an interrupt from the NFC hardware.
