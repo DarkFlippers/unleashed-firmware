@@ -56,7 +56,7 @@ void desktop_quick_settings_reset(
         quick_settings->view,
         DesktopQuickSettingsViewModel * model,
         {
-            model->idx = 0;
+            model->idx = DesktopQuickSettingsIndexBluetooth;
             model->last_button = DesktopQuickSettingsIndexBluetooth;
             model->restore_volume = restore_volume;
             model->bluetooth = bluetooth;

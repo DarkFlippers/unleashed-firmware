@@ -37,7 +37,7 @@ void desktop_quick_settings_set_callback(
 
 View* desktop_quick_settings_get_view(DesktopQuickSettingsView* quick_settings);
 
-/** Take the current values in and put the cursor back on the first item. */
+/** Take the current values in and put the cursor back on BT. */
 void desktop_quick_settings_reset(
     DesktopQuickSettingsView* quick_settings,
     float brightness,
