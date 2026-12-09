@@ -133,7 +133,8 @@ typedef struct {
     bool failed;
 } NfcTracePm3Synth;
 
-// Zero duration marks a frame as synthesized: PM3 shows End == Start
+// Zero duration marks a frame as synthesized (PM3 shows End == Start), except a short frame:
+// PM3 reads its bit count from the duration
 static void nfc_trace_pm3_synth(
     NfcTracePm3Synth* synth,
     bool response,
@@ -149,18 +150,20 @@ static void nfc_trace_pm3_synth(
         frame[len + 1U] = crc >> 8;
         bits += 16U;
     }
+    const uint32_t duration = (bits < 8U) ? nfc_trace_pm3_nominal_fc(bits, response) : 0;
     const size_t size = nfc_trace_pm3_put(
         synth->ctx,
         &synth->out[synth->written],
         synth->out_size - synth->written,
-        synth->timestamp++,
-        0,
+        synth->timestamp,
+        duration,
         response,
         frame,
         bits,
         NULL);
     if(!size) synth->failed = true;
     synth->written += size;
+    synth->timestamp += duration + 1U;
 }
 
 static size_t nfc_trace_pm3_activation(
@@ -180,12 +183,12 @@ static size_t nfc_trace_pm3_activation(
     // One carrier period apart, ending where the chip reported activation
     const uint32_t activated =
         nfc_trace_pm3_to_fc(nfc_trace_pm3_unwrap(ctx, record->end, record->tick));
-    const uint32_t frames = 2U + 4U * levels;
+    const uint32_t span = 2U + 4U * levels + nfc_trace_pm3_nominal_fc(7U, false);
     NfcTracePm3Synth synth = {
         .ctx = ctx,
         .out = out,
         .out_size = out_size,
-        .timestamp = activated > frames ? activated - frames : 0,
+        .timestamp = activated > span ? activated - span : 0,
     };
 
     // REQA or WUPA cannot be told apart from here
