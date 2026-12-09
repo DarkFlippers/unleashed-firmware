@@ -1170,9 +1170,8 @@ void subghz_protocol_decoder_secplus_v2_feed(void* context, bool level, uint32_t
                 subghz_protocol_secplus_v2_manchester_reset(instance, false);
             }
         } else if(
-            (instance->decoder.te_last >=
-             (subghz_protocol_secplus_v2_const.te_long * 2UL +
-              subghz_protocol_secplus_v2_const.te_delta)) &&
+            (instance->decoder.te_last >= (subghz_protocol_secplus_v2_const.te_long * 2UL +
+                                           subghz_protocol_secplus_v2_const.te_delta)) &&
             subghz_protocol_secplus_v2_is_lead_in_burst(level, duration)) {
             instance->decoder.parser_step = SecPlus_v2DecoderStepDecoderData;
             instance->decoder.decode_data = 0;

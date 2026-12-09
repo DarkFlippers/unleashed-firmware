@@ -109,24 +109,20 @@ bool desktop_scene_quick_settings_on_event(void* context, SceneManagerEvent even
         bool save_now = false;
         switch(event.event) {
         case DesktopQuickSettingsEventBrightnessChanged:
-            desktop->notification->settings.display_brightness =
-                LEVEL_TO_VALUE(state.brightness);
+            desktop->notification->settings.display_brightness = LEVEL_TO_VALUE(state.brightness);
             feedback = &sequence_display_backlight_force_on;
             break;
         case DesktopQuickSettingsEventVolumeChanged:
-            desktop->notification->settings.speaker_volume =
-                LEVEL_TO_VALUE(state.volume);
+            desktop->notification->settings.speaker_volume = LEVEL_TO_VALUE(state.volume);
             feedback = &sequence_volume_probe;
             break;
         case DesktopQuickSettingsEventVibroChanged:
-            desktop->notification->settings.vibro_on =
-                state.vibro;
+            desktop->notification->settings.vibro_on = state.vibro;
             feedback = &sequence_single_vibro;
             save_now = true;
             break;
         case DesktopQuickSettingsEventDummyChanged:
-            desktop_set_dummy_mode_state(
-                desktop, state.dummy);
+            desktop_set_dummy_mode_state(desktop, state.dummy);
             consumed = true;
             break;
         case DesktopQuickSettingsEventBluetoothChanged: {
@@ -140,11 +136,9 @@ bool desktop_scene_quick_settings_on_event(void* context, SceneManagerEvent even
             break;
         }
         case DesktopQuickSettingsEventMuteChanged: {
-            const uint8_t restore =
-                state.restore_volume;
+            const uint8_t restore = state.restore_volume;
             desktop_scene_quick_settings_save_restore_volume(restore);
-            desktop->notification->settings.speaker_volume =
-                LEVEL_TO_VALUE(state.volume);
+            desktop->notification->settings.speaker_volume = LEVEL_TO_VALUE(state.volume);
             // Stop notification audio without changing vibration or Stealth Mode.
             feedback = &sequence_reset_sound;
             save_now = true;

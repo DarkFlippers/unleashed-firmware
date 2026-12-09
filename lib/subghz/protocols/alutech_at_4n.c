@@ -16,8 +16,8 @@
 // Upload entries for one 72-bit frame: 24 preamble + 128 data + 16 crc.
 // Smart modes store only the unique counters (at most 6 = 1008 timings = 4032 B,
 // inside SUBGHZ_TX_MIN_FREE_BLOCK_DEFAULT) and repeat each frame in yield().
-#define ALUTECH_AT_4N_UPLOAD_FRAME    168u
-#define ALUTECH_AT_4N_PACK_MAX_FRAMES 6u
+#define ALUTECH_AT_4N_UPLOAD_FRAME           168u
+#define ALUTECH_AT_4N_PACK_MAX_FRAMES        6u
 // Extra silence between consecutive counter steps inside a smart pack (~18.4ms total vs ~16.4ms intra-frame)
 #define ALUTECH_AT_4N_PACK_STEP_GAP_EXTRA_US 2000u
 
