@@ -10,6 +10,7 @@
 - NFC: **Speed up MIFARE Classic reads when a key is wrong: a rejected key is tried once per sector, not on every block** (by @mishamyte | PR #1261 | Closes #1259)
 - Desktop: **Free 12 KB of flash by loading the level-up animations from the SD card** (by @mishamyte | PR #1263 | Closes #1262)
 - Desktop: **Consolidated Quick Settings panel on Up** - replaces the old lock menu with a single screen featuring direct Brightness and Volume sliders alongside `BT`, `Dummy`, `Vibro`, `Mute`, `Left`/`Right` hand, and `Stealth` toggles (by @ANTONiO-eagle | PR #1225)
+- NFC: **Fix MIFARE Classic emulation reads failing on the first try: encrypted replies are no longer cut short** (by @mishamyte | PR #1269 | Fixes #1267)
 ## Other changes
 - None yet.
 <br><br>
