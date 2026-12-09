@@ -68,7 +68,7 @@ static FuriHalNfcError furi_hal_nfc_felica_poller_deinit(const FuriHalSpiBusHand
 
 static FuriHalNfcError furi_hal_nfc_felica_listener_init(const FuriHalSpiBusHandle* handle) {
     furi_assert(handle);
-    // Listener deinit writes the boot setup back for later modes
+    // FeliCa emulation is only validated on chip defaults; deinit puts the boot setup back
     st25r3916_direct_cmd(handle, ST25R3916_CMD_SET_DEFAULT);
     st25r3916_write_reg(
         handle,

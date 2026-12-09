@@ -70,29 +70,16 @@ FuriHalNfcError furi_hal_nfc_is_hal_ready(void) {
 }
 
 void furi_hal_nfc_chip_setup(const FuriHalSpiBusHandle* handle) {
-    // Disable internal overheat protection
-    st25r3916_change_test_reg_bits(handle, 0x04, 0x10, 0x10);
-
-    // Increase IO driver strength of MISO and IRQ
+    // Increase IO driver strength of MISO and IRQ, supply range as measured at boot
     st25r3916_change_reg_bits(
         handle,
         ST25R3916_REG_IO_CONF2,
-        ST25R3916_REG_IO_CONF2_io_drv_lvl,
-        ST25R3916_REG_IO_CONF2_io_drv_lvl);
-    if(furi_hal_nfc.supply_3v) {
-        st25r3916_change_reg_bits(
-            handle,
-            ST25R3916_REG_IO_CONF2,
-            ST25R3916_REG_IO_CONF2_sup3V,
-            ST25R3916_REG_IO_CONF2_sup3V_3V);
-    } else {
-        st25r3916_change_reg_bits(
-            handle,
-            ST25R3916_REG_IO_CONF2,
-            ST25R3916_REG_IO_CONF2_sup3V,
-            ST25R3916_REG_IO_CONF2_sup3V_5V);
-    }
-
+        ST25R3916_REG_IO_CONF2_io_drv_lvl | ST25R3916_REG_IO_CONF2_sup3V,
+        ST25R3916_REG_IO_CONF2_io_drv_lvl |
+            (furi_hal_nfc.supply_3v ? ST25R3916_REG_IO_CONF2_sup3V_3V :
+                                      ST25R3916_REG_IO_CONF2_sup3V_5V));
+    // Disable internal overheat protection
+    st25r3916_change_test_reg_bits(handle, 0x04, 0x10, 0x10);
     // Disable MCU CLK
     st25r3916_change_reg_bits(
         handle,
@@ -202,7 +189,7 @@ FuriHalNfcError furi_hal_nfc_init(void) {
         const FuriHalSpiBusHandle* handle = &furi_hal_spi_bus_handle_nfc;
         // Set default state
         st25r3916_direct_cmd(handle, ST25R3916_CMD_SET_DEFAULT);
-        // Increase IO driver strength of MISO and IRQ
+        // Increase IO driver strength of MISO and IRQ, already for the chip ID read
         st25r3916_write_reg(handle, ST25R3916_REG_IO_CONF2, ST25R3916_REG_IO_CONF2_io_drv_lvl);
         // Check chip ID
         uint8_t chip_id = 0;
