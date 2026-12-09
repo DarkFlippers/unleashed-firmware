@@ -22,9 +22,6 @@ typedef struct {
         const char* date,
         const char* body,
         uint16_t scroll_line);
-    uint16_t (*draw_text)(
-        Canvas* canvas,
-        const char* title,
-        const char* text,
-        uint16_t scroll_line);
+    uint16_t (
+        *draw_text)(Canvas* canvas, const char* title, const char* text, uint16_t scroll_line);
 } Sim800SmsPlugin;

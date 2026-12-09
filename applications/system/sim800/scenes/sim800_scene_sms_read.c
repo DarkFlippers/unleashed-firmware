@@ -1,7 +1,8 @@
 #include "../sim800_app_i.h"
 #include "../helpers/sim800_history.h"
 
-static void sim800_sms_read_view_callback(Sim800SmsViewAction action, size_t index, void* context) {
+static void
+    sim800_sms_read_view_callback(Sim800SmsViewAction action, size_t index, void* context) {
     UNUSED(index);
     Sim800App* app = context;
     if(action == Sim800SmsViewActionLeft) {
@@ -15,7 +16,10 @@ static bool sim800_sms_read_confirm_delete(Sim800App* app) {
     char detail[48];
     if(app->sms_full.part_count > 1) {
         snprintf(
-            detail, sizeof(detail), "Remove all %u parts\nfrom SIM?", (unsigned)app->sms_full.part_count);
+            detail,
+            sizeof(detail),
+            "Remove all %u parts\nfrom SIM?",
+            (unsigned)app->sms_full.part_count);
     } else if(furi_string_size(app->sms_full.date) > 0) {
         snprintf(detail, sizeof(detail), "%s", furi_string_get_cstr(app->sms_full.date));
     } else {
@@ -171,7 +175,8 @@ bool sim800_scene_sms_read_on_event(void* context, SceneManagerEvent event) {
         bool all_ok = true;
         char cmd[24];
         for(uint8_t p = 0; p < app->sms_full.part_count; p++) {
-            snprintf(cmd, sizeof(cmd), "AT+CMGD=%lu", (unsigned long)app->sms_full.part_indices[p]);
+            snprintf(
+                cmd, sizeof(cmd), "AT+CMGD=%lu", (unsigned long)app->sms_full.part_indices[p]);
             if(sim800_uart_command(app->uart, cmd, 5000, NULL) != Sim800AtResultOk) {
                 all_ok = false;
             }

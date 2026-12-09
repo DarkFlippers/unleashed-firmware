@@ -63,8 +63,8 @@ static void wheel_input_validate(WheelInputModel* model) {
         return;
     }
     if(model->validator_callback) {
-        model->valid =
-            model->validator_callback(model->value, model->error_message, model->validator_context);
+        model->valid = model->validator_callback(
+            model->value, model->error_message, model->validator_context);
     } else {
         model->valid = true;
     }

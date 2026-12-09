@@ -71,13 +71,11 @@ void desktop_quick_settings_reset(
 }
 
 // A coherent snapshot avoids repeated view locks for Mute and its saved level.
-DesktopQuickSettingsViewModel desktop_quick_settings_snapshot(DesktopQuickSettingsView* quick_settings) {
+DesktopQuickSettingsViewModel
+    desktop_quick_settings_snapshot(DesktopQuickSettingsView* quick_settings) {
     DesktopQuickSettingsViewModel result;
     with_view_model(
-        quick_settings->view,
-        DesktopQuickSettingsViewModel * model,
-        { result = *model; },
-        false);
+        quick_settings->view, DesktopQuickSettingsViewModel * model, { result = *model; }, false);
     return result;
 }
 
@@ -96,8 +94,7 @@ static void desktop_quick_settings_button(
     } else {
         canvas_draw_rframe(canvas, x, y, w, 14, 3);
     }
-    canvas_draw_str_aligned(
-        canvas, x + w / 2 + text_dx, y + 7, AlignCenter, AlignCenter, label);
+    canvas_draw_str_aligned(canvas, x + w / 2 + text_dx, y + 7, AlignCenter, AlignCenter, label);
     canvas_set_color(canvas, ColorBlack);
     if(selected) elements_frame(canvas, x - 1, y - 1, w + 2, 15);
 }
@@ -147,12 +144,12 @@ static void desktop_quick_settings_draw_callback(Canvas* canvas, void* model) {
         {82, 33, 28, 0, "Mute"},
         {53, 49, 25, 0, "Right"},
         {81, 49, 34, 0, "Stealth"}};
-    const bool states[] = {m->bluetooth, m->dummy, m->vibro, m->volume == 0, m->left_hand, m->stealth};
+    const bool states[] = {
+        m->bluetooth, m->dummy, m->vibro, m->volume == 0, m->left_hand, m->stealth};
     for(size_t i = 0; i < COUNT_OF(buttons); ++i) {
         const unsigned index = DesktopQuickSettingsIndexBluetooth + i;
-        const char* label = (index == DesktopQuickSettingsIndexHand && m->left_hand) ?
-                                "Left" :
-                                buttons[i].text;
+        const char* label =
+            (index == DesktopQuickSettingsIndexHand && m->left_hand) ? "Left" : buttons[i].text;
         desktop_quick_settings_button(
             canvas,
             buttons[i].x,
@@ -248,7 +245,8 @@ static bool desktop_quick_settings_input_callback(InputEvent* event, void* conte
                             model->volume = model->restore_volume;
                         }
                     } else {
-                        bool* state = (bool*)((unsigned char*)model + quick_toggle_offsets[button]);
+                        bool* state =
+                            (bool*)((unsigned char*)model + quick_toggle_offsets[button]);
                         *state = !*state;
                     }
                     desktop_event = quick_toggle_events[button];

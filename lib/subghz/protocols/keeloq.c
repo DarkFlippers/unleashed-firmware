@@ -44,7 +44,7 @@
 #define KEELOQ_DEA_MIO_MATCH_MASK  0x0FFu
 // Both OVR bits set - what a remote created from scratch gets, and what every capture this
 // was originally built from carried
-#define KEELOQ_DEA_MIO_OVR_SET 0xC00u
+#define KEELOQ_DEA_MIO_OVR_SET     0xC00u
 
 // Stilmatic (R-Tech, Grow Swing, other rebrands) discriminator: 12-bit serial by default,
 // with 8-bit and 10-bit rebrands also seen in the wild. The decoder matches the low 8 bits

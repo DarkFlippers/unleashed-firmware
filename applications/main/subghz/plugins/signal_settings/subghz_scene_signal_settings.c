@@ -329,7 +329,9 @@ static void
         submenu_called = 1;
         byte_input_open = true;
         furi_string_printf(
-            byte_input_text, "Enter %i-bits counter in HEX", subghz_block_generic_global.cnt_length_bit);
+            byte_input_text,
+            "Enter %i-bits counter in HEX",
+            subghz_block_generic_global.cnt_length_bit);
 
         // Setup byte_input view
         ByteInput* byte_input = subghz->byte_input;
@@ -350,7 +352,9 @@ static void
         submenu_called = 2;
         byte_input_open = true;
         furi_string_printf(
-            byte_input_text, "Enter %i-bits button in HEX", subghz_block_generic_global.btn_length_bit);
+            byte_input_text,
+            "Enter %i-bits button in HEX",
+            subghz_block_generic_global.btn_length_bit);
 
         // Setup byte_input view
         ByteInput* byte_input = subghz->byte_input;
@@ -475,9 +479,8 @@ void subghz_scene_signal_settings_on_enter(void* context) {
     SubGhzProtocolDecoderBase* decoder = subghz->txrx->decoder_result;
 
     // deserialize and decode loaded subghz file and push data to subghz_block_generic_global variable
-    if(decoder &&
-       subghz_protocol_decoder_base_deserialize(decoder, subghz->txrx->fff_data) ==
-           SubGhzProtocolStatusOk) {
+    if(decoder && subghz_protocol_decoder_base_deserialize(decoder, subghz->txrx->fff_data) ==
+                      SubGhzProtocolStatusOk) {
         subghz_protocol_decoder_base_get_string(decoder, tmp_text);
     } else {
         FURI_LOG_E(TAG, "Cant deserialize this subghz file");
