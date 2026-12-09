@@ -61,6 +61,7 @@ NfcApp* nfc_app_alloc(void) {
     instance->slix_unlock = slix_unlock_alloc();
     instance->mfc_key_cache = mf_classic_key_cache_alloc();
     instance->nfc_supported_cards = nfc_supported_cards_alloc(instance->api_resolver);
+    instance->trace_mode = nfc_trace_mode_load();
 
     // Nfc device
     instance->nfc_device = nfc_device_alloc();

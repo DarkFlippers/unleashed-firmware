@@ -1,5 +1,5 @@
 ## Main changes
-- Current API: 88.31
+- Current API: 88.32
 - Apps: Build tag (**8dec2026**) - **Check out more Apps updates and fixes by following** [this link](https://github.com/xMasterX/all-the-plugins/commits/dev)
 - GUI: Add reusable `WheelInput` big-digit numeric picker module to firmware API
 - SubGHz: Add manual frequency entry in Read Config (Debug) and frequency/modulation editing in Signal Settings
@@ -11,6 +11,7 @@
 - Desktop: **Free 12 KB of flash by loading the level-up animations from the SD card** (by @mishamyte | PR #1263 | Closes #1262)
 - Desktop: **Consolidated Quick Settings panel on Up** - replaces the old lock menu with a single screen featuring direct Brightness and Volume sliders alongside `BT`, `Dummy`, `Vibro`, `Mute`, `Left`/`Right` hand, and `Stealth` toggles (by @ANTONiO-eagle | PR #1225)
 - NFC: **Fix MIFARE Classic emulation reads failing on the first try: encrypted replies are no longer cut short** (by @mishamyte | PR #1269 | Fixes #1267)
+- NFC: **Save emulation sessions as Proxmark3 `.trace` files** (NFC > Debug > Emulation Trace, while Debug is on) (by @mishamyte | PR #1266 | Closes #1265)
 ## Other changes
 - None yet.
 <br><br>
