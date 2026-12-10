@@ -6,6 +6,8 @@
 #include <stream/stream.h>
 #include <stream/buffered_file_stream.h>
 
+#define TAG "Mfkey32Logger"
+
 #define MFKEY32_LOGGER_MAX_NONCES_SAVED (100)
 
 typedef struct {
@@ -28,6 +30,7 @@ struct Mfkey32Logger {
     Mfkey32LoggerParams_t params_arr;
     size_t nonces_saves;
     size_t params_collected;
+    size_t nonces_dropped;
     MfClassicAuthContext attempt;
     bool attempt_pending;
 };
@@ -98,6 +101,8 @@ void mfkey32_logger_add_nonce(Mfkey32Logger* instance, MfClassicAuthContext* aut
         };
         Mfkey32LoggerParams_push_back(instance->params_arr, params);
         instance->nonces_saves++;
+    } else if(!nonce_added) {
+        instance->nonces_dropped++;
     }
 }
 
@@ -105,7 +110,7 @@ void mfkey32_logger_add_attempt(Mfkey32Logger* instance, const MfClassicAuthCont
     furi_assert(instance);
     furi_assert(auth_context);
 
-    // No success came for the previous attempt between the two, so its key did not match
+    // The listener reports a success in the same handler call, so a still-held attempt failed
     mfkey32_logger_flush_attempt(instance);
     instance->attempt = *auth_context;
     instance->attempt_pending = true;
@@ -163,7 +168,7 @@ bool mfkey32_logger_save_params(Mfkey32Logger* instance, const char* path) {
                 params->nt1,
                 params->nr1,
                 params->ar1);
-            if(!stream_write_string(stream, temp_str)) {
+            if(stream_write_string(stream, temp_str) != furi_string_size(temp_str)) {
                 params_write_success = false;
                 break;
             }
@@ -173,8 +178,17 @@ bool mfkey32_logger_save_params(Mfkey32Logger* instance, const char* path) {
         params_saved = true;
     } while(false);
 
+    if(instance->nonces_dropped) {
+        FURI_LOG_W(
+            TAG,
+            "%zu nonces dropped past the %d-pair cap",
+            instance->nonces_dropped,
+            MFKEY32_LOGGER_MAX_NONCES_SAVED);
+    }
+
     furi_string_free(temp_str);
-    buffered_file_stream_close(stream);
+    // The cache holds the tail: a failed write of it shows only here
+    if(!buffered_file_stream_close(stream)) params_saved = false;
     stream_free(stream);
     furi_record_close(RECORD_STORAGE);
 

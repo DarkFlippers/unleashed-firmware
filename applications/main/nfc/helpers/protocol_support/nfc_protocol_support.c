@@ -1109,8 +1109,8 @@ static bool
     return consumed;
 }
 
-// Only MIFARE Classic emulation allocates the logger. Call with the listener stopped: its
-// callback writes to the logger from the NFC thread.
+// NULL unless MIFARE Classic emulation allocated it. Call with the listener stopped: its
+// callback writes here from the NFC thread.
 static void nfc_protocol_support_emulate_save_mfkey32_log(NfcApp* instance) {
     if(!instance->mfkey32_logger) return;
 
@@ -1412,7 +1412,7 @@ static bool nfc_protocol_support_scene_rpc_on_event(NfcApp* instance, SceneManag
             }
             rpc_system_app_confirm(instance->rpc_ctx, success);
         } else if(event.event == NfcCustomEventRpcExit) {
-            // Saved before the OK: a host reads the .shd and the MFKey log as soon as it has it
+            // Stop and save first: a host may read the .shd and the MFKey log once it has the OK
             if(instance->rpc_state == NfcRpcStateEmulating) {
                 nfc_protocol_support_scene_emulate_stop_listener(instance);
                 instance->rpc_state = NfcRpcStateIdle;

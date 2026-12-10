@@ -148,7 +148,10 @@ static MfClassicListenerCommand
             buff, instance->auth_context.ar.data, sizeof(MfClassicNr), sizeof(MfClassicAr));
 
         if(instance->callback) {
-            instance->mfc_event.type = MfClassicListenerEventTypeAuthContextPartCollected,
+            instance->mfc_event.type =
+                (instance->comm_state == MfClassicListenerCommStateEncrypted) ?
+                    MfClassicListenerEventTypeAuthContextNestedPartCollected :
+                    MfClassicListenerEventTypeAuthContextPartCollected;
             instance->mfc_event_data.auth_context = instance->auth_context;
             instance->callback(instance->generic_event, instance->context);
         }

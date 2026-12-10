@@ -11,6 +11,9 @@ typedef struct MfClassicListener MfClassicListener;
 typedef enum {
     MfClassicListenerEventTypeAuthContextPartCollected,
     MfClassicListenerEventTypeAuthContextFullCollected,
+    /** PartCollected for a nested auth: its nt goes out encrypted, so a reader whose key differs
+     * from the dump's answers another nt and MFKey32 cannot use the attempt */
+    MfClassicListenerEventTypeAuthContextNestedPartCollected,
 } MfClassicListenerEventType;
 
 typedef union {
