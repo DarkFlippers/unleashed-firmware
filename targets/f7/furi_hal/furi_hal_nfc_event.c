@@ -80,6 +80,11 @@ FuriHalNfcEvent furi_hal_nfc_wait_event_common(uint32_t timeout_ms) {
             if(irq & ST25R3916_IRQ_MASK_WU_F) {
                 event |= FuriHalNfcEventListenerActive;
             }
+            // Set masked too, for every frame the chip handles: only taken when asked for
+            if((irq & ST25R3916_IRQ_MASK_RXE_PTA) &&
+               furi_hal_nfc_iso14443a_listener_is_unanswered_rx()) {
+                event |= FuriHalNfcEventRxUnanswered;
+            }
         }
         if(event_flag & FuriHalNfcEventInternalTypeTimerFwtExpired) {
             event |= FuriHalNfcEventTimerFwtExpired;

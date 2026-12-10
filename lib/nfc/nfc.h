@@ -239,6 +239,7 @@ typedef enum {
     NfcTraceEventTypeRx, /**< A frame was received by this device. */
     NfcTraceEventTypeTx, /**< A frame was transmitted by this device. */
     NfcTraceEventTypeActivated, /**< Listener: the chip answered ISO14443-3A anticollision by itself, with the UID (4 or 7 bytes, as sent), ATQA[2] and SAK in the frame. */
+    NfcTraceEventTypeRxUnanswered, /**< ISO14443-3A listener: a reader frame the chip left unanswered outside ACTIVE (HALT or REQA while halted, 40(7)). An unlisted 7-bit frame may come as 8 bits. */
 } NfcTraceEventType;
 
 /**

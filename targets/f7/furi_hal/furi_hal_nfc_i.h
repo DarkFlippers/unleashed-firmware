@@ -159,6 +159,13 @@ bool furi_hal_nfc_event_wait_for_specific_irq(
 FuriHalNfcEvent furi_hal_nfc_wait_event_common(uint32_t timeout_ms);
 
 /**
+ * @brief Check whether the ISO14443-3A listener currently reports unanswered frames.
+ *
+ * @returns true if the end of every frame outside ACTIVE raises an IRQ.
+ */
+bool furi_hal_nfc_iso14443a_listener_is_unanswered_rx(void);
+
+/**
  * @brief Start reception in listener mode.
  *
  * This function is common to all technologies.

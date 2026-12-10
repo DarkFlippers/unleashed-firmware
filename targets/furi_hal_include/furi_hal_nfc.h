@@ -56,6 +56,8 @@ typedef enum {
         (1U << 12), /**< User has requested to abort current operation. */
     FuriHalNfcEventListenerTick =
         (1U << 13), /**< Time to transmit again, for a technology that talks unprompted. */
+    FuriHalNfcEventRxUnanswered =
+        (1U << 14), /**< ISO14443-3A listener: a frame outside ACTIVE got no answer. */
 } FuriHalNfcEvent;
 
 /**
@@ -465,6 +467,19 @@ void furi_hal_nfc_iso14443a_listener_set_raw_rx_parity(bool enable);
  * @returns true if each received byte is followed by its parity bit.
  */
 bool furi_hal_nfc_iso14443a_listener_is_raw_rx_parity(void);
+
+/**
+ * @brief Report the reader frames the chip takes and leaves unanswered in listener mode.
+ *
+ * Outside ACTIVE the chip runs the anticollision by itself and drops any other frame without
+ * an answer: a HALT or a REQA sent to a halted card, a magic-card probe such as 40(7). Enabled,
+ * each such frame raises FuriHalNfcEventRxUnanswered once it has left the chip in IDLE or
+ * HALT, and furi_hal_nfc_listener_rx() reads it. The chip reads a 7-bit frame as 8 bits, the
+ * last one 0. Takes effect at the next wait for an event.
+ *
+ * @param[in] enable true to report unanswered frames.
+ */
+void furi_hal_nfc_iso14443a_listener_set_unanswered_rx(bool enable);
 
 /**
  * @brief Transmit ISO14443 (Type A) frame with custom parity bits in listener mode.
