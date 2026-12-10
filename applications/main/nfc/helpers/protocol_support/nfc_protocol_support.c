@@ -1109,6 +1109,20 @@ static bool
     return consumed;
 }
 
+// Only MIFARE Classic emulation allocates the logger. Call with the listener stopped: its
+// callback writes to the logger from the NFC thread.
+static void nfc_protocol_support_emulate_save_mfkey32_log(NfcApp* instance) {
+    if(!instance->mfkey32_logger) return;
+
+    mfkey32_logger_flush_attempt(instance->mfkey32_logger);
+    if(mfkey32_logger_get_params_num(instance->mfkey32_logger) > 0 &&
+       !mfkey32_logger_save_params(instance->mfkey32_logger, NFC_APP_MFKEY32_LOGS_FILE_PATH)) {
+        FURI_LOG_E(TAG, "Failed to save the MFKey log");
+    }
+    mfkey32_logger_free(instance->mfkey32_logger);
+    instance->mfkey32_logger = NULL;
+}
+
 static void nfc_protocol_support_scene_emulate_stop_listener(NfcApp* instance) {
     // on_enter returns at the failure gate without allocating one, and nfc_listener_stop()
     // furi_checks its argument.
@@ -1119,6 +1133,7 @@ static void nfc_protocol_support_scene_emulate_stop_listener(NfcApp* instance) {
 
     nfc_listener_stop(instance->listener);
     nfc_protocol_support_trace_stop(instance);
+    nfc_protocol_support_emulate_save_mfkey32_log(instance);
 
     const NfcProtocol protocol = nfc_device_get_protocol(instance->nfc_device);
 
@@ -1397,6 +1412,11 @@ static bool nfc_protocol_support_scene_rpc_on_event(NfcApp* instance, SceneManag
             }
             rpc_system_app_confirm(instance->rpc_ctx, success);
         } else if(event.event == NfcCustomEventRpcExit) {
+            // Saved before the OK: a host reads the .shd and the MFKey log as soon as it has it
+            if(instance->rpc_state == NfcRpcStateEmulating) {
+                nfc_protocol_support_scene_emulate_stop_listener(instance);
+                instance->rpc_state = NfcRpcStateIdle;
+            }
             rpc_system_app_confirm(instance->rpc_ctx, true);
             scene_manager_stop(instance->scene_manager);
             view_dispatcher_stop(instance->view_dispatcher);

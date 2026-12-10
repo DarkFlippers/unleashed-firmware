@@ -28,6 +28,8 @@ struct Mfkey32Logger {
     Mfkey32LoggerParams_t params_arr;
     size_t nonces_saves;
     size_t params_collected;
+    MfClassicAuthContext attempt;
+    bool attempt_pending;
 };
 
 Mfkey32Logger* mfkey32_logger_alloc(uint32_t cuid) {
@@ -97,6 +99,30 @@ void mfkey32_logger_add_nonce(Mfkey32Logger* instance, MfClassicAuthContext* aut
         Mfkey32LoggerParams_push_back(instance->params_arr, params);
         instance->nonces_saves++;
     }
+}
+
+void mfkey32_logger_add_attempt(Mfkey32Logger* instance, const MfClassicAuthContext* auth_context) {
+    furi_assert(instance);
+    furi_assert(auth_context);
+
+    // No success came for the previous attempt between the two, so its key did not match
+    mfkey32_logger_flush_attempt(instance);
+    instance->attempt = *auth_context;
+    instance->attempt_pending = true;
+}
+
+void mfkey32_logger_attempt_succeeded(Mfkey32Logger* instance) {
+    furi_assert(instance);
+
+    instance->attempt_pending = false;
+}
+
+void mfkey32_logger_flush_attempt(Mfkey32Logger* instance) {
+    furi_assert(instance);
+
+    if(!instance->attempt_pending) return;
+    instance->attempt_pending = false;
+    mfkey32_logger_add_nonce(instance, &instance->attempt);
 }
 
 size_t mfkey32_logger_get_params_num(Mfkey32Logger* instance) {
