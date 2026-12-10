@@ -56,6 +56,8 @@ typedef enum {
         (1U << 12), /**< User has requested to abort current operation. */
     FuriHalNfcEventListenerTick =
         (1U << 13), /**< Time to transmit again, for a technology that talks unprompted. */
+    FuriHalNfcEventRxUnanswered =
+        (1U << 14), /**< ISO14443-3A listener, if enabled: a frame outside ACTIVE got no answer. */
 } FuriHalNfcEvent;
 
 /**
@@ -440,8 +442,8 @@ FuriHalNfcError furi_hal_nfc_iso14443a_listener_set_col_res_data(
  * @brief Get the cycle counter value latched by the last NFC IRQ.
  *
  * The IRQ line rises at the first chip interrupt of a batch and stays high until the batch is
- * read: this is the frame end after a lone RXE or TXE, but its start when RXS and RXE share
- * a batch. Free of the worker thread's wake-up latency either way.
+ * read: this is the frame end after a lone RXE, RXE_PTA or TXE, but its start when RXS and the
+ * frame end share a batch. Free of the worker thread's wake-up latency either way.
  *
  * @returns DWT cycle counter value at the last rising edge of the NFC IRQ line.
  */
@@ -465,6 +467,19 @@ void furi_hal_nfc_iso14443a_listener_set_raw_rx_parity(bool enable);
  * @returns true if each received byte is followed by its parity bit.
  */
 bool furi_hal_nfc_iso14443a_listener_is_raw_rx_parity(void);
+
+/**
+ * @brief Report the reader frames the chip receives and leaves unanswered in listener mode.
+ *
+ * Outside ACTIVE the chip runs the anticollision by itself and drops any other frame without
+ * an answer: a HALT or a REQA sent to a halted card, a magic-card probe such as 40(7). Enabled,
+ * each such frame that leaves the chip in IDLE or HALT raises FuriHalNfcEventRxUnanswered, and
+ * furi_hal_nfc_listener_rx() reads it. A 7-bit frame reads as 8 bits, bit 8 = 0. Costs an IRQ
+ * for every anticollision frame too. Takes effect at the next wait for an event.
+ *
+ * @param[in] enable true to report unanswered frames.
+ */
+void furi_hal_nfc_iso14443a_listener_set_unanswered_rx(bool enable);
 
 /**
  * @brief Transmit ISO14443 (Type A) frame with custom parity bits in listener mode.

@@ -52,6 +52,7 @@ static void nfc_trace_writer_callback(const NfcTraceEvent* event, void* context)
     NfcTraceRecordType type;
     switch(event->type) {
     case NfcTraceEventTypeRx:
+    case NfcTraceEventTypeRxUnanswered:
         type = NfcTraceRecordTypeReaderFrame;
         break;
     case NfcTraceEventTypeTx:
@@ -70,7 +71,8 @@ static void nfc_trace_writer_callback(const NfcTraceEvent* event, void* context)
         instance->oversized++;
         return;
     }
-    if(type == NfcTraceRecordTypeReaderFrame && instance->raw_rx_parity && !event->parity &&
+    // Unanswered frames come outside ACTIVE, where parity is never kept: not the Active* loss
+    if(event->type == NfcTraceEventTypeRx && instance->raw_rx_parity && !event->parity &&
        bits >= 8U) {
         instance->no_parity++;
     }

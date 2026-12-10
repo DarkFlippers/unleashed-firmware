@@ -239,6 +239,7 @@ typedef enum {
     NfcTraceEventTypeRx, /**< A frame was received by this device. */
     NfcTraceEventTypeTx, /**< A frame was transmitted by this device. */
     NfcTraceEventTypeActivated, /**< Listener: the chip answered ISO14443-3A anticollision by itself, with the UID (4 or 7 bytes, as sent), ATQA[2] and SAK in the frame. */
+    NfcTraceEventTypeRxUnanswered, /**< ISO14443-3A listener: a reader frame the chip took outside ACTIVE and left unanswered, never seen by the listener: a HLTA or REQA to a halted card, 40(7). Parity false. REQA, WUPA, 40(7), 20(7) come as 7 bits; another 7-bit frame may come as 8 bits, bit 8 = 0. Best effort: back-to-back frames may merge, so a missing frame proves nothing. */
 } NfcTraceEventType;
 
 /**
@@ -269,8 +270,8 @@ typedef struct {
  * @brief Frame trace callback.
  *
  * Runs in the NFC worker thread, in time order, with a received frame reported once the reply
- * to it is sent. The next reader frame may already be arriving: it must not block, allocate or
- * touch storage.
+ * to it is sent, an unanswered one at once. The next reader frame may already be arriving: it
+ * must not block, allocate or touch storage.
  *
  * @param[in] event pointer to the event; it and its frame are valid only during the call.
  * @param[in] context pointer to a user-specific context.
@@ -283,6 +284,9 @@ typedef void (*NfcTraceCallback)(const NfcTraceEvent* event, void* context);
  * With NfcTraceFlagIso14443aRawRxParity the chip keeps the reader's parity bits once its own
  * anticollision is done, except in a session a WUPA woke from HALT: there the chip goes deaf
  * after the first transparent TX until the field drops. Such frames come with parity false.
+ *
+ * An ISO14443-3A listener also reports the frames its chip leaves unanswered, at the cost of a
+ * worker wake-up for each anticollision frame the chip answers by itself.
  *
  * May only be called while the instance is not running. Replaces any previous callback.
  *

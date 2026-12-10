@@ -1,5 +1,5 @@
 entry,status,name,type,params
-Version,+,88.32,,
+Version,+,88.33,,
 Header,+,applications/drivers/subghz/cc1101_ext/cc1101_ext_interconnect.h,,
 Header,+,applications/services/applications.h,,
 Header,+,applications/services/bt/bt_service/bt.h,,
@@ -1665,6 +1665,7 @@ Function,+,furi_hal_nfc_is_hal_ready,FuriHalNfcError,
 Function,-,furi_hal_nfc_iso14443a_listener_is_raw_rx_parity,_Bool,
 Function,+,furi_hal_nfc_iso14443a_listener_set_col_res_data,FuriHalNfcError,"uint8_t*, uint8_t, uint8_t*, uint8_t"
 Function,-,furi_hal_nfc_iso14443a_listener_set_raw_rx_parity,void,_Bool
+Function,-,furi_hal_nfc_iso14443a_listener_set_unanswered_rx,void,_Bool
 Function,+,furi_hal_nfc_iso14443a_listener_tx_custom_parity,FuriHalNfcError,"const uint8_t*, const uint8_t*, size_t"
 Function,+,furi_hal_nfc_iso14443a_poller_trx_short_frame,FuriHalNfcError,FuriHalNfcaShortFrame
 Function,+,furi_hal_nfc_iso14443a_poller_tx_custom_parity,FuriHalNfcError,"const uint8_t*, size_t"

@@ -19,6 +19,18 @@
 // UID as the chip sends it (4 or 7 bytes), ATQA and SAK
 #define NFC_TRACE_COL_RES_MAX (10U)
 
+// From RXS to the end of an unanswered frame, in 64 MHz cycles: 7 bits took 50-60 us, 8 bits
+// with parity 78 us (PM3 reader). Shorter than the minimum means the stamps raced
+#define NFC_TRACE_SHORT_FRAME_MIN_CYCLES (40U * 64U)
+#define NFC_TRACE_SHORT_FRAME_MAX_CYCLES (66U * 64U)
+
+// Known 7-bit frames, for when the timing is lost (REQA's RXS and end share one IRQ edge 3 times
+// in 4): REQA, WUPA and the magic-card wake-ups
+#define NFC_TRACE_REQA        (0x26U)
+#define NFC_TRACE_WUPA        (0x52U)
+#define NFC_TRACE_MAGIC_WUPC1 (0x40U)
+#define NFC_TRACE_GDM_WUPC1   (0x20U)
+
 #define BITS_IN_BYTE (8U)
 
 #define NFC_FELICA_LISTENER_RESPONSE_TIME_A_FC (512 * 64)
@@ -158,6 +170,49 @@ static void
     nfc_trace(instance, NfcTraceEventTypeTx, frame, parity, start, end);
 }
 
+// Sets trace_rx_start and trace_rx_end. RXS and the end shared one IRQ edge, stamped at RXS: the
+// end can only be now. Returns whether start and end come from separate IRQ edges
+static bool nfc_trace_rx_span(Nfc* instance, FuriHalNfcEvent event) {
+    const bool shared_edge = event & FuriHalNfcEventRxStart;
+    instance->trace_rx_end = shared_edge ? DWT->CYCCNT : nfc_trace_time(instance);
+    // ISO15693 reports no RX start
+    if(!instance->trace_rx_started) instance->trace_rx_start = instance->trace_rx_end;
+    const bool timed = instance->trace_rx_started && !shared_edge;
+    instance->trace_rx_started = false;
+    return timed;
+}
+
+// The chip reads a 7-bit frame as 8 bits, bit 8 = 0: only its duration tells, when timed
+static bool nfc_trace_short_frame(uint8_t command, bool timed, uint32_t duration) {
+    if(command & 0x80U) return false;
+    if(command == NFC_TRACE_REQA || command == NFC_TRACE_WUPA ||
+       command == NFC_TRACE_MAGIC_WUPC1 || command == NFC_TRACE_GDM_WUPC1) {
+        return true;
+    }
+    return timed && duration >= NFC_TRACE_SHORT_FRAME_MIN_CYCLES &&
+           duration < NFC_TRACE_SHORT_FRAME_MAX_CYCLES;
+}
+
+static void nfc_trace_rx_unanswered(Nfc* instance, FuriHalNfcEvent event) {
+    const bool timed = nfc_trace_rx_span(instance, event);
+    // Not into rx_buffer: a failed RxEnd read hands the listener whatever is left there
+    uint8_t data[NFC_MAX_BUFFER_SIZE];
+    size_t bits = 0;
+    if(furi_hal_nfc_listener_rx(data, sizeof(data), &bits) != FuriHalNfcErrorNone) return;
+    const uint32_t duration = instance->trace_rx_end - instance->trace_rx_start;
+    if(bits == BITS_IN_BYTE && nfc_trace_short_frame(data[0], timed, duration)) {
+        bits = BITS_IN_BYTE - 1U;
+    }
+    bit_buffer_copy_bits(instance->trace_frame, data, bits);
+    nfc_trace(
+        instance,
+        NfcTraceEventTypeRxUnanswered,
+        instance->trace_frame,
+        false,
+        instance->trace_rx_start,
+        instance->trace_rx_end);
+}
+
 typedef bool (*NfcWorkerPollerStateHandler)(Nfc* instance);
 
 static const FuriHalNfcTech nfc_tech_table[NfcModeNum][NfcTechNum] = {
@@ -212,6 +267,7 @@ static int32_t nfc_worker_listener(void* context) {
     furi_hal_nfc_event_start();
     furi_hal_nfc_iso14443a_listener_set_raw_rx_parity(
         instance->trace_callback && (instance->trace_flags & NfcTraceFlagIso14443aRawRxParity));
+    furi_hal_nfc_iso14443a_listener_set_unanswered_rx(instance->trace_callback != NULL);
 
     NfcEventData event_data = {};
     event_data.buffer = bit_buffer_alloc(NFC_MAX_BUFFER_SIZE);
@@ -232,6 +288,9 @@ static int32_t nfc_worker_listener(void* context) {
         if(event & FuriHalNfcEventFieldOn) {
             nfc_event.type = NfcEventTypeFieldOn;
             instance->callback(nfc_event, instance->context);
+        }
+        if(event & FuriHalNfcEventRxUnanswered) {
+            nfc_trace_rx_unanswered(instance, event);
         }
         if(event & FuriHalNfcEventFieldOff) {
             nfc_event.type = NfcEventTypeFieldOff;
@@ -269,12 +328,7 @@ static int32_t nfc_worker_listener(void* context) {
                                      (instance->rx_bits % (BITS_IN_BYTE + 1)) == 0;
             nfc_rx_decode(instance, event_data.buffer, with_parity);
             if(instance->trace_callback) {
-                // RXS and RXE shared one IRQ edge, stamped at RXS: the end can only be now
-                instance->trace_rx_end =
-                    (event & FuriHalNfcEventRxStart) ? DWT->CYCCNT : nfc_trace_time(instance);
-                // ISO15693 reports no RX start
-                if(!instance->trace_rx_started) instance->trace_rx_start = instance->trace_rx_end;
-                instance->trace_rx_started = false;
+                nfc_trace_rx_span(instance, event);
                 instance->trace_rx_parity = with_parity;
                 // A failed read leaves the previous frame in rx_buffer
                 instance->trace_rx_pending = (rx_error == FuriHalNfcErrorNone);
@@ -299,6 +353,7 @@ static int32_t nfc_worker_listener(void* context) {
     }
 
     furi_hal_nfc_iso14443a_listener_set_raw_rx_parity(false);
+    furi_hal_nfc_iso14443a_listener_set_unanswered_rx(false);
     furi_hal_nfc_reset_mode();
     instance->config_state = NfcConfigurationStateIdle;
 

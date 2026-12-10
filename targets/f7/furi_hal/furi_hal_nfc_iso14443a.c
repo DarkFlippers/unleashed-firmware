@@ -37,6 +37,36 @@ bool furi_hal_nfc_iso14443a_listener_is_raw_rx_parity(void) {
     return iso14443_3a_raw_rx_parity_active;
 }
 
+#define FURI_HAL_NFC_ISO14443A_LISTENER_IRQS                                       \
+    (ST25R3916_IRQ_MASK_FWL | ST25R3916_IRQ_MASK_TXE | ST25R3916_IRQ_MASK_RXS |    \
+     ST25R3916_IRQ_MASK_RXE | ST25R3916_IRQ_MASK_PAR | ST25R3916_IRQ_MASK_CRC |    \
+     ST25R3916_IRQ_MASK_ERR1 | ST25R3916_IRQ_MASK_ERR2 | ST25R3916_IRQ_MASK_NRE |  \
+     ST25R3916_IRQ_MASK_EON | ST25R3916_IRQ_MASK_EOF | ST25R3916_IRQ_MASK_WU_A_X | \
+     ST25R3916_IRQ_MASK_WU_A)
+
+// requested: lib/nfc's wish, any tech; active: RXE_PTA unmasked here and reported as an event
+static bool iso14443_3a_unanswered_rx_requested = false;
+static bool iso14443_3a_unanswered_rx_active = false;
+
+static void furi_hal_nfc_iso14443a_listener_apply_unanswered_rx(
+    const FuriHalSpiBusHandle* handle,
+    bool enable) {
+    if(enable == iso14443_3a_unanswered_rx_active) return;
+    // The mask only gates the IRQ line: the chip handles the frames the same either way
+    st25r3916_mask_irq(
+        handle,
+        ~(FURI_HAL_NFC_ISO14443A_LISTENER_IRQS | (enable ? ST25R3916_IRQ_MASK_RXE_PTA : 0)));
+    iso14443_3a_unanswered_rx_active = enable;
+}
+
+void furi_hal_nfc_iso14443a_listener_set_unanswered_rx(bool enable) {
+    iso14443_3a_unanswered_rx_requested = enable;
+}
+
+bool furi_hal_nfc_iso14443a_listener_is_unanswered_rx(void) {
+    return iso14443_3a_unanswered_rx_active;
+}
+
 static FuriHalNfcError furi_hal_nfc_iso14443a_common_init(const FuriHalSpiBusHandle* handle) {
     // Common NFC-A settings, 106 kbps
 
@@ -111,16 +141,11 @@ static FuriHalNfcError furi_hal_nfc_iso14443a_listener_init(const FuriHalSpiBusH
     st25r3916_write_reg(handle, ST25R3916_REG_MASK_RX_TIMER, 0x02);
 
     st25r3916_direct_cmd(handle, ST25R3916_CMD_STOP);
-    uint32_t interrupts =
-        (ST25R3916_IRQ_MASK_FWL | ST25R3916_IRQ_MASK_TXE | ST25R3916_IRQ_MASK_RXS |
-         ST25R3916_IRQ_MASK_RXE | ST25R3916_IRQ_MASK_PAR | ST25R3916_IRQ_MASK_CRC |
-         ST25R3916_IRQ_MASK_ERR1 | ST25R3916_IRQ_MASK_ERR2 | ST25R3916_IRQ_MASK_NRE |
-         ST25R3916_IRQ_MASK_EON | ST25R3916_IRQ_MASK_EOF | ST25R3916_IRQ_MASK_WU_A_X |
-         ST25R3916_IRQ_MASK_WU_A);
     // Clear interrupts
     st25r3916_get_irq(handle);
     // Enable interrupts
-    st25r3916_mask_irq(handle, ~interrupts);
+    st25r3916_mask_irq(handle, ~FURI_HAL_NFC_ISO14443A_LISTENER_IRQS);
+    iso14443_3a_unanswered_rx_active = false;
     // Enable auto collision resolution
     st25r3916_clear_reg_bits(
         handle, ST25R3916_REG_PASSIVE_TARGET, ST25R3916_REG_PASSIVE_TARGET_d_106_ac_a);
@@ -131,6 +156,8 @@ static FuriHalNfcError furi_hal_nfc_iso14443a_listener_init(const FuriHalSpiBusH
 
 static FuriHalNfcError furi_hal_nfc_iso14443a_listener_deinit(const FuriHalSpiBusHandle* handle) {
     furi_hal_nfc_iso14443a_listener_apply_raw_rx_parity(handle, false);
+    // Other modes must not report RXE_PTA; furi_hal_nfc_low_power_mode_stop() re-masks it
+    iso14443_3a_unanswered_rx_active = false;
 
     if(iso14443_3a_signal) {
         iso14443_3a_signal_free(iso14443_3a_signal);
@@ -140,9 +167,29 @@ static FuriHalNfcError furi_hal_nfc_iso14443a_listener_deinit(const FuriHalSpiBu
     return FuriHalNfcErrorNone;
 }
 
+static uint8_t furi_hal_nfc_iso14443a_listener_pta_state(const FuriHalSpiBusHandle* handle) {
+    uint8_t pta_state = 0;
+    st25r3916_read_reg(handle, ST25R3916_REG_PASSIVE_TARGET_STATUS, &pta_state);
+    return pta_state & ST25R3916_REG_PASSIVE_TARGET_STATUS_pta_state_mask;
+}
+
 static FuriHalNfcEvent furi_hal_nfc_iso14443_3a_listener_wait_event(uint32_t timeout_ms) {
-    FuriHalNfcEvent event = furi_hal_nfc_wait_event_common(timeout_ms);
     const FuriHalSpiBusHandle* handle = &furi_hal_spi_bus_handle_nfc;
+    furi_hal_nfc_iso14443a_listener_apply_unanswered_rx(
+        handle, iso14443_3a_unanswered_rx_requested);
+    FuriHalNfcEvent event = furi_hal_nfc_wait_event_common(timeout_ms);
+
+    if(event & FuriHalNfcEventRxUnanswered) {
+        // RXE_PTA also ends the frames the chip answers: keep those that left it in IDLE or HALT.
+        // Activated or a listener frame in this batch means ACTIVE: no state read
+        const bool active = event & (FuriHalNfcEventListenerActive | FuriHalNfcEventRxEnd);
+        const uint8_t pta_state = active ? ST25R3916_REG_PASSIVE_TARGET_STATUS_pta_st_active :
+                                           furi_hal_nfc_iso14443a_listener_pta_state(handle);
+        if(pta_state != ST25R3916_REG_PASSIVE_TARGET_STATUS_pta_st_idle &&
+           pta_state != ST25R3916_REG_PASSIVE_TARGET_STATUS_pta_st_halt) {
+            event &= ~FuriHalNfcEventRxUnanswered;
+        }
+    }
 
     if(event & FuriHalNfcEventListenerActive) {
         st25r3916_set_reg_bits(
@@ -151,10 +198,8 @@ static FuriHalNfcEvent furi_hal_nfc_iso14443_3a_listener_wait_event(uint32_t tim
             // Woken from HALT (Active*), the chip silently drops the first frame after a
             // transparent TX when it does not check parity, and stops receiving until field off.
             // Checking parity only around the TX does not help
-            uint8_t pta_state = 0;
-            st25r3916_read_reg(handle, ST25R3916_REG_PASSIVE_TARGET_STATUS, &pta_state);
-            pta_state &= ST25R3916_REG_PASSIVE_TARGET_STATUS_pta_state_mask;
-            if(pta_state != ST25R3916_REG_PASSIVE_TARGET_STATUS_pta_st_active_x) {
+            if(furi_hal_nfc_iso14443a_listener_pta_state(handle) !=
+               ST25R3916_REG_PASSIVE_TARGET_STATUS_pta_st_active_x) {
                 furi_hal_nfc_iso14443a_listener_apply_raw_rx_parity(handle, true);
             }
         }
