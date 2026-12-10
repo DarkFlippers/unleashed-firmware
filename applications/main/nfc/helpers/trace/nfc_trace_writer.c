@@ -71,7 +71,7 @@ static void nfc_trace_writer_callback(const NfcTraceEvent* event, void* context)
         instance->oversized++;
         return;
     }
-    // Unanswered frames never carry parity: the chip checks it there
+    // Unanswered frames come outside ACTIVE, where parity is never kept: not the Active* loss
     if(event->type == NfcTraceEventTypeRx && instance->raw_rx_parity && !event->parity &&
        bits >= 8U) {
         instance->no_parity++;

@@ -20,10 +20,12 @@
 #define NFC_TRACE_COL_RES_MAX (10U)
 
 // From RXS to the end of an unanswered frame, in 64 MHz cycles: 7 bits took 50-60 us, 8 bits
-// with parity 78 us (PM3 reader)
+// with parity 78 us (PM3 reader). Shorter than the minimum means the stamps raced
+#define NFC_TRACE_SHORT_FRAME_MIN_CYCLES (40U * 64U)
 #define NFC_TRACE_SHORT_FRAME_MAX_CYCLES (66U * 64U)
 
-// 7-bit frames for a card that is not ACTIVE: REQA, WUPA and the magic-card wake-ups
+// Known 7-bit frames, for when the timing is lost (REQA's RXS and end share one IRQ edge 3 times
+// in 4): REQA, WUPA and the magic-card wake-ups
 #define NFC_TRACE_REQA        (0x26U)
 #define NFC_TRACE_WUPA        (0x52U)
 #define NFC_TRACE_MAGIC_WUPC1 (0x40U)
@@ -168,41 +170,47 @@ static void
     nfc_trace(instance, NfcTraceEventTypeTx, frame, parity, start, end);
 }
 
-// RXS and the end on one IRQ edge were stamped at RXS: the end can only be now. Returns whether
-// both edges were stamped
-static bool
-    nfc_trace_rx_span(Nfc* instance, FuriHalNfcEvent event, uint32_t* start, uint32_t* end) {
+// Sets trace_rx_start and trace_rx_end. RXS and the end shared one IRQ edge, stamped at RXS: the
+// end can only be now. Returns whether start and end come from separate IRQ edges
+static bool nfc_trace_rx_span(Nfc* instance, FuriHalNfcEvent event) {
     const bool shared_edge = event & FuriHalNfcEventRxStart;
-    *end = shared_edge ? DWT->CYCCNT : nfc_trace_time(instance);
+    instance->trace_rx_end = shared_edge ? DWT->CYCCNT : nfc_trace_time(instance);
     // ISO15693 reports no RX start
-    *start = instance->trace_rx_started ? instance->trace_rx_start : *end;
+    if(!instance->trace_rx_started) instance->trace_rx_start = instance->trace_rx_end;
     const bool timed = instance->trace_rx_started && !shared_edge;
     instance->trace_rx_started = false;
     return timed;
 }
 
-// The chip reads a 7-bit frame as 8 bits, the last one 0: only its length tells, when timed
+// The chip reads a 7-bit frame as 8 bits, bit 8 = 0: only its duration tells, when timed
 static bool nfc_trace_short_frame(uint8_t command, bool timed, uint32_t duration) {
     if(command & 0x80U) return false;
-    if(timed) return duration < NFC_TRACE_SHORT_FRAME_MAX_CYCLES;
-    return command == NFC_TRACE_REQA || command == NFC_TRACE_WUPA ||
-           command == NFC_TRACE_MAGIC_WUPC1 || command == NFC_TRACE_GDM_WUPC1;
+    if(command == NFC_TRACE_REQA || command == NFC_TRACE_WUPA ||
+       command == NFC_TRACE_MAGIC_WUPC1 || command == NFC_TRACE_GDM_WUPC1) {
+        return true;
+    }
+    return timed && duration >= NFC_TRACE_SHORT_FRAME_MIN_CYCLES &&
+           duration < NFC_TRACE_SHORT_FRAME_MAX_CYCLES;
 }
 
 static void nfc_trace_rx_unanswered(Nfc* instance, FuriHalNfcEvent event) {
-    uint32_t start, end;
-    const bool timed = nfc_trace_rx_span(instance, event, &start, &end);
-    if(furi_hal_nfc_listener_rx(
-           instance->rx_buffer, sizeof(instance->rx_buffer), &instance->rx_bits) !=
-       FuriHalNfcErrorNone) {
-        return;
-    }
-    size_t bits = instance->rx_bits;
-    if(bits == BITS_IN_BYTE && nfc_trace_short_frame(instance->rx_buffer[0], timed, end - start)) {
+    const bool timed = nfc_trace_rx_span(instance, event);
+    // Not into rx_buffer: a failed RxEnd read hands the listener whatever is left there
+    uint8_t data[NFC_MAX_BUFFER_SIZE];
+    size_t bits = 0;
+    if(furi_hal_nfc_listener_rx(data, sizeof(data), &bits) != FuriHalNfcErrorNone) return;
+    const uint32_t duration = instance->trace_rx_end - instance->trace_rx_start;
+    if(bits == BITS_IN_BYTE && nfc_trace_short_frame(data[0], timed, duration)) {
         bits = BITS_IN_BYTE - 1U;
     }
-    bit_buffer_copy_bits(instance->trace_frame, instance->rx_buffer, bits);
-    nfc_trace(instance, NfcTraceEventTypeRxUnanswered, instance->trace_frame, false, start, end);
+    bit_buffer_copy_bits(instance->trace_frame, data, bits);
+    nfc_trace(
+        instance,
+        NfcTraceEventTypeRxUnanswered,
+        instance->trace_frame,
+        false,
+        instance->trace_rx_start,
+        instance->trace_rx_end);
 }
 
 typedef bool (*NfcWorkerPollerStateHandler)(Nfc* instance);
@@ -320,8 +328,7 @@ static int32_t nfc_worker_listener(void* context) {
                                      (instance->rx_bits % (BITS_IN_BYTE + 1)) == 0;
             nfc_rx_decode(instance, event_data.buffer, with_parity);
             if(instance->trace_callback) {
-                nfc_trace_rx_span(
-                    instance, event, &instance->trace_rx_start, &instance->trace_rx_end);
+                nfc_trace_rx_span(instance, event);
                 instance->trace_rx_parity = with_parity;
                 // A failed read leaves the previous frame in rx_buffer
                 instance->trace_rx_pending = (rx_error == FuriHalNfcErrorNone);

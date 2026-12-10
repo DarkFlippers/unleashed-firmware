@@ -44,6 +44,7 @@ bool furi_hal_nfc_iso14443a_listener_is_raw_rx_parity(void) {
      ST25R3916_IRQ_MASK_EON | ST25R3916_IRQ_MASK_EOF | ST25R3916_IRQ_MASK_WU_A_X | \
      ST25R3916_IRQ_MASK_WU_A)
 
+// requested: lib/nfc's wish, any tech; active: RXE_PTA unmasked here and reported as an event
 static bool iso14443_3a_unanswered_rx_requested = false;
 static bool iso14443_3a_unanswered_rx_active = false;
 
@@ -155,7 +156,7 @@ static FuriHalNfcError furi_hal_nfc_iso14443a_listener_init(const FuriHalSpiBusH
 
 static FuriHalNfcError furi_hal_nfc_iso14443a_listener_deinit(const FuriHalSpiBusHandle* handle) {
     furi_hal_nfc_iso14443a_listener_apply_raw_rx_parity(handle, false);
-    // Keeps other modes from reporting RXE_PTA; nfc_config() masks every IRQ before the next one
+    // Other modes must not report RXE_PTA; furi_hal_nfc_low_power_mode_stop() re-masks it
     iso14443_3a_unanswered_rx_active = false;
 
     if(iso14443_3a_signal) {
@@ -179,10 +180,11 @@ static FuriHalNfcEvent furi_hal_nfc_iso14443_3a_listener_wait_event(uint32_t tim
     FuriHalNfcEvent event = furi_hal_nfc_wait_event_common(timeout_ms);
 
     if(event & FuriHalNfcEventRxUnanswered) {
-        // Raised for the frames the chip answers by itself too: keep those that left it waiting
-        const uint8_t pta_state = (event & FuriHalNfcEventListenerActive) ?
-                                      ST25R3916_REG_PASSIVE_TARGET_STATUS_pta_st_active :
-                                      furi_hal_nfc_iso14443a_listener_pta_state(handle);
+        // RXE_PTA also ends the frames the chip answers: keep those that left it in IDLE or HALT.
+        // Activated or a listener frame in this batch means ACTIVE: no state read
+        const bool active = event & (FuriHalNfcEventListenerActive | FuriHalNfcEventRxEnd);
+        const uint8_t pta_state = active ? ST25R3916_REG_PASSIVE_TARGET_STATUS_pta_st_active :
+                                           furi_hal_nfc_iso14443a_listener_pta_state(handle);
         if(pta_state != ST25R3916_REG_PASSIVE_TARGET_STATUS_pta_st_idle &&
            pta_state != ST25R3916_REG_PASSIVE_TARGET_STATUS_pta_st_halt) {
             event &= ~FuriHalNfcEventRxUnanswered;
