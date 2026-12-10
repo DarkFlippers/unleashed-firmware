@@ -172,6 +172,12 @@ void nfc_app_free(NfcApp* instance) {
     view_dispatcher_remove_view(instance->view_dispatcher, NfcViewMenu);
     submenu_free(instance->submenu);
 
+    // Variable Item List: only allocated if the Debug menu was opened
+    if(instance->variable_item_list) {
+        view_dispatcher_remove_view(instance->view_dispatcher, NfcViewVarItemList);
+        variable_item_list_free(instance->variable_item_list);
+    }
+
     // DialogEx
     view_dispatcher_remove_view(instance->view_dispatcher, NfcViewDialogEx);
     dialog_ex_free(instance->dialog_ex);

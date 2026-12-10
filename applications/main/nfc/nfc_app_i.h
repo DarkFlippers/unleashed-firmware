@@ -13,6 +13,7 @@
 #include <notification/notification_messages.h>
 
 #include <gui/modules/submenu.h>
+#include <gui/modules/variable_item_list.h>
 #include <gui/modules/dialog_ex.h>
 #include <gui/modules/popup.h>
 #include <gui/modules/loading.h>
@@ -208,6 +209,7 @@ struct NfcApp {
 
     // Common Views
     Submenu* submenu;
+    VariableItemList* variable_item_list;
     DialogEx* dialog_ex;
     Popup* popup;
     Loading* loading;
@@ -259,6 +261,7 @@ struct NfcApp {
 
 typedef enum {
     NfcViewMenu,
+    NfcViewVarItemList,
     NfcViewDialogEx,
     NfcViewPopup,
     NfcViewLoading,
