@@ -11,7 +11,7 @@
 - Desktop: **Free 12 KB of flash by loading the level-up animations from the SD card** (by @mishamyte | PR #1263 | Closes #1262)
 - Desktop: **Consolidated Quick Settings panel on Up** - replaces the old lock menu with a single screen featuring direct Brightness and Volume sliders alongside `BT`, `Dummy`, `Vibro`, `Mute`, `Left`/`Right` hand, and `Stealth` toggles (by @ANTONiO-eagle | PR #1225)
 - NFC: **Fix MIFARE Classic emulation reads failing on the first try: encrypted replies are no longer cut short** (by @mishamyte | PR #1269 | Fixes #1267)
-- NFC: **Save emulation sessions as Proxmark3 `.trace` files** (NFC > Debug > Emu Trace, while Debug is on) (by @mishamyte | PR #1266 | Closes #1265)
+- NFC: **Save emulation sessions as Proxmark3 `.trace` files** (NFC > Debug > Emu Trace, while Debug is on) (by @mishamyte | PR #1266, #1274 | Closes #1265, #1273)
 - NFC: **Fix card emulation not being heard by some readers on some Flippers: softer load modulation** (by @mishamyte | PR #1272 | Fixes #1270)
 - NFC: **Fix FeliCa emulation leaving the NFC chip on factory defaults until reboot** (by @mishamyte | PR #1272 | Fixes #1271)
 ## Other changes
