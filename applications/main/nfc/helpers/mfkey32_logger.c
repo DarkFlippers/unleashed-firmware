@@ -8,7 +8,10 @@
 
 #define TAG "Mfkey32Logger"
 
-#define MFKEY32_LOGGER_MAX_NONCES_SAVED (100)
+#define MFKEY32_LOGGER_MAX_NONCES_SAVED  (100)
+// A reader cycling through up to 8 keys repeats each within 16 attempts: more pairs of one
+// sector key only grow the log
+#define MFKEY32_LOGGER_MAX_PAIRS_PER_KEY (8)
 
 typedef struct {
     bool is_filled;
@@ -31,8 +34,6 @@ struct Mfkey32Logger {
     size_t nonces_saves;
     size_t params_collected;
     size_t nonces_dropped;
-    MfClassicAuthContext attempt;
-    bool attempt_pending;
 };
 
 Mfkey32Logger* mfkey32_logger_alloc(uint32_t cuid) {
@@ -83,51 +84,47 @@ static bool mfkey32_logger_add_nonce_to_existing_params(
     return nonce_added;
 }
 
+static size_t mfkey32_logger_get_key_pairs_num(
+    Mfkey32Logger* instance,
+    uint8_t sector_num,
+    MfClassicKeyType key_type) {
+    size_t pairs = 0;
+    Mfkey32LoggerParams_it_t it;
+    for(Mfkey32LoggerParams_it(it, instance->params_arr); !Mfkey32LoggerParams_end_p(it);
+        Mfkey32LoggerParams_next(it)) {
+        const Mfkey32LoggerParams* params = Mfkey32LoggerParams_cref(it);
+        if((params->sector_num == sector_num) && (params->key_type == key_type)) pairs++;
+    }
+
+    return pairs;
+}
+
 void mfkey32_logger_add_nonce(Mfkey32Logger* instance, MfClassicAuthContext* auth_context) {
     furi_assert(instance);
     furi_assert(auth_context);
 
-    bool nonce_added = mfkey32_logger_add_nonce_to_existing_params(instance, auth_context);
-    if(!nonce_added && (instance->nonces_saves < MFKEY32_LOGGER_MAX_NONCES_SAVED)) {
-        uint8_t sector_num = mf_classic_get_sector_by_block(auth_context->block_num);
-        Mfkey32LoggerParams params = {
-            .is_filled = false,
-            .cuid = instance->cuid,
-            .sector_num = sector_num,
-            .key_type = auth_context->key_type,
-            .nt0 = bit_lib_bytes_to_num_be(auth_context->nt.data, sizeof(MfClassicNt)),
-            .nr0 = bit_lib_bytes_to_num_be(auth_context->nr.data, sizeof(MfClassicNr)),
-            .ar0 = bit_lib_bytes_to_num_be(auth_context->ar.data, sizeof(MfClassicAr)),
-        };
-        Mfkey32LoggerParams_push_back(instance->params_arr, params);
-        instance->nonces_saves++;
-    } else if(!nonce_added) {
+    if(mfkey32_logger_add_nonce_to_existing_params(instance, auth_context)) return;
+    if(instance->nonces_saves >= MFKEY32_LOGGER_MAX_NONCES_SAVED) {
         instance->nonces_dropped++;
+        return;
     }
-}
 
-void mfkey32_logger_add_attempt(Mfkey32Logger* instance, const MfClassicAuthContext* auth_context) {
-    furi_assert(instance);
-    furi_assert(auth_context);
-
-    // The listener reports a success in the same handler call, so a still-held attempt failed
-    mfkey32_logger_flush_attempt(instance);
-    instance->attempt = *auth_context;
-    instance->attempt_pending = true;
-}
-
-void mfkey32_logger_attempt_succeeded(Mfkey32Logger* instance) {
-    furi_assert(instance);
-
-    instance->attempt_pending = false;
-}
-
-void mfkey32_logger_flush_attempt(Mfkey32Logger* instance) {
-    furi_assert(instance);
-
-    if(!instance->attempt_pending) return;
-    instance->attempt_pending = false;
-    mfkey32_logger_add_nonce(instance, &instance->attempt);
+    uint8_t sector_num = mf_classic_get_sector_by_block(auth_context->block_num);
+    if(mfkey32_logger_get_key_pairs_num(instance, sector_num, auth_context->key_type) >=
+       MFKEY32_LOGGER_MAX_PAIRS_PER_KEY) {
+        return;
+    }
+    Mfkey32LoggerParams params = {
+        .is_filled = false,
+        .cuid = instance->cuid,
+        .sector_num = sector_num,
+        .key_type = auth_context->key_type,
+        .nt0 = bit_lib_bytes_to_num_be(auth_context->nt.data, sizeof(MfClassicNt)),
+        .nr0 = bit_lib_bytes_to_num_be(auth_context->nr.data, sizeof(MfClassicNr)),
+        .ar0 = bit_lib_bytes_to_num_be(auth_context->ar.data, sizeof(MfClassicAr)),
+    };
+    Mfkey32LoggerParams_push_back(instance->params_arr, params);
+    instance->nonces_saves++;
 }
 
 size_t mfkey32_logger_get_params_num(Mfkey32Logger* instance) {

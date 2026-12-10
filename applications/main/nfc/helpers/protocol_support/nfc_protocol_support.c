@@ -1114,7 +1114,6 @@ static bool
 static void nfc_protocol_support_emulate_save_mfkey32_log(NfcApp* instance) {
     if(!instance->mfkey32_logger) return;
 
-    mfkey32_logger_flush_attempt(instance->mfkey32_logger);
     if(mfkey32_logger_get_params_num(instance->mfkey32_logger) > 0 &&
        !mfkey32_logger_save_params(instance->mfkey32_logger, NFC_APP_MFKEY32_LOGS_FILE_PATH)) {
         FURI_LOG_E(TAG, "Failed to save the MFKey log");
@@ -1412,14 +1411,10 @@ static bool nfc_protocol_support_scene_rpc_on_event(NfcApp* instance, SceneManag
             }
             rpc_system_app_confirm(instance->rpc_ctx, success);
         } else if(event.event == NfcCustomEventRpcExit) {
-            // Stop and save first: a host may read the .shd and the MFKey log once it has the OK
-            if(instance->rpc_state == NfcRpcStateEmulating) {
-                nfc_protocol_support_scene_emulate_stop_listener(instance);
-                instance->rpc_state = NfcRpcStateIdle;
-            }
-            rpc_system_app_confirm(instance->rpc_ctx, true);
+            // on_exit stops and saves: a host may read the .shd and the MFKey log once it has the OK
             scene_manager_stop(instance->scene_manager);
             view_dispatcher_stop(instance->view_dispatcher);
+            rpc_system_app_confirm(instance->rpc_ctx, true);
         } else if(event.event == NfcCustomEventRpcSessionClose) {
             scene_manager_stop(instance->scene_manager);
             view_dispatcher_stop(instance->view_dispatcher);

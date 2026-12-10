@@ -23,7 +23,7 @@
 - BLE: Export GATT client procedures to apps (by @jgalea | PR #1228)
 - CLI: **Fix the USB link taking nothing more until a replug when a host sends data while DTR is low** (by @mishamyte | PR #1284)
 ## Other changes
-- None yet.
+- NFC: **RPC exit answers once emulation has saved its shadow file, so a companion app reads what the reader wrote** (by @mishamyte | PR #TBD)
 <br><br>
 
 ----

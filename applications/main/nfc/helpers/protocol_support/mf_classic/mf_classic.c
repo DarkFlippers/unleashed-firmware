@@ -241,12 +241,9 @@ static NfcCommand
     NfcApp* instance = context;
     const MfClassicListenerEvent* mfc_event = event.event_data;
 
-    // On the NFC thread before the card answers: memory work only, the stop path writes the file.
-    // Nested auths are left out: MFKey32 cannot use them
-    if(mfc_event->type == MfClassicListenerEventTypeAuthContextPartCollected) {
-        mfkey32_logger_add_attempt(instance->mfkey32_logger, &mfc_event->data->auth_context);
-    } else if(mfc_event->type == MfClassicListenerEventTypeAuthContextFullCollected) {
-        mfkey32_logger_attempt_succeeded(instance->mfkey32_logger);
+    // The card sends nothing after a failed auth, so no reply waits on this
+    if(mfc_event->type == MfClassicListenerEventTypeAuthFailed) {
+        mfkey32_logger_add_nonce(instance->mfkey32_logger, &mfc_event->data->auth_context);
     }
 
     return NfcCommandContinue;
