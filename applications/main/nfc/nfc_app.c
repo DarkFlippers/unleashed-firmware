@@ -5,6 +5,8 @@
 #include <dolphin/dolphin.h>
 #include <loader/firmware_api/firmware_api.h>
 
+#define TAG "NfcApp"
+
 bool nfc_custom_event_callback(void* context, uint32_t event) {
     furi_assert(context);
     NfcApp* nfc = context;
@@ -270,11 +272,21 @@ void nfc_blink_stop(NfcApp* nfc) {
     notification_message(nfc->notifications, &sequence_blink_stop);
 }
 
+// Under RPC the dialog would wait for a button press nobody at the app makes,
+// holding the exit's answer, which now follows the saves
+static void nfc_show_storage_error(NfcApp* instance, const char* message) {
+    if(instance->rpc_ctx) {
+        FURI_LOG_E(TAG, "Storage error: %s", message);
+    } else {
+        dialog_message_show_storage_error(instance->dialogs, message);
+    }
+}
+
 static void nfc_make_app_folders(NfcApp* instance) {
     furi_assert(instance);
 
     if(!storage_simply_mkdir(instance->storage, NFC_APP_FOLDER)) {
-        dialog_message_show_storage_error(instance->dialogs, "Cannot create\napp folder");
+        nfc_show_storage_error(instance, "Cannot create\napp folder");
     }
 }
 
@@ -285,7 +297,7 @@ bool nfc_save_file(NfcApp* instance, FuriString* path) {
     bool result = nfc_device_save(instance->nfc_device, furi_string_get_cstr(path));
 
     if(!result) {
-        dialog_message_show_storage_error(instance->dialogs, "Cannot save\nkey file");
+        nfc_show_storage_error(instance, "Cannot save\nkey file");
     }
 
     return result;

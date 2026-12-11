@@ -191,7 +191,7 @@ bool mfkey32_logger_save_params(Mfkey32Logger* instance, const char* path) {
     if(instance->nonces_dropped) {
         FURI_LOG_W(
             TAG,
-            "%zu nonces dropped past the %d-pair cap",
+            "%zu nonces dropped past the %d-nonce cap",
             instance->nonces_dropped,
             MFKEY32_LOGGER_MAX_NONCES_SAVED);
     }
