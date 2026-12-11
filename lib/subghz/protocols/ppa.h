@@ -29,24 +29,6 @@ SubGhzProtocolStatus
     subghz_protocol_encoder_ppa_deserialize(void* context, FlipperFormat* flipper_format);
 
 /**
- * Key generator for Add Manually (56-bit rolling mode).
- * @param context Pointer to a SubGhzProtocolEncoderPPA instance
- * @param flipper_format Pointer to a FlipperFormat instance
- * @param serial Serial number, 22 bit
- * @param btn Button code, 2 bit
- * @param cnt Press counter, 11 bit
- * @param preset Modulation to generate for, SubGhzRadioPreset
- * @return true On success
- */
-bool subghz_protocol_ppa_create_data(
-    void* context,
-    FlipperFormat* flipper_format,
-    uint32_t serial,
-    uint8_t btn,
-    uint16_t cnt,
-    SubGhzRadioPreset* preset);
-
-/**
  * Allocate SubGhzProtocolDecoderPPA.
  * @param environment Pointer to a SubGhzEnvironment instance
  * @return SubGhzProtocolDecoderPPA* pointer

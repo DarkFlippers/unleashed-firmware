@@ -1,4 +1,5 @@
 #include "ppa.h"
+#include "public_api.h"
 #include "../blocks/const.h"
 #include "../blocks/decoder.h"
 #include "../blocks/encoder.h"
@@ -37,13 +38,6 @@
 #define PPA_CNT_MASK     0x7FFU
 #define PPA_PAYLOAD_MASK 0xFFFFFFUL
 #define PPA_WORD_MASK    0xFFFFFFFUL
-
-static const SubGhzBlockConst subghz_protocol_ppa_const = {
-    .te_short = PPA_TE_FAST,
-    .te_long = PPA_TE_FAST * 2,
-    .te_delta = 130,
-    .min_count_bit_for_found = PPA_STATIC_BITS,
-};
 
 static const uint32_t ppa_v_basis[11] = {
     0xCCA3E6UL,
