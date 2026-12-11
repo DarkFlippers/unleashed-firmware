@@ -34,8 +34,8 @@ struct Mfkey32Logger {
     size_t nonces_saves;
     size_t params_collected;
     size_t nonces_dropped;
-    // Saturating count per outcome, key type and sector
-    uint8_t auths[Mfkey32LoggerAuthNum][2][MF_CLASSIC_TOTAL_SECTORS_MAX];
+    // Saturating count per sector, key type and outcome
+    uint8_t auths[MF_CLASSIC_TOTAL_SECTORS_MAX][2][Mfkey32LoggerAuthNum];
 };
 
 Mfkey32Logger* mfkey32_logger_alloc(uint32_t cuid) {
@@ -135,47 +135,58 @@ size_t mfkey32_logger_get_params_num(Mfkey32Logger* instance) {
     return instance->params_collected;
 }
 
+typedef bool (*Mfkey32LoggerWriteLines)(Mfkey32Logger* instance, Stream* stream, FuriString* line);
+
+static bool mfkey32_logger_save(
+    Mfkey32Logger* instance,
+    const char* path,
+    FS_OpenMode open_mode,
+    Mfkey32LoggerWriteLines write_lines) {
+    Storage* storage = furi_record_open(RECORD_STORAGE);
+    Stream* stream = buffered_file_stream_alloc(storage);
+    FuriString* line = furi_string_alloc();
+
+    bool saved = buffered_file_stream_open(stream, path, FSAM_WRITE, open_mode) &&
+                 write_lines(instance, stream, line);
+
+    furi_string_free(line);
+    // The cache holds the tail: a failed write of it shows only here
+    if(!buffered_file_stream_close(stream)) saved = false;
+    stream_free(stream);
+    furi_record_close(RECORD_STORAGE);
+
+    return saved;
+}
+
+static bool
+    mfkey32_logger_write_params(Mfkey32Logger* instance, Stream* stream, FuriString* line) {
+    Mfkey32LoggerParams_it_t it;
+    for(Mfkey32LoggerParams_it(it, instance->params_arr); !Mfkey32LoggerParams_end_p(it);
+        Mfkey32LoggerParams_next(it)) {
+        Mfkey32LoggerParams* params = Mfkey32LoggerParams_ref(it);
+        if(!params->is_filled) continue;
+        furi_string_printf(
+            line,
+            "Sec %d key %c cuid %08lx nt0 %08lx nr0 %08lx ar0 %08lx nt1 %08lx nr1 %08lx ar1 %08lx\n",
+            params->sector_num,
+            params->key_type == MfClassicKeyTypeA ? 'A' : 'B',
+            params->cuid,
+            params->nt0,
+            params->nr0,
+            params->ar0,
+            params->nt1,
+            params->nr1,
+            params->ar1);
+        if(stream_write_string(stream, line) != furi_string_size(line)) return false;
+    }
+    return true;
+}
+
 bool mfkey32_logger_save_params(Mfkey32Logger* instance, const char* path) {
     furi_assert(instance);
     furi_assert(path);
     furi_assert(instance->params_collected > 0);
     furi_assert(instance->params_arr);
-
-    bool params_saved = false;
-    Storage* storage = furi_record_open(RECORD_STORAGE);
-    Stream* stream = buffered_file_stream_alloc(storage);
-    FuriString* temp_str = furi_string_alloc();
-
-    do {
-        if(!buffered_file_stream_open(stream, path, FSAM_WRITE, FSOM_OPEN_APPEND)) break;
-
-        bool params_write_success = true;
-        Mfkey32LoggerParams_it_t it;
-        for(Mfkey32LoggerParams_it(it, instance->params_arr); !Mfkey32LoggerParams_end_p(it);
-            Mfkey32LoggerParams_next(it)) {
-            Mfkey32LoggerParams* params = Mfkey32LoggerParams_ref(it);
-            if(!params->is_filled) continue;
-            furi_string_printf(
-                temp_str,
-                "Sec %d key %c cuid %08lx nt0 %08lx nr0 %08lx ar0 %08lx nt1 %08lx nr1 %08lx ar1 %08lx\n",
-                params->sector_num,
-                params->key_type == MfClassicKeyTypeA ? 'A' : 'B',
-                params->cuid,
-                params->nt0,
-                params->nr0,
-                params->ar0,
-                params->nt1,
-                params->nr1,
-                params->ar1);
-            if(stream_write_string(stream, temp_str) != furi_string_size(temp_str)) {
-                params_write_success = false;
-                break;
-            }
-        }
-        if(!params_write_success) break;
-
-        params_saved = true;
-    } while(false);
 
     if(instance->nonces_dropped) {
         FURI_LOG_W(
@@ -184,14 +195,7 @@ bool mfkey32_logger_save_params(Mfkey32Logger* instance, const char* path) {
             instance->nonces_dropped,
             MFKEY32_LOGGER_MAX_NONCES_SAVED);
     }
-
-    furi_string_free(temp_str);
-    // The cache holds the tail: a failed write of it shows only here
-    if(!buffered_file_stream_close(stream)) params_saved = false;
-    stream_free(stream);
-    furi_record_close(RECORD_STORAGE);
-
-    return params_saved;
+    return mfkey32_logger_save(instance, path, FSOM_OPEN_APPEND, mfkey32_logger_write_params);
 }
 
 void mfkey32_logger_note_auth(
@@ -203,57 +207,39 @@ void mfkey32_logger_note_auth(
     furi_assert(auth < Mfkey32LoggerAuthNum);
 
     const uint8_t sector_num = mf_classic_get_sector_by_block(auth_context->block_num);
-    uint8_t* count = &instance->auths[auth][auth_context->key_type][sector_num];
+    uint8_t* count = &instance->auths[sector_num][auth_context->key_type][auth];
     if(*count < UINT8_MAX) (*count)++;
+}
+
+static bool mfkey32_logger_write_auths(Mfkey32Logger* instance, Stream* stream, FuriString* line) {
+    for(size_t sector = 0; sector < MF_CLASSIC_TOTAL_SECTORS_MAX; sector++) {
+        for(size_t key_type = 0; key_type < 2; key_type++) {
+            const uint8_t* count = instance->auths[sector][key_type];
+            if(!(count[Mfkey32LoggerAuthOk] | count[Mfkey32LoggerAuthFailed] |
+                 count[Mfkey32LoggerAuthNestedFailed]))
+                continue;
+
+            furi_string_printf(
+                line,
+                "Sec %u key %c cuid %08lx ok %u failed %u nested_failed %u\n",
+                sector,
+                key_type == MfClassicKeyTypeA ? 'A' : 'B',
+                instance->cuid,
+                count[Mfkey32LoggerAuthOk],
+                count[Mfkey32LoggerAuthFailed],
+                count[Mfkey32LoggerAuthNestedFailed]);
+            if(stream_write_string(stream, line) != furi_string_size(line)) return false;
+        }
+    }
+    // Marks the file whole: a write cut short, as on a full SD, leaves it off
+    return stream_write_cstring(stream, "End\n") == strlen("End\n");
 }
 
 bool mfkey32_logger_save_auths(Mfkey32Logger* instance, const char* path) {
     furi_assert(instance);
     furi_assert(path);
 
-    bool saved = false;
-    Storage* storage = furi_record_open(RECORD_STORAGE);
-    Stream* stream = buffered_file_stream_alloc(storage);
-    FuriString* line = furi_string_alloc();
-
-    do {
-        if(!buffered_file_stream_open(stream, path, FSAM_WRITE, FSOM_CREATE_ALWAYS)) break;
-
-        bool written = true;
-        for(size_t sector = 0; written && (sector < MF_CLASSIC_TOTAL_SECTORS_MAX); sector++) {
-            for(size_t key_type = 0; key_type < 2; key_type++) {
-                const uint8_t ok = instance->auths[Mfkey32LoggerAuthOk][key_type][sector];
-                const uint8_t failed = instance->auths[Mfkey32LoggerAuthFailed][key_type][sector];
-                const uint8_t nested_failed =
-                    instance->auths[Mfkey32LoggerAuthNestedFailed][key_type][sector];
-                if(!ok && !failed && !nested_failed) continue;
-
-                furi_string_printf(
-                    line,
-                    "Sec %u key %c cuid %08lx ok %u failed %u nested_failed %u\n",
-                    sector,
-                    key_type == MfClassicKeyTypeA ? 'A' : 'B',
-                    instance->cuid,
-                    ok,
-                    failed,
-                    nested_failed);
-                if(stream_write_string(stream, line) != furi_string_size(line)) {
-                    written = false;
-                    break;
-                }
-            }
-        }
-        // Without it a reader read the file before it was whole: alone, no reader tried a key
-        furi_string_set(line, "End\n");
-        saved = written && (stream_write_string(stream, line) == furi_string_size(line));
-    } while(false);
-
-    furi_string_free(line);
-    if(!buffered_file_stream_close(stream)) saved = false;
-    stream_free(stream);
-    furi_record_close(RECORD_STORAGE);
-
-    return saved;
+    return mfkey32_logger_save(instance, path, FSOM_CREATE_ALWAYS, mfkey32_logger_write_auths);
 }
 
 void mfkey32_logger_get_params_data(Mfkey32Logger* instance, FuriString* str) {
