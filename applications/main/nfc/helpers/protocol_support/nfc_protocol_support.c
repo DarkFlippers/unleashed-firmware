@@ -1111,25 +1111,25 @@ static bool
 
 // NULL unless MIFARE Classic emulation allocated it. Call with the listener stopped: its
 // callback writes here from the NFC thread.
-static void nfc_protocol_support_emulate_save_mfkey32_log(NfcApp* instance, bool to_shared_log) {
+static void nfc_protocol_support_emulate_save_mfkey32_log(NfcApp* instance) {
     Mfkey32Logger* logger = instance->mfkey32_logger;
     if(!logger) return;
 
-    if(to_shared_log && mfkey32_logger_get_params_num(logger) > 0 &&
-       !mfkey32_logger_save_params(logger, NFC_APP_MFKEY32_LOGS_FILE_PATH)) {
+    // A companion app's rounds would only bloat the MFKey log
+    if(instance->rpc_mfc_emulation_log) {
+        if(!mfkey32_logger_save_emulation(logger, NFC_APP_MFC_EMULATION_LOG_PATH)) {
+            FURI_LOG_E(TAG, "Failed to save %s", NFC_APP_MFC_EMULATION_LOG_PATH);
+        }
+    } else if(
+        mfkey32_logger_get_params_num(logger) > 0 &&
+        !mfkey32_logger_save_params(logger, NFC_APP_MFKEY32_LOGS_FILE_PATH)) {
         FURI_LOG_E(TAG, "Failed to save %s", NFC_APP_MFKEY32_LOGS_FILE_PATH);
-    }
-    if(!mfkey32_logger_save_last(logger, NFC_APP_MFKEY32_LAST_FILE_PATH)) {
-        FURI_LOG_E(TAG, "Failed to save %s", NFC_APP_MFKEY32_LAST_FILE_PATH);
     }
     mfkey32_logger_free(logger);
     instance->mfkey32_logger = NULL;
 }
 
-// to_shared_log: MFKey on the Flipper reads that log, which a companion app's rounds would only
-// bloat
-static void
-    nfc_protocol_support_scene_emulate_stop_listener(NfcApp* instance, bool to_shared_log) {
+static void nfc_protocol_support_scene_emulate_stop_listener(NfcApp* instance) {
     // on_enter returns at the failure gate without allocating one, and nfc_listener_stop()
     // furi_checks its argument.
     if(!instance->listener) {
@@ -1139,7 +1139,7 @@ static void
 
     nfc_listener_stop(instance->listener);
     nfc_protocol_support_trace_stop(instance);
-    nfc_protocol_support_emulate_save_mfkey32_log(instance, to_shared_log);
+    nfc_protocol_support_emulate_save_mfkey32_log(instance);
 
     const NfcProtocol protocol = nfc_device_get_protocol(instance->nfc_device);
 
@@ -1157,7 +1157,7 @@ static void
 }
 
 static void nfc_protocol_support_scene_emulate_on_exit(NfcApp* instance) {
-    nfc_protocol_support_scene_emulate_stop_listener(instance, true);
+    nfc_protocol_support_scene_emulate_stop_listener(instance);
 
     // Clear view
     widget_reset(instance->widget);
@@ -1435,7 +1435,7 @@ static bool nfc_protocol_support_scene_rpc_on_event(NfcApp* instance, SceneManag
 
 static void nfc_protocol_support_scene_rpc_on_exit(NfcApp* instance) {
     if(instance->rpc_state == NfcRpcStateEmulating) {
-        nfc_protocol_support_scene_emulate_stop_listener(instance, false);
+        nfc_protocol_support_scene_emulate_stop_listener(instance);
     }
 
     popup_reset(instance->popup);

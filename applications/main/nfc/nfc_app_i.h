@@ -79,8 +79,12 @@
 
 #define NFC_APP_MFKEY32_LOGS_FILE_NAME ".mfkey32.log"
 #define NFC_APP_MFKEY32_LOGS_FILE_PATH (NFC_APP_FOLDER "/" NFC_APP_MFKEY32_LOGS_FILE_NAME)
-// The last MIFARE Classic emulation's nonce pairs, and how its reader auths ended per sector key
-#define NFC_APP_MFKEY32_LAST_FILE_PATH (NFC_APP_FOLDER "/.mfkey32_last.log")
+// What a companion app sends over RPC DataExchange to have the emulation's reader auths saved
+// to NFC_APP_MFC_EMULATION_LOG_PATH, in place of the MFKey log
+#define NFC_APP_RPC_MFC_EMULATION_LOG  "mfc_emulation_log"
+// The nonce pairs of an emulation NFC_APP_RPC_MFC_EMULATION_LOG asked for, and how its reader
+// auths ended per sector key
+#define NFC_APP_MFC_EMULATION_LOG_PATH (NFC_APP_FOLDER "/.mfc_emulation.log")
 
 #define NFC_APP_MF_CLASSIC_DICT_USER_PATH (NFC_APP_FOLDER "/assets/mf_classic_dict_user.nfc")
 #define NFC_APP_MF_CLASSIC_DICT_USER_NESTED_PATH \
@@ -208,6 +212,8 @@ struct NfcApp {
 
     RpcAppSystem* rpc_ctx;
     NfcRpcState rpc_state;
+    // Set from the RPC thread before the AppExit that saves the log is sent
+    bool rpc_mfc_emulation_log;
 
     // Common Views
     Submenu* submenu;

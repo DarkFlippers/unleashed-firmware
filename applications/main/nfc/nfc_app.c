@@ -35,6 +35,13 @@ static void nfc_app_rpc_command_callback(const RpcAppSystemEvent* event, void* c
         furi_assert(event->data.type == RpcAppSystemEventDataTypeString);
         furi_string_set(nfc->file_path, event->data.string);
         view_dispatcher_send_custom_event(nfc->view_dispatcher, NfcCustomEventRpcLoadFile);
+    } else if(event->type == RpcAppEventTypeDataExchange) {
+        const size_t size = strlen(NFC_APP_RPC_MFC_EMULATION_LOG);
+        const bool known = event->data.type == RpcAppSystemEventDataTypeBytes &&
+                           event->data.bytes.size == size &&
+                           memcmp(event->data.bytes.ptr, NFC_APP_RPC_MFC_EMULATION_LOG, size) == 0;
+        if(known) nfc->rpc_mfc_emulation_log = true;
+        rpc_system_app_confirm(nfc->rpc_ctx, known);
     } else {
         rpc_system_app_confirm(nfc->rpc_ctx, false);
     }

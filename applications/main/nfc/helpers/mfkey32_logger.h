@@ -27,7 +27,7 @@ typedef enum {
     Mfkey32LoggerAuthNum,
 } Mfkey32LoggerAuth;
 
-/** Notes how a reader's auth to the emulated card ended, for mfkey32_logger_save_last() */
+/** Notes how a reader's auth to the emulated card ended, for mfkey32_logger_save_emulation() */
 void mfkey32_logger_note_auth(
     Mfkey32Logger* instance,
     const MfClassicAuthContext* auth_context,
@@ -35,7 +35,7 @@ void mfkey32_logger_note_auth(
 
 /** Replaces path with the pairs collected, then a line per sector key a reader authenticated
  * to, counting each outcome (up to 255), then "End": a file without it was cut short. */
-bool mfkey32_logger_save_last(Mfkey32Logger* instance, const char* path);
+bool mfkey32_logger_save_emulation(Mfkey32Logger* instance, const char* path);
 
 void mfkey32_logger_get_params_data(Mfkey32Logger* instance, FuriString* str);
 

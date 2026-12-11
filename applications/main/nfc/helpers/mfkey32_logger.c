@@ -236,16 +236,17 @@ static bool mfkey32_logger_write_auths(Mfkey32Logger* instance, Stream* stream, 
     return stream_write_cstring(stream, "End\n") == strlen("End\n");
 }
 
-static bool mfkey32_logger_write_last(Mfkey32Logger* instance, Stream* stream, FuriString* line) {
+static bool
+    mfkey32_logger_write_emulation(Mfkey32Logger* instance, Stream* stream, FuriString* line) {
     return mfkey32_logger_write_params(instance, stream, line) &&
            mfkey32_logger_write_auths(instance, stream, line);
 }
 
-bool mfkey32_logger_save_last(Mfkey32Logger* instance, const char* path) {
+bool mfkey32_logger_save_emulation(Mfkey32Logger* instance, const char* path) {
     furi_assert(instance);
     furi_assert(path);
 
-    return mfkey32_logger_save(instance, path, FSOM_CREATE_ALWAYS, mfkey32_logger_write_last);
+    return mfkey32_logger_save(instance, path, FSOM_CREATE_ALWAYS, mfkey32_logger_write_emulation);
 }
 
 void mfkey32_logger_get_params_data(Mfkey32Logger* instance, FuriString* str) {
