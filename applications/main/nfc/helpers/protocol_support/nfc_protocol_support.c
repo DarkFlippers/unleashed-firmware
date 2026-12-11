@@ -1111,30 +1111,25 @@ static bool
 
 // NULL unless MIFARE Classic emulation allocated it. Call with the listener stopped: its
 // callback writes here from the NFC thread.
-static void nfc_protocol_support_emulate_save_mfkey32_log(NfcApp* instance) {
+static void nfc_protocol_support_emulate_save_mfkey32_log(NfcApp* instance, bool to_shared_log) {
     Mfkey32Logger* logger = instance->mfkey32_logger;
     if(!logger) return;
-    // Read once: the session can close while this saves, and its callback clears rpc_ctx
-    const bool from_companion = instance->rpc_ctx != NULL;
 
-    // This emulation's own, for a companion app to read with the summary
-    if(!mfkey32_logger_replace_params(logger, NFC_APP_MFKEY32_LAST_FILE_PATH)) {
-        FURI_LOG_E(TAG, "Failed to save this emulation's nonces");
-        // A summary would vouch for failed auths whose nonces are not in the file
-        storage_simply_remove(instance->storage, NFC_APP_MFKEY32_AUTHS_FILE_PATH);
-    } else if(!mfkey32_logger_save_auths(logger, NFC_APP_MFKEY32_AUTHS_FILE_PATH)) {
-        FURI_LOG_E(TAG, "Failed to save the reader auths");
-    }
-    // MFKey on the Flipper reads the shared log, which a companion app's rounds would only bloat
-    if(!from_companion && mfkey32_logger_get_params_num(logger) > 0 &&
+    if(to_shared_log && mfkey32_logger_get_params_num(logger) > 0 &&
        !mfkey32_logger_save_params(logger, NFC_APP_MFKEY32_LOGS_FILE_PATH)) {
-        FURI_LOG_E(TAG, "Failed to save the MFKey log");
+        FURI_LOG_E(TAG, "Failed to save %s", NFC_APP_MFKEY32_LOGS_FILE_PATH);
+    }
+    if(!mfkey32_logger_save_last(logger, NFC_APP_MFKEY32_LAST_FILE_PATH)) {
+        FURI_LOG_E(TAG, "Failed to save %s", NFC_APP_MFKEY32_LAST_FILE_PATH);
     }
     mfkey32_logger_free(logger);
     instance->mfkey32_logger = NULL;
 }
 
-static void nfc_protocol_support_scene_emulate_stop_listener(NfcApp* instance) {
+// to_shared_log: MFKey on the Flipper reads that log, which a companion app's rounds would only
+// bloat
+static void
+    nfc_protocol_support_scene_emulate_stop_listener(NfcApp* instance, bool to_shared_log) {
     // on_enter returns at the failure gate without allocating one, and nfc_listener_stop()
     // furi_checks its argument.
     if(!instance->listener) {
@@ -1144,7 +1139,7 @@ static void nfc_protocol_support_scene_emulate_stop_listener(NfcApp* instance) {
 
     nfc_listener_stop(instance->listener);
     nfc_protocol_support_trace_stop(instance);
-    nfc_protocol_support_emulate_save_mfkey32_log(instance);
+    nfc_protocol_support_emulate_save_mfkey32_log(instance, to_shared_log);
 
     const NfcProtocol protocol = nfc_device_get_protocol(instance->nfc_device);
 
@@ -1162,7 +1157,7 @@ static void nfc_protocol_support_scene_emulate_stop_listener(NfcApp* instance) {
 }
 
 static void nfc_protocol_support_scene_emulate_on_exit(NfcApp* instance) {
-    nfc_protocol_support_scene_emulate_stop_listener(instance);
+    nfc_protocol_support_scene_emulate_stop_listener(instance, true);
 
     // Clear view
     widget_reset(instance->widget);
@@ -1423,7 +1418,7 @@ static bool nfc_protocol_support_scene_rpc_on_event(NfcApp* instance, SceneManag
             }
             rpc_system_app_confirm(instance->rpc_ctx, success);
         } else if(event.event == NfcCustomEventRpcExit) {
-            // on_exit stops and saves: a host may read the .shd and the MFKey log once it has the OK
+            // on_exit stops and saves: a host may read what emulation saved once it has the OK
             scene_manager_stop(instance->scene_manager);
             view_dispatcher_stop(instance->view_dispatcher);
             // The session can close while on_exit saves, and its callback clears rpc_ctx
@@ -1440,7 +1435,7 @@ static bool nfc_protocol_support_scene_rpc_on_event(NfcApp* instance, SceneManag
 
 static void nfc_protocol_support_scene_rpc_on_exit(NfcApp* instance) {
     if(instance->rpc_state == NfcRpcStateEmulating) {
-        nfc_protocol_support_scene_emulate_stop_listener(instance);
+        nfc_protocol_support_scene_emulate_stop_listener(instance, false);
     }
 
     popup_reset(instance->popup);

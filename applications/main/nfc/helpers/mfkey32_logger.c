@@ -50,6 +50,14 @@ void mfkey32_logger_free(Mfkey32Logger* instance) {
     furi_assert(instance);
     furi_assert(instance->params_arr);
 
+    // Here, once, however many files the pairs were saved to
+    if(instance->nonces_dropped) {
+        FURI_LOG_W(
+            TAG,
+            "%zu nonces dropped past the %d-nonce cap",
+            instance->nonces_dropped,
+            MFKEY32_LOGGER_MAX_NONCES_SAVED);
+    }
     Mfkey32LoggerParams_clear(instance->params_arr);
     free(instance);
 }
@@ -182,34 +190,13 @@ static bool
     return true;
 }
 
-static bool
-    mfkey32_logger_save_pairs(Mfkey32Logger* instance, const char* path, FS_OpenMode open_mode) {
-    if(instance->nonces_dropped) {
-        FURI_LOG_W(
-            TAG,
-            "%zu nonces dropped past the %d-nonce cap",
-            instance->nonces_dropped,
-            MFKEY32_LOGGER_MAX_NONCES_SAVED);
-        // Reported by whichever save comes first, so an emulation saving twice reports once
-        instance->nonces_dropped = 0;
-    }
-    return mfkey32_logger_save(instance, path, open_mode, mfkey32_logger_write_params);
-}
-
 bool mfkey32_logger_save_params(Mfkey32Logger* instance, const char* path) {
     furi_assert(instance);
     furi_assert(path);
     furi_assert(instance->params_collected > 0);
     furi_assert(instance->params_arr);
 
-    return mfkey32_logger_save_pairs(instance, path, FSOM_OPEN_APPEND);
-}
-
-bool mfkey32_logger_replace_params(Mfkey32Logger* instance, const char* path) {
-    furi_assert(instance);
-    furi_assert(path);
-
-    return mfkey32_logger_save_pairs(instance, path, FSOM_CREATE_ALWAYS);
+    return mfkey32_logger_save(instance, path, FSOM_OPEN_APPEND, mfkey32_logger_write_params);
 }
 
 void mfkey32_logger_note_auth(
@@ -249,11 +236,16 @@ static bool mfkey32_logger_write_auths(Mfkey32Logger* instance, Stream* stream, 
     return stream_write_cstring(stream, "End\n") == strlen("End\n");
 }
 
-bool mfkey32_logger_save_auths(Mfkey32Logger* instance, const char* path) {
+static bool mfkey32_logger_write_last(Mfkey32Logger* instance, Stream* stream, FuriString* line) {
+    return mfkey32_logger_write_params(instance, stream, line) &&
+           mfkey32_logger_write_auths(instance, stream, line);
+}
+
+bool mfkey32_logger_save_last(Mfkey32Logger* instance, const char* path) {
     furi_assert(instance);
     furi_assert(path);
 
-    return mfkey32_logger_save(instance, path, FSOM_CREATE_ALWAYS, mfkey32_logger_write_auths);
+    return mfkey32_logger_save(instance, path, FSOM_CREATE_ALWAYS, mfkey32_logger_write_last);
 }
 
 void mfkey32_logger_get_params_data(Mfkey32Logger* instance, FuriString* str) {

@@ -77,11 +77,10 @@
 #define NFC_APP_SHADOW_EXTENSION  ".shd"
 #define NFC_APP_FILENAME_PREFIX   "NFC"
 
-#define NFC_APP_MFKEY32_LOGS_FILE_NAME  ".mfkey32.log"
-#define NFC_APP_MFKEY32_LOGS_FILE_PATH  (NFC_APP_FOLDER "/" NFC_APP_MFKEY32_LOGS_FILE_NAME)
-// How the reader auths of the last MIFARE Classic emulation ended, per sector key
-#define NFC_APP_MFKEY32_AUTHS_FILE_PATH (NFC_APP_FOLDER "/.mfkey32_auths.log")
-#define NFC_APP_MFKEY32_LAST_FILE_PATH  (NFC_APP_FOLDER "/.mfkey32_last.log")
+#define NFC_APP_MFKEY32_LOGS_FILE_NAME ".mfkey32.log"
+#define NFC_APP_MFKEY32_LOGS_FILE_PATH (NFC_APP_FOLDER "/" NFC_APP_MFKEY32_LOGS_FILE_NAME)
+// The last MIFARE Classic emulation's nonce pairs, and how its reader auths ended per sector key
+#define NFC_APP_MFKEY32_LAST_FILE_PATH (NFC_APP_FOLDER "/.mfkey32_last.log")
 
 #define NFC_APP_MF_CLASSIC_DICT_USER_PATH (NFC_APP_FOLDER "/assets/mf_classic_dict_user.nfc")
 #define NFC_APP_MF_CLASSIC_DICT_USER_NESTED_PATH \

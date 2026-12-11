@@ -259,7 +259,7 @@ static NfcCommand
 
 static void nfc_scene_emulate_on_enter_mf_classic(NfcApp* instance) {
     const MfClassicData* data = nfc_device_get_data(instance->nfc_device, NfcProtocolMfClassic);
-    // Reader auths go to the MFKey log and the auth summary when emulation stops
+    // Reader auths are saved when emulation stops
     instance->mfkey32_logger = mfkey32_logger_alloc(iso14443_3a_get_cuid(data->iso14443_3a_data));
     instance->listener = nfc_listener_alloc(instance->nfc, NfcProtocolMfClassic, data);
     nfc_listener_start(
