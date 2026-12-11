@@ -182,20 +182,34 @@ static bool
     return true;
 }
 
-bool mfkey32_logger_save_params(Mfkey32Logger* instance, const char* path) {
-    furi_assert(instance);
-    furi_assert(path);
-    furi_assert(instance->params_collected > 0);
-    furi_assert(instance->params_arr);
-
+static bool
+    mfkey32_logger_save_pairs(Mfkey32Logger* instance, const char* path, FS_OpenMode open_mode) {
     if(instance->nonces_dropped) {
         FURI_LOG_W(
             TAG,
             "%zu nonces dropped past the %d-nonce cap",
             instance->nonces_dropped,
             MFKEY32_LOGGER_MAX_NONCES_SAVED);
+        // Reported by whichever save comes first, so an emulation saving twice reports once
+        instance->nonces_dropped = 0;
     }
-    return mfkey32_logger_save(instance, path, FSOM_OPEN_APPEND, mfkey32_logger_write_params);
+    return mfkey32_logger_save(instance, path, open_mode, mfkey32_logger_write_params);
+}
+
+bool mfkey32_logger_save_params(Mfkey32Logger* instance, const char* path) {
+    furi_assert(instance);
+    furi_assert(path);
+    furi_assert(instance->params_collected > 0);
+    furi_assert(instance->params_arr);
+
+    return mfkey32_logger_save_pairs(instance, path, FSOM_OPEN_APPEND);
+}
+
+bool mfkey32_logger_replace_params(Mfkey32Logger* instance, const char* path) {
+    furi_assert(instance);
+    furi_assert(path);
+
+    return mfkey32_logger_save_pairs(instance, path, FSOM_CREATE_ALWAYS);
 }
 
 void mfkey32_logger_note_auth(

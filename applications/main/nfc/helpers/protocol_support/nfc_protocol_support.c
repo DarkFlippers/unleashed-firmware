@@ -1112,18 +1112,25 @@ static bool
 // NULL unless MIFARE Classic emulation allocated it. Call with the listener stopped: its
 // callback writes here from the NFC thread.
 static void nfc_protocol_support_emulate_save_mfkey32_log(NfcApp* instance) {
-    if(!instance->mfkey32_logger) return;
+    Mfkey32Logger* logger = instance->mfkey32_logger;
+    if(!logger) return;
+    // Read once: the session can close while this saves, and its callback clears rpc_ctx
+    const bool from_companion = instance->rpc_ctx != NULL;
 
-    if(mfkey32_logger_get_params_num(instance->mfkey32_logger) > 0 &&
-       !mfkey32_logger_save_params(instance->mfkey32_logger, NFC_APP_MFKEY32_LOGS_FILE_PATH)) {
-        FURI_LOG_E(TAG, "Failed to save the MFKey log");
-        // A summary would vouch for failed auths whose nonces are not in the log
+    // This emulation's own, for a companion app to read with the summary
+    if(!mfkey32_logger_replace_params(logger, NFC_APP_MFKEY32_LAST_FILE_PATH)) {
+        FURI_LOG_E(TAG, "Failed to save this emulation's nonces");
+        // A summary would vouch for failed auths whose nonces are not in the file
         storage_simply_remove(instance->storage, NFC_APP_MFKEY32_AUTHS_FILE_PATH);
-    } else if(!mfkey32_logger_save_auths(
-                  instance->mfkey32_logger, NFC_APP_MFKEY32_AUTHS_FILE_PATH)) {
+    } else if(!mfkey32_logger_save_auths(logger, NFC_APP_MFKEY32_AUTHS_FILE_PATH)) {
         FURI_LOG_E(TAG, "Failed to save the reader auths");
     }
-    mfkey32_logger_free(instance->mfkey32_logger);
+    // MFKey on the Flipper reads the shared log, which a companion app's rounds would only bloat
+    if(!from_companion && mfkey32_logger_get_params_num(logger) > 0 &&
+       !mfkey32_logger_save_params(logger, NFC_APP_MFKEY32_LOGS_FILE_PATH)) {
+        FURI_LOG_E(TAG, "Failed to save the MFKey log");
+    }
+    mfkey32_logger_free(logger);
     instance->mfkey32_logger = NULL;
 }
 

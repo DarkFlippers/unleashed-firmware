@@ -16,7 +16,11 @@ void mfkey32_logger_add_nonce(Mfkey32Logger* instance, MfClassicAuthContext* aut
 
 size_t mfkey32_logger_get_params_num(Mfkey32Logger* instance);
 
+/** Appends the pairs collected to path */
 bool mfkey32_logger_save_params(Mfkey32Logger* instance, const char* path);
+
+/** Replaces path with the pairs collected, an empty file when there are none */
+bool mfkey32_logger_replace_params(Mfkey32Logger* instance, const char* path);
 
 typedef enum {
     Mfkey32LoggerAuthOk,
