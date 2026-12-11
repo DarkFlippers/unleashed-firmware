@@ -79,7 +79,7 @@
 
 #define NFC_APP_MFKEY32_LOGS_FILE_NAME  ".mfkey32.log"
 #define NFC_APP_MFKEY32_LOGS_FILE_PATH  (NFC_APP_FOLDER "/" NFC_APP_MFKEY32_LOGS_FILE_NAME)
-// How the last MIFARE Classic emulation's reader auths ended, per sector key
+// How the reader auths of the last MIFARE Classic emulation ended, per sector key
 #define NFC_APP_MFKEY32_AUTHS_FILE_PATH (NFC_APP_FOLDER "/.mfkey32_auths.log")
 
 #define NFC_APP_MF_CLASSIC_DICT_USER_PATH (NFC_APP_FOLDER "/assets/mf_classic_dict_user.nfc")

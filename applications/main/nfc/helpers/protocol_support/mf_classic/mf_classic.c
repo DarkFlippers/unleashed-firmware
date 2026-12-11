@@ -241,7 +241,8 @@ static NfcCommand
     NfcApp* instance = context;
     const MfClassicListenerEvent* mfc_event = event.event_data;
 
-    // Each event comes after the card's reply or in place of one, so none waits on this
+    // FullCollected follows the card's reply and the failures replace one. PartCollected, which
+    // the reply waits on, is left alone
     MfClassicAuthContext* auth_context = &mfc_event->data->auth_context;
     if(mfc_event->type == MfClassicListenerEventTypeAuthFailed) {
         mfkey32_logger_add_nonce(instance->mfkey32_logger, auth_context);
@@ -258,7 +259,7 @@ static NfcCommand
 
 static void nfc_scene_emulate_on_enter_mf_classic(NfcApp* instance) {
     const MfClassicData* data = nfc_device_get_data(instance->nfc_device, NfcProtocolMfClassic);
-    // Failed reader auths go to the MFKey log when emulation stops
+    // Reader auths go to the MFKey log and the auth summary when emulation stops
     instance->mfkey32_logger = mfkey32_logger_alloc(iso14443_3a_get_cuid(data->iso14443_3a_data));
     instance->listener = nfc_listener_alloc(instance->nfc, NfcProtocolMfClassic, data);
     nfc_listener_start(

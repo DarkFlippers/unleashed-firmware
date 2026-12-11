@@ -32,8 +32,8 @@ void mfkey32_logger_note_auth(
     const MfClassicAuthContext* auth_context,
     Mfkey32LoggerAuth auth);
 
-/** Replaces the file at path with one line per sector key the reader tried and how it ended.
- * Writes nothing when no auth was noted. */
+/** Replaces path with a line per sector key a reader authenticated to, counting each outcome
+ * (up to 255), then "End": a file without it was cut short. */
 bool mfkey32_logger_save_auths(Mfkey32Logger* instance, const char* path);
 
 void mfkey32_logger_get_params_data(Mfkey32Logger* instance, FuriString* str);

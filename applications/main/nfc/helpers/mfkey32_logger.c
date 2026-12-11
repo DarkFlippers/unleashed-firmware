@@ -34,8 +34,8 @@ struct Mfkey32Logger {
     size_t nonces_saves;
     size_t params_collected;
     size_t nonces_dropped;
-    // Bit per sector, by outcome and key type
-    uint64_t auths[Mfkey32LoggerAuthNum][2];
+    // Saturating count per outcome, key type and sector
+    uint8_t auths[Mfkey32LoggerAuthNum][2][MF_CLASSIC_TOTAL_SECTORS_MAX];
 };
 
 Mfkey32Logger* mfkey32_logger_alloc(uint32_t cuid) {
@@ -203,19 +203,13 @@ void mfkey32_logger_note_auth(
     furi_assert(auth < Mfkey32LoggerAuthNum);
 
     const uint8_t sector_num = mf_classic_get_sector_by_block(auth_context->block_num);
-    instance->auths[auth][auth_context->key_type] |= 1ULL << sector_num;
+    uint8_t* count = &instance->auths[auth][auth_context->key_type][sector_num];
+    if(*count < UINT8_MAX) (*count)++;
 }
 
 bool mfkey32_logger_save_auths(Mfkey32Logger* instance, const char* path) {
     furi_assert(instance);
     furi_assert(path);
-
-    uint64_t tried[2] = {};
-    for(size_t auth = 0; auth < Mfkey32LoggerAuthNum; auth++) {
-        tried[MfClassicKeyTypeA] |= instance->auths[auth][MfClassicKeyTypeA];
-        tried[MfClassicKeyTypeB] |= instance->auths[auth][MfClassicKeyTypeB];
-    }
-    if(!tried[MfClassicKeyTypeA] && !tried[MfClassicKeyTypeB]) return true;
 
     bool saved = false;
     Storage* storage = furi_record_open(RECORD_STORAGE);
@@ -226,27 +220,32 @@ bool mfkey32_logger_save_auths(Mfkey32Logger* instance, const char* path) {
         if(!buffered_file_stream_open(stream, path, FSAM_WRITE, FSOM_CREATE_ALWAYS)) break;
 
         bool written = true;
-        for(int sector = 0; written && (sector < MF_CLASSIC_TOTAL_SECTORS_MAX); sector++) {
-            const uint64_t bit = 1ULL << sector;
+        for(size_t sector = 0; written && (sector < MF_CLASSIC_TOTAL_SECTORS_MAX); sector++) {
             for(size_t key_type = 0; key_type < 2; key_type++) {
-                if(!(tried[key_type] & bit)) continue;
+                const uint8_t ok = instance->auths[Mfkey32LoggerAuthOk][key_type][sector];
+                const uint8_t failed = instance->auths[Mfkey32LoggerAuthFailed][key_type][sector];
+                const uint8_t nested_failed =
+                    instance->auths[Mfkey32LoggerAuthNestedFailed][key_type][sector];
+                if(!ok && !failed && !nested_failed) continue;
 
                 furi_string_printf(
                     line,
-                    "Sec %d key %c cuid %08lx ok %d failed %d nested_failed %d\n",
+                    "Sec %u key %c cuid %08lx ok %u failed %u nested_failed %u\n",
                     sector,
                     key_type == MfClassicKeyTypeA ? 'A' : 'B',
                     instance->cuid,
-                    !!(instance->auths[Mfkey32LoggerAuthOk][key_type] & bit),
-                    !!(instance->auths[Mfkey32LoggerAuthFailed][key_type] & bit),
-                    !!(instance->auths[Mfkey32LoggerAuthNestedFailed][key_type] & bit));
+                    ok,
+                    failed,
+                    nested_failed);
                 if(stream_write_string(stream, line) != furi_string_size(line)) {
                     written = false;
                     break;
                 }
             }
         }
-        saved = written;
+        // Without it a reader read the file before it was whole: alone, no reader tried a key
+        furi_string_set(line, "End\n");
+        saved = written && (stream_write_string(stream, line) == furi_string_size(line));
     } while(false);
 
     furi_string_free(line);
