@@ -1,5 +1,6 @@
 #include "mfkey32_logger.h"
 
+#include <furi.h>
 #include <m-array.h>
 
 #include <bit_lib/bit_lib.h>
@@ -12,6 +13,8 @@
 // A reader cycling through up to 8 keys repeats each within 16 attempts: more pairs of one
 // sector key only grow the log
 #define MFKEY32_LOGGER_MAX_PAIRS_PER_KEY (8)
+// Auths held until the app thread sends them; past this they are dropped and counted
+#define MFKEY32_LOGGER_LIVE_QUEUE_SIZE   (16)
 
 typedef struct {
     bool is_filled;
@@ -28,6 +31,16 @@ typedef struct {
 
 ARRAY_DEF(Mfkey32LoggerParams, Mfkey32LoggerParams, M_POD_OPLIST); //-V658
 
+// Raw nonces: the listener's thread only copies them, the taking one converts
+typedef struct {
+    MfClassicNt nt;
+    MfClassicNr nr;
+    MfClassicAr ar;
+    uint8_t sector_num;
+    uint8_t key_type;
+    uint8_t auth;
+} Mfkey32LoggerLiveAuth;
+
 struct Mfkey32Logger {
     uint32_t cuid;
     Mfkey32LoggerParams_t params_arr;
@@ -36,12 +49,23 @@ struct Mfkey32Logger {
     size_t nonces_dropped;
     // Saturating count per sector, key type and outcome
     uint8_t auths[MF_CLASSIC_TOTAL_SECTORS_MAX][2][Mfkey32LoggerAuthNum];
+    // Both NULL unless allocated live
+    FuriMessageQueue* live;
+    FuriString* live_lines;
+    // One writer each, so no lock: the noting thread counts drops, the taking one what it reported
+    uint32_t live_dropped;
+    uint32_t live_dropped_reported;
 };
 
-Mfkey32Logger* mfkey32_logger_alloc(uint32_t cuid) {
+Mfkey32Logger* mfkey32_logger_alloc(uint32_t cuid, bool live) {
     Mfkey32Logger* instance = malloc(sizeof(Mfkey32Logger));
     instance->cuid = cuid;
     Mfkey32LoggerParams_init(instance->params_arr);
+    if(live) {
+        instance->live = furi_message_queue_alloc(
+            MFKEY32_LOGGER_LIVE_QUEUE_SIZE, sizeof(Mfkey32LoggerLiveAuth));
+        instance->live_lines = furi_string_alloc();
+    }
 
     return instance;
 }
@@ -59,6 +83,10 @@ void mfkey32_logger_free(Mfkey32Logger* instance) {
             MFKEY32_LOGGER_MAX_NONCES_SAVED);
     }
     Mfkey32LoggerParams_clear(instance->params_arr);
+    if(instance->live) {
+        furi_message_queue_free(instance->live);
+        furi_string_free(instance->live_lines);
+    }
     free(instance);
 }
 
@@ -199,7 +227,7 @@ bool mfkey32_logger_save_params(Mfkey32Logger* instance, const char* path) {
     return mfkey32_logger_save(instance, path, FSOM_OPEN_APPEND, mfkey32_logger_write_params);
 }
 
-void mfkey32_logger_note_auth(
+bool mfkey32_logger_note_auth(
     Mfkey32Logger* instance,
     const MfClassicAuthContext* auth_context,
     Mfkey32LoggerAuth auth) {
@@ -210,6 +238,61 @@ void mfkey32_logger_note_auth(
     const uint8_t sector_num = mf_classic_get_sector_by_block(auth_context->block_num);
     uint8_t* count = &instance->auths[sector_num][auth_context->key_type][auth];
     if(*count < UINT8_MAX) (*count)++;
+
+    if(!instance->live) return false;
+    const Mfkey32LoggerLiveAuth live = {
+        .nt = auth_context->nt,
+        .nr = auth_context->nr,
+        .ar = auth_context->ar,
+        .sector_num = sector_num,
+        .key_type = auth_context->key_type,
+        .auth = auth,
+    };
+    // Never waits: the listener runs this between the reader's frames
+    if(furi_message_queue_put(instance->live, &live, 0) != FuriStatusOk) {
+        instance->live_dropped++;
+        return false;
+    }
+    // Only this thread puts, so 1 means the taker had emptied it: a wake it has not had yet
+    return furi_message_queue_get_count(instance->live) == 1;
+}
+
+const FuriString* mfkey32_logger_take_live(Mfkey32Logger* instance) {
+    furi_assert(instance);
+
+    if(!instance->live) return NULL;
+
+    FuriString* str = instance->live_lines;
+    furi_string_reset(str);
+    static const char* const outcomes[] = {"ok", "failed", "nested_failed"};
+    Mfkey32LoggerLiveAuth live;
+    // Drain it: the next auth then finds the queue empty and wakes us again
+    while(furi_message_queue_get(instance->live, &live, 0) == FuriStatusOk) {
+        furi_string_cat_printf(
+            str,
+            "Sec %u key %c %s",
+            live.sector_num,
+            live.key_type == MfClassicKeyTypeA ? 'A' : 'B',
+            outcomes[live.auth]);
+        // MFKey needs only a failed plain auth: an ok one's key is in the dump, a nested one's nt
+        // is encrypted
+        if(live.auth == Mfkey32LoggerAuthFailed) {
+            furi_string_cat_printf(
+                str,
+                " nt %08lx nr %08lx ar %08lx",
+                (uint32_t)bit_lib_bytes_to_num_be(live.nt.data, sizeof(MfClassicNt)),
+                (uint32_t)bit_lib_bytes_to_num_be(live.nr.data, sizeof(MfClassicNr)),
+                (uint32_t)bit_lib_bytes_to_num_be(live.ar.data, sizeof(MfClassicAr)));
+        }
+        furi_string_push_back(str, '\n');
+    }
+    const uint32_t dropped = instance->live_dropped;
+    if(dropped != instance->live_dropped_reported) {
+        furi_string_cat_printf(str, "Dropped %lu\n", dropped);
+        instance->live_dropped_reported = dropped;
+    }
+
+    return furi_string_empty(str) ? NULL : str;
 }
 
 static bool mfkey32_logger_write_auths(Mfkey32Logger* instance, Stream* stream, FuriString* line) {

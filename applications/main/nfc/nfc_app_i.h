@@ -82,6 +82,13 @@
 // What a companion app sends over RPC DataExchange to have the emulation's reader auths saved
 // to NFC_APP_MFC_EMULATION_LOG_PATH, in place of the MFKey log
 #define NFC_APP_RPC_MFC_EMULATION_LOG  "mfc_emulation_log"
+// The same, if sent before LoadFile: each reader auth is also sent back over DataExchange as it
+// happens, one or more '\n'-ended lines per message: "Sec <n> key <A|B> ok|nested_failed",
+// "Sec <n> key <A|B> failed nt <x> nr <x> ar <x>", and "Dropped <total>" whenever more were dropped
+#define NFC_APP_RPC_MFC_EMULATION_LIVE "mfc_emulation_live"
+// While not emulating, polls until an ISO 14443-3A card answers and sends back
+// "Card uid <hex> atqa <hex> sak <hex>", ATQA MSB first as in a saved file. LoadFile cancels it
+#define NFC_APP_RPC_READ_UID           "read_uid"
 // The nonce pairs of an emulation NFC_APP_RPC_MFC_EMULATION_LOG asked for, and how its reader
 // auths ended per sector key
 #define NFC_APP_MFC_EMULATION_LOG_PATH (NFC_APP_FOLDER "/.mfc_emulation.log")
@@ -108,6 +115,7 @@
 typedef enum {
     NfcRpcStateIdle,
     NfcRpcStateEmulating,
+    NfcRpcStateReading,
 } NfcRpcState;
 
 typedef struct {
@@ -214,6 +222,8 @@ struct NfcApp {
     NfcRpcState rpc_state;
     // Set from the RPC thread before the AppExit that saves the log is sent
     bool rpc_mfc_emulation_log;
+    // Set from the RPC thread before LoadFile, read as MFC emulation starts. Implies the log
+    bool rpc_mfc_emulation_live;
 
     // Common Views
     Submenu* submenu;
@@ -304,6 +314,9 @@ void nfc_blink_detect_start(NfcApp* nfc);
 void nfc_blink_stop(NfcApp* nfc);
 
 void nfc_show_loading_popup(void* context, bool show);
+
+// Asks for a card to be held to the Flipper, under header
+void nfc_show_hold_card_popup(NfcApp* nfc, const char* header);
 
 // Like nfc_show_loading_popup, but with a text label beside the spinner (e.g. naming a slow load).
 void nfc_show_loading_label_popup(void* context, const char* text, bool show);

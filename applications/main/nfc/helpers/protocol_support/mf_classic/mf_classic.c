@@ -244,14 +244,20 @@ static NfcCommand
     // FullCollected follows the card's reply and the failures replace one. PartCollected, which
     // the reply waits on, is left alone
     MfClassicAuthContext* auth_context = &mfc_event->data->auth_context;
+    Mfkey32LoggerAuth auth;
     if(mfc_event->type == MfClassicListenerEventTypeAuthFailed) {
         mfkey32_logger_add_nonce(instance->mfkey32_logger, auth_context);
-        mfkey32_logger_note_auth(instance->mfkey32_logger, auth_context, Mfkey32LoggerAuthFailed);
+        auth = Mfkey32LoggerAuthFailed;
     } else if(mfc_event->type == MfClassicListenerEventTypeNestedAuthFailed) {
-        mfkey32_logger_note_auth(
-            instance->mfkey32_logger, auth_context, Mfkey32LoggerAuthNestedFailed);
+        auth = Mfkey32LoggerAuthNestedFailed;
     } else if(mfc_event->type == MfClassicListenerEventTypeAuthContextFullCollected) {
-        mfkey32_logger_note_auth(instance->mfkey32_logger, auth_context, Mfkey32LoggerAuthOk);
+        auth = Mfkey32LoggerAuthOk;
+    } else {
+        return NfcCommandContinue;
+    }
+
+    if(mfkey32_logger_note_auth(instance->mfkey32_logger, auth_context, auth)) {
+        view_dispatcher_send_custom_event(instance->view_dispatcher, NfcCustomEventListenerUpdate);
     }
 
     return NfcCommandContinue;
@@ -260,15 +266,40 @@ static NfcCommand
 static void nfc_scene_emulate_on_enter_mf_classic(NfcApp* instance) {
     const MfClassicData* data = nfc_device_get_data(instance->nfc_device, NfcProtocolMfClassic);
     // Reader auths are saved when emulation stops
-    instance->mfkey32_logger = mfkey32_logger_alloc(iso14443_3a_get_cuid(data->iso14443_3a_data));
+    instance->mfkey32_logger = mfkey32_logger_alloc(
+        iso14443_3a_get_cuid(data->iso14443_3a_data), instance->rpc_mfc_emulation_live);
     instance->listener = nfc_listener_alloc(instance->nfc, NfcProtocolMfClassic, data);
     nfc_listener_start(
         instance->listener, nfc_scene_emulate_listener_callback_mf_classic, instance);
 }
 
+// Sends the companion app the auths still queued
+static void nfc_scene_emulate_send_live_mf_classic(NfcApp* instance) {
+    const FuriString* lines = mfkey32_logger_take_live(instance->mfkey32_logger);
+    // Session close clears it from the RPC thread
+    RpcAppSystem* rpc_ctx = instance->rpc_ctx;
+    if(lines && rpc_ctx) {
+        rpc_system_app_exchange_data(
+            rpc_ctx, (const uint8_t*)furi_string_get_cstr(lines), furi_string_size(lines));
+    }
+}
+
+// Only the RPC scene calls this
+static bool nfc_scene_emulate_on_event_mf_classic(NfcApp* instance, SceneManagerEvent event) {
+    if(event.type != SceneManagerEventTypeCustom || event.event != NfcCustomEventListenerUpdate) {
+        return false;
+    }
+
+    nfc_scene_emulate_send_live_mf_classic(instance);
+    return true;
+}
+
 // The listener has stopped, so its callback no longer writes to the logger
 static void nfc_scene_emulate_on_exit_mf_classic(NfcApp* instance) {
     Mfkey32Logger* logger = instance->mfkey32_logger;
+
+    // The last auths' wake may be behind the exit that stopped the event loop
+    nfc_scene_emulate_send_live_mf_classic(instance);
 
     // A companion app's rounds would only bloat the MFKey log
     if(instance->rpc_mfc_emulation_log) {
@@ -463,7 +494,7 @@ const NfcProtocolSupportBase nfc_protocol_support_mf_classic = {
     .scene_emulate =
         {
             .on_enter = nfc_scene_emulate_on_enter_mf_classic,
-            .on_event = nfc_protocol_support_common_on_event_empty,
+            .on_event = nfc_scene_emulate_on_event_mf_classic,
             .on_exit = nfc_scene_emulate_on_exit_mf_classic,
         },
     .scene_write =

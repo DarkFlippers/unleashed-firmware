@@ -7,6 +7,12 @@
 
 #define TAG "NfcApp"
 
+static bool nfc_app_rpc_data_is(const RpcAppSystemEventData* data, const char* command) {
+    const size_t size = strlen(command);
+    return data->type == RpcAppSystemEventDataTypeBytes && data->bytes.size == size &&
+           memcmp(data->bytes.ptr, command, size) == 0;
+}
+
 bool nfc_custom_event_callback(void* context, uint32_t event) {
     furi_assert(context);
     NfcApp* nfc = context;
@@ -36,12 +42,22 @@ static void nfc_app_rpc_command_callback(const RpcAppSystemEvent* event, void* c
         furi_string_set(nfc->file_path, event->data.string);
         view_dispatcher_send_custom_event(nfc->view_dispatcher, NfcCustomEventRpcLoadFile);
     } else if(event->type == RpcAppEventTypeDataExchange) {
-        const size_t size = strlen(NFC_APP_RPC_MFC_EMULATION_LOG);
-        const bool known = event->data.type == RpcAppSystemEventDataTypeBytes &&
-                           event->data.bytes.size == size &&
-                           memcmp(event->data.bytes.ptr, NFC_APP_RPC_MFC_EMULATION_LOG, size) == 0;
-        if(known) nfc->rpc_mfc_emulation_log = true;
-        rpc_system_app_confirm(nfc->rpc_ctx, known);
+        // Both act as emulation or the read starts, so not once emulating. A host waits for
+        // LoadFile's answer, which the scene sends after setting rpc_state
+        const bool emulating = nfc->rpc_state == NfcRpcStateEmulating;
+        const bool read_uid = !emulating &&
+                              nfc_app_rpc_data_is(&event->data, NFC_APP_RPC_READ_UID);
+        const bool live = !emulating &&
+                          nfc_app_rpc_data_is(&event->data, NFC_APP_RPC_MFC_EMULATION_LIVE);
+        const bool log = live || nfc_app_rpc_data_is(&event->data, NFC_APP_RPC_MFC_EMULATION_LOG);
+        if(log) nfc->rpc_mfc_emulation_log = true;
+        if(live) nfc->rpc_mfc_emulation_live = true;
+        // Here, not in the scene: the session may close before the scene sees the event
+        rpc_system_app_confirm(nfc->rpc_ctx, read_uid || log);
+        // The scene owns the poller: it starts the read, and answers once a card is held
+        if(read_uid) {
+            view_dispatcher_send_custom_event(nfc->view_dispatcher, NfcCustomEventRpcReadUid);
+        }
     } else {
         rpc_system_app_confirm(nfc->rpc_ctx, false);
     }
@@ -503,6 +519,14 @@ static void nfc_show_loading_view(NfcApp* nfc, NfcView view, bool show) {
 void nfc_show_loading_popup(void* context, bool show) {
     NfcApp* nfc = context;
     nfc_show_loading_view(nfc, NfcViewLoading, show);
+}
+
+void nfc_show_hold_card_popup(NfcApp* nfc, const char* header) {
+    popup_reset(nfc->popup);
+    popup_set_header(nfc->popup, header, 97, 15, AlignCenter, AlignTop);
+    popup_set_text(nfc->popup, "Hold card next\nto Flipper's back", 94, 27, AlignCenter, AlignTop);
+    popup_set_icon(nfc->popup, 0, 8, &I_NFC_manual_60x50);
+    view_dispatcher_switch_to_view(nfc->view_dispatcher, NfcViewPopup);
 }
 
 void nfc_show_loading_label_popup(void* context, const char* text, bool show) {

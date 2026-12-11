@@ -643,7 +643,7 @@ static void mf_classic_scene_detect_reader_on_enter(NfcApp* instance) {
         nfc_device_get_data(instance->nfc_device, NfcProtocolIso14443_3a);
     uint32_t cuid = iso14443_3a_get_cuid(iso3_data);
 
-    instance->mfkey32_logger = mfkey32_logger_alloc(cuid);
+    instance->mfkey32_logger = mfkey32_logger_alloc(cuid, false);
     instance->timer =
         furi_timer_alloc(mf_classic_scene_timer_callback, FuriTimerTypeOnce, instance);
 
