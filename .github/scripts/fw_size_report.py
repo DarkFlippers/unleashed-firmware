@@ -29,7 +29,9 @@ Sources (any one):
   * CI:   --size-bin <arm-none-eabi-size> --elf <firmware.elf>
   * Test: --size-output <captured `size -A` text file>
 Optional: --dfu <firmware.dfu>   --copro-bin <radio stack .bin>  --copro-label ble_light
-Delta:    --baseline <JSON of a dev build> --baseline-sha <its commit> --base-sha <PR base>
+Delta:    --baseline <JSON of a dev build> --baseline-sha <its commit>
+          --baseline-behind <commits it is behind --base-sha> --baseline-status <fetch result>
+          --base-sha <commit this build merges onto>
           --branch <WORKFLOW_BRANCH_OR_TAG>, whose length shifts the flash footprint
 """
 
@@ -47,7 +49,7 @@ FLASH_BASE = 0x08000000
 FLASH_TOP = 0x08100000  # ORIGIN(FLASH) + LENGTH(FLASH) = 1 MiB
 FUS_BASE = 0x080F4000   # CoproFusFooter.FUS_BASE
 FLASH_PAGE = 4096
-# Section alignment moves the flash footprint in steps of up to this many bytes
+# Alignment moves the flash footprint in 8 B steps, so a branch-name shift lands < 8 B off its length
 FLASH_SLACK = 8
 
 
@@ -86,20 +88,18 @@ def human(n):
     return f"{n / (1024 * 1024):.2f} MiB"
 
 
-def delta(now, then, lower_is_better, branch_noise=None):
-    """Change vs the baseline, colored by whether it helps the flash budget.
+def delta(now, then, lower_is_better, branch_noise=0):
+    """Markdown Δ cell: 🔴 if the change goes against lower_is_better, 🟢 if with it.
 
-    branch_noise: bytes the compiled-in branch name alone moves this row by. A flash
-    row within FLASH_SLACK of it shows the measured change but counts as unchanged.
+    branch_noise: the branch-name length difference, signed for this row. A change less
+    than FLASH_SLACK from it is shown but colored ⚪.
     """
     if not isinstance(now, int) or not isinstance(then, int):
         return "n/a"
     d = now - then
-    if d == 0:
-        return "±0 ⚪"
-    text = f"{'+' if d > 0 else '−'}{human(abs(d))}"
-    real = d - (branch_noise or 0)
-    if branch_noise is not None and abs(real) < FLASH_SLACK:
+    text = "±0" if d == 0 else f"{'+' if d > 0 else '−'}{human(abs(d))}"
+    real = d - branch_noise
+    if real == 0 or (branch_noise and abs(real) < FLASH_SLACK):
         return f"{text} ⚪"
     return f"{text} {'🔴' if (real > 0) == lower_is_better else '🟢'}"
 
@@ -112,7 +112,7 @@ def load_baseline(path):
     return data if isinstance(data, dict) else None
 
 
-def main():
+def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--size-bin", help="path to arm-none-eabi-size")
     ap.add_argument("--elf", help="firmware.elf")
@@ -124,9 +124,13 @@ def main():
     ap.add_argument("--json-out", help="also write the JSON summary here")
     ap.add_argument("--baseline", help="JSON summary of a dev build to diff against")
     ap.add_argument("--baseline-sha", default="", help="commit the baseline was built from")
-    ap.add_argument("--base-sha", default="", help="dev commit this build merges onto")
+    ap.add_argument("--baseline-behind", type=int, default=0,
+                    help="commits between the baseline and --base-sha")
+    ap.add_argument("--baseline-status", default="",
+                    help="ok | none (no dev size data found) | empty (the fetch failed)")
+    ap.add_argument("--base-sha", default="", help="commit this build merges onto")
     ap.add_argument("--branch", help="branch name compiled into the firmware (GIT_BRANCH)")
-    args = ap.parse_args()
+    args = ap.parse_args(argv)
 
     if args.size_output:
         size_text = Path(args.size_output).read_text(encoding="utf-8", errors="replace")
@@ -172,7 +176,7 @@ def main():
         "branch": args.branch,
     }
     baseline = load_baseline(args.baseline) if args.baseline else None
-    # GIT_BRANCH is a string in flash, so a branch named longer than dev's grows the image
+    # GIT_BRANCH is a string in flash, so a branch name longer than the baseline's grows the image
     branch_diff = 0
     if baseline and args.branch is not None and isinstance(baseline.get("branch"), str):
         branch_diff = len(args.branch.encode()) - len(baseline["branch"].encode())
@@ -182,30 +186,30 @@ def main():
     if free_flash is None and firmware is None:
         lines.append("_Size data unavailable (firmware ELF not found)._")
     else:
-        # (metric, size cell, summary key, lower is better, holds the branch name)
+        # (metric, size cell, summary key, lower is better, how it moves with branch_diff)
         rows = []
         if firmware is not None:
-            rows.append(("Firmware (flash)", human(firmware), "firmware_flash_bytes", True, True))
+            rows.append(("Firmware (flash)", human(firmware), "firmware_flash_bytes", True, 1))
         if dfu is not None:
-            rows.append(("DFU image", human(dfu), "dfu_bytes", True, True))
+            rows.append(("DFU image", human(dfu), "dfu_bytes", True, 1))
         if reserved is not None:
             rows.append(("Reserved — radio stack + FUS", human(reserved),
-                         "radio_reserved_bytes", True, False))
+                         "radio_reserved_bytes", True, 0))
         if usable_free is not None:
             warn = " ⚠️" if usable_free < 16 * 1024 else ""
             rows.append(("**Free flash (usable)**", f"**{human(usable_free)}{warn}**",
-                         "usable_free_bytes", False, True))
+                         "usable_free_bytes", False, -1))
         elif free_flash is not None:
             # No copro bin -> can only show the raw linker section (overcounts).
             rows.append(("Free flash (gross, excl. radio stack)", human(free_flash),
-                         "free_flash_section_bytes", False, True))
+                         "free_flash_section_bytes", False, -1))
         if ram is not None:
-            rows.append(("RAM (.data + .bss)", human(ram), "ram_bytes", True, False))
+            rows.append(("RAM (.data + .bss)", human(ram), "ram_bytes", True, 0))
         if baseline:
             lines += [f"| Metric | Size | Δ vs dev {args.baseline_sha[:8]} |", "|---|---|---|"]
-            for m, cell, k, lower, flash in rows:
-                noise = (branch_diff if lower else -branch_diff) if flash and branch_diff else None
-                lines.append(f"| {m} | {cell} | {delta(summary[k], baseline.get(k), lower, noise)} |")
+            for m, cell, k, lower, shift in rows:
+                d = delta(summary[k], baseline.get(k), lower, shift * branch_diff)
+                lines.append(f"| {m} | {cell} | {d} |")
         else:
             lines += ["| Metric | Size |", "|---|---|"]
             lines += [f"| {m} | {cell} |" for m, cell, *_ in rows]
@@ -224,27 +228,35 @@ def main():
                 "raw linker `.free_flash` and **overcounts** — the BLE coprocessor stack "
                 "(~164 KiB for ble_light) at the top of flash is not subtracted.</sub>"
             )
+        base8, baseline8 = args.base_sha[:8], args.baseline_sha[:8]
         if args.baseline and not baseline:
-            lines += ["", "<sub>Δ unavailable: no dev build with size data was found.</sub>"]
-        elif baseline and args.base_sha and args.baseline_sha != args.base_sha:
+            if args.baseline_status == "none":
+                why = f"no recent commit in the history of {base8} has dev size data"
+            elif args.baseline_status == "ok":
+                why = f"the size data of dev {baseline8} could not be read"
+            else:
+                why = 'the dev size data could not be fetched (see the "Fetch dev size baseline" step)'
+            lines += ["", f"<sub>Δ unavailable: {why}.</sub>"]
+        elif baseline and args.baseline_behind:
+            n = args.baseline_behind
             lines += ["", (
-                f"<sub>{args.base_sha[:8]}, the dev commit this build merges onto, has no "
-                f"size data (its build was skipped, failed or is still running), so Δ is "
-                f"against {args.baseline_sha[:8]} and includes the dev changes in between."
-                f"</sub>"
+                f"<sub>{base8}, the commit this build merges onto, has no dev size data, so "
+                f"Δ is against dev {baseline8}, {n} commit{'s' if n != 1 else ''} earlier, and "
+                f"also counts the changes between the two.</sub>"
             )]
         if branch_diff:
             lines += ["", (
-                f"<sub>The branch name is compiled into the firmware, and this one is "
+                f"<sub>The branch name is compiled into the firmware, and this branch's is "
                 f"{abs(branch_diff)} B {'longer' if branch_diff > 0 else 'shorter'} than "
-                f"`{baseline['branch']}`'s: flash rows count a Δ within {FLASH_SLACK} B of "
-                f"that as unchanged (⚪).</sub>"
+                f"`{baseline['branch']}`'s, so a flash-row Δ less than {FLASH_SLACK} B away "
+                f"from that shift counts as unchanged (⚪).</sub>"
             )]
 
     Path(args.out).write_text("\n".join(lines) + "\n", encoding="utf-8")
 
     print(json.dumps(summary))
-    if args.json_out:
+    # Without a measured firmware this would only replace a good baseline with nulls
+    if args.json_out and firmware is not None:
         Path(args.json_out).write_text(json.dumps(summary) + "\n", encoding="utf-8")
 
 
