@@ -23,12 +23,14 @@ where the radio stack load address depends only on the .bin size. For the defaul
                firmware footprint = free_flash_start - FLASH_BASE  (all sections)
   RAM used   = .data + .bss
 
-Emits Markdown (--out) and prints JSON to stdout.
+Emits Markdown (--out) and prints JSON to stdout (and to --json-out).
 
 Sources (any one):
   * CI:   --size-bin <arm-none-eabi-size> --elf <firmware.elf>
   * Test: --size-output <captured `size -A` text file>
 Optional: --dfu <firmware.dfu>   --copro-bin <radio stack .bin>  --copro-label ble_light
+Delta:    --baseline <JSON of a dev build> --baseline-sha <its commit> --base-sha <PR base>
+          --branch <WORKFLOW_BRANCH_OR_TAG>, whose length shifts the flash footprint
 """
 
 import argparse
@@ -45,6 +47,8 @@ FLASH_BASE = 0x08000000
 FLASH_TOP = 0x08100000  # ORIGIN(FLASH) + LENGTH(FLASH) = 1 MiB
 FUS_BASE = 0x080F4000   # CoproFusFooter.FUS_BASE
 FLASH_PAGE = 4096
+# Section alignment moves the flash footprint in steps of up to this many bytes
+FLASH_SLACK = 8
 
 
 def parse_size(text):
@@ -82,6 +86,32 @@ def human(n):
     return f"{n / (1024 * 1024):.2f} MiB"
 
 
+def delta(now, then, lower_is_better, branch_noise=None):
+    """Change vs the baseline, colored by whether it helps the flash budget.
+
+    branch_noise: bytes the compiled-in branch name alone moves this row by. A flash
+    row within FLASH_SLACK of it shows the measured change but counts as unchanged.
+    """
+    if not isinstance(now, int) or not isinstance(then, int):
+        return "n/a"
+    d = now - then
+    if d == 0:
+        return "±0 ⚪"
+    text = f"{'+' if d > 0 else '−'}{human(abs(d))}"
+    real = d - (branch_noise or 0)
+    if branch_noise is not None and abs(real) < FLASH_SLACK:
+        return f"{text} ⚪"
+    return f"{text} {'🔴' if (real > 0) == lower_is_better else '🟢'}"
+
+
+def load_baseline(path):
+    try:
+        data = json.loads(Path(path).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    return data if isinstance(data, dict) else None
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--size-bin", help="path to arm-none-eabi-size")
@@ -91,6 +121,11 @@ def main():
     ap.add_argument("--copro-bin", help="radio stack .bin (to reserve its flash region)")
     ap.add_argument("--copro-label", default="", help="radio stack label, e.g. ble_light")
     ap.add_argument("--out", default="size_report.md")
+    ap.add_argument("--json-out", help="also write the JSON summary here")
+    ap.add_argument("--baseline", help="JSON summary of a dev build to diff against")
+    ap.add_argument("--baseline-sha", default="", help="commit the baseline was built from")
+    ap.add_argument("--base-sha", default="", help="dev commit this build merges onto")
+    ap.add_argument("--branch", help="branch name compiled into the firmware (GIT_BRANCH)")
     args = ap.parse_args()
 
     if args.size_output:
@@ -124,26 +159,56 @@ def main():
         if free_flash is not None:
             usable_free = free_flash - reserved
 
+    summary = {
+        "usable_free_bytes": usable_free,
+        "free_flash_section_bytes": free_flash,
+        "radio_reserved_bytes": reserved,
+        "radio_addr": (f"0x{radio_addr:08X}" if radio_addr is not None else None),
+        "copro_bin_bytes": copro_size,
+        "copro_label": args.copro_label or None,
+        "firmware_flash_bytes": firmware,
+        "dfu_bytes": dfu,
+        "ram_bytes": ram,
+        "branch": args.branch,
+    }
+    baseline = load_baseline(args.baseline) if args.baseline else None
+    # GIT_BRANCH is a string in flash, so a branch named longer than dev's grows the image
+    branch_diff = 0
+    if baseline and args.branch is not None and isinstance(baseline.get("branch"), str):
+        branch_diff = len(args.branch.encode()) - len(baseline["branch"].encode())
+
     label = f" ({args.copro_label})" if args.copro_label else ""
     lines = [f"### 💾 Flash & RAM — f7{label}", ""]
     if free_flash is None and firmware is None:
         lines.append("_Size data unavailable (firmware ELF not found)._")
     else:
-        lines += ["| Metric | Size |", "|---|---|"]
+        # (metric, size cell, summary key, lower is better, holds the branch name)
+        rows = []
         if firmware is not None:
-            lines.append(f"| Firmware (flash) | {human(firmware)} |")
+            rows.append(("Firmware (flash)", human(firmware), "firmware_flash_bytes", True, True))
         if dfu is not None:
-            lines.append(f"| DFU image | {human(dfu)} |")
+            rows.append(("DFU image", human(dfu), "dfu_bytes", True, True))
         if reserved is not None:
-            lines.append(f"| Reserved — radio stack + FUS | {human(reserved)} |")
+            rows.append(("Reserved — radio stack + FUS", human(reserved),
+                         "radio_reserved_bytes", True, False))
         if usable_free is not None:
             warn = " ⚠️" if usable_free < 16 * 1024 else ""
-            lines.append(f"| **Free flash (usable)** | **{human(usable_free)}{warn}** |")
+            rows.append(("**Free flash (usable)**", f"**{human(usable_free)}{warn}**",
+                         "usable_free_bytes", False, True))
         elif free_flash is not None:
             # No copro bin -> can only show the raw linker section (overcounts).
-            lines.append(f"| Free flash (gross, excl. radio stack) | {human(free_flash)} |")
+            rows.append(("Free flash (gross, excl. radio stack)", human(free_flash),
+                         "free_flash_section_bytes", False, True))
         if ram is not None:
-            lines.append(f"| RAM (.data + .bss) | {human(ram)} |")
+            rows.append(("RAM (.data + .bss)", human(ram), "ram_bytes", True, False))
+        if baseline:
+            lines += [f"| Metric | Size | Δ vs dev {args.baseline_sha[:8]} |", "|---|---|---|"]
+            for m, cell, k, lower, flash in rows:
+                noise = (branch_diff if lower else -branch_diff) if flash and branch_diff else None
+                lines.append(f"| {m} | {cell} | {delta(summary[k], baseline.get(k), lower, noise)} |")
+        else:
+            lines += ["| Metric | Size |", "|---|---|"]
+            lines += [f"| {m} | {cell} |" for m, cell, *_ in rows]
         lines.append("")
         if usable_free is not None:
             lines.append(
@@ -159,20 +224,28 @@ def main():
                 "raw linker `.free_flash` and **overcounts** — the BLE coprocessor stack "
                 "(~164 KiB for ble_light) at the top of flash is not subtracted.</sub>"
             )
+        if args.baseline and not baseline:
+            lines += ["", "<sub>Δ unavailable: no dev build with size data was found.</sub>"]
+        elif baseline and args.base_sha and args.baseline_sha != args.base_sha:
+            lines += ["", (
+                f"<sub>{args.base_sha[:8]}, the dev commit this build merges onto, has no "
+                f"size data (its build was skipped, failed or is still running), so Δ is "
+                f"against {args.baseline_sha[:8]} and includes the dev changes in between."
+                f"</sub>"
+            )]
+        if branch_diff:
+            lines += ["", (
+                f"<sub>The branch name is compiled into the firmware, and this one is "
+                f"{abs(branch_diff)} B {'longer' if branch_diff > 0 else 'shorter'} than "
+                f"`{baseline['branch']}`'s: flash rows count a Δ within {FLASH_SLACK} B of "
+                f"that as unchanged (⚪).</sub>"
+            )]
 
     Path(args.out).write_text("\n".join(lines) + "\n", encoding="utf-8")
 
-    print(json.dumps({
-        "usable_free_bytes": usable_free,
-        "free_flash_section_bytes": free_flash,
-        "radio_reserved_bytes": reserved,
-        "radio_addr": (f"0x{radio_addr:08X}" if radio_addr is not None else None),
-        "copro_bin_bytes": copro_size,
-        "copro_label": args.copro_label or None,
-        "firmware_flash_bytes": firmware,
-        "dfu_bytes": dfu,
-        "ram_bytes": ram,
-    }))
+    print(json.dumps(summary))
+    if args.json_out:
+        Path(args.json_out).write_text(json.dumps(summary) + "\n", encoding="utf-8")
 
 
 if __name__ == "__main__":

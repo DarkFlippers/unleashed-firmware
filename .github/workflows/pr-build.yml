@@ -10,7 +10,9 @@
 #     from the PR, so bundling them validates nothing here.
 #   * Flash budget comes from the firmware ELF's `.free_flash` section MINUS the
 #     BLE coprocessor radio stack + FUS region that sits at the top of flash (the
-#     linker counts it as free, but it isn't usable). See fw_size_report.py.
+#     linker counts it as free, but it isn't usable). See fw_size_report.py. Dev
+#     builds keep their numbers as the `fw-size` artifact; PR reports show the change
+#     against the dev build they merge onto.
 #   * The clean build also gates API drift: fbt fails if the exported API surface
 #     changes without targets/*/api_symbols.csv being updated + version-bumped.
 #   * A separate job builds FIRMWARE_APP_SET=unit_tests. It does not RUN the tests -
@@ -40,6 +42,7 @@ concurrency:
 
 permissions:
   contents: read # commenting is delegated to pr-comment.yml (workflow_run); no write needed here
+  actions: read # PR builds download the size baseline from a dev build's run
 
 env:
   FBT_NO_SYNC: 0
@@ -100,6 +103,37 @@ jobs:
           retention-days: 14
           if-no-files-found: error
 
+      # ---------- Size baseline: the dev build this PR merges onto ----------
+      # The merge ref's first parent is the exact dev commit it was built on. When that
+      # commit has no fw-size (cancel-in-progress skips quick successive merges, or its
+      # build is still running), fall back to the newest dev build that has one.
+      - name: Fetch dev size baseline
+        id: baseline
+        if: always() && github.event_name == 'pull_request'
+        continue-on-error: true
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          REPO_ID: ${{ github.repository_id }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          # pull_request.base.sha goes stale when dev moves; the merge parent does not
+          BASE="$(git cat-file -p HEAD | awk '/^parent /{print $2; exit}')"
+          BASE="${BASE:-$PR_BASE_SHA}"
+          echo "base=$BASE" >> "$GITHUB_OUTPUT"
+          # Dev builds of this repo only: a PR's own run can upload an artifact of this name
+          RUNS="$(gh api "repos/$REPO/actions/artifacts?name=fw-size&per_page=100" --jq "
+            .artifacts[] | select(.expired | not) | .workflow_run
+            | select(.head_branch == \"dev\" and .head_repository_id == $REPO_ID)
+            | \"\(.id) \(.head_sha)\"")"
+          PICK="$(awk -v b="$BASE" '$2 == b { print; exit }' <<< "$RUNS")"
+          [ -n "$PICK" ] || PICK="$(head -1 <<< "$RUNS")"
+          [ -n "$PICK" ] || { echo "No dev build with fw-size found"; exit 0; }
+          read -r RUN_ID SHA <<< "$PICK"
+          gh run download "$RUN_ID" -R "$REPO" -n fw-size -D baseline
+          echo "sha=$SHA" >> "$GITHUB_OUTPUT"
+
       # ---------- Flash budget: DFU size + usable free flash ----------
       # "Usable free" subtracts the BLE coprocessor (core2) radio stack + FUS region
       # that sits at the top of flash — the linker's .free_flash counts it as free but
@@ -107,6 +141,10 @@ jobs:
       - name: Measure firmware size
         if: always()
         shell: bash
+        env:
+          IS_PR: ${{ github.event_name == 'pull_request' }}
+          BASELINE_SHA: ${{ steps.baseline.outputs.sha }}
+          BASE_SHA: ${{ steps.baseline.outputs.base }}
         run: |
           SIZE_BIN="$(find toolchain -type f -path '*/bin/arm-none-eabi-size' 2>/dev/null | head -1)"
           [ -z "$SIZE_BIN" ] && SIZE_BIN="$(command -v arm-none-eabi-size || true)"
@@ -116,11 +154,26 @@ jobs:
           COPRO_LABEL="$(python -c 'import fbt_options as o; print(o.COPRO_STACK_TYPE)' 2>/dev/null || true)"
           [ -f "$COPRO_BIN" ] || COPRO_BIN=""
           echo "size-bin=$SIZE_BIN | elf=$ELF | dfu=$DFU | copro=$COPRO_BIN ($COPRO_LABEL)"
+          BASELINE_ARGS=()
+          [ "$IS_PR" = "true" ] && BASELINE_ARGS=(--baseline baseline/fw_size.json \
+            --baseline-sha "$BASELINE_SHA" --base-sha "$BASE_SHA")
           python .github/scripts/fw_size_report.py \
             --size-bin "$SIZE_BIN" --elf "$ELF" --dfu "$DFU" \
             --copro-bin "$COPRO_BIN" --copro-label "$COPRO_LABEL" \
+            "${BASELINE_ARGS[@]}" --branch "$WORKFLOW_BRANCH_OR_TAG" --json-out fw_size.json \
             --out size_report.md || true
           [ -f size_report.md ] || echo "_Size report unavailable._" > size_report.md
+
+      # The baseline PR builds diff against (see "Fetch dev size baseline")
+      - name: Upload size baseline
+        if: github.event_name == 'push' && steps.build.outcome == 'success'
+        continue-on-error: true
+        uses: actions/upload-artifact@v7
+        with:
+          name: fw-size
+          path: fw_size.json
+          retention-days: 90
+          if-no-files-found: error
 
       # ---------- Public API change report (PRs only) ----------
       - name: Fetch PR base for API diff
