@@ -1109,26 +1109,6 @@ static bool
     return consumed;
 }
 
-// NULL unless MIFARE Classic emulation allocated it. Call with the listener stopped: its
-// callback writes here from the NFC thread.
-static void nfc_protocol_support_emulate_save_mfkey32_log(NfcApp* instance) {
-    Mfkey32Logger* logger = instance->mfkey32_logger;
-    if(!logger) return;
-
-    // A companion app's rounds would only bloat the MFKey log
-    if(instance->rpc_mfc_emulation_log) {
-        if(!mfkey32_logger_save_emulation(logger, NFC_APP_MFC_EMULATION_LOG_PATH)) {
-            FURI_LOG_E(TAG, "Failed to save %s", NFC_APP_MFC_EMULATION_LOG_PATH);
-        }
-    } else if(
-        mfkey32_logger_get_params_num(logger) > 0 &&
-        !mfkey32_logger_save_params(logger, NFC_APP_MFKEY32_LOGS_FILE_PATH)) {
-        FURI_LOG_E(TAG, "Failed to save %s", NFC_APP_MFKEY32_LOGS_FILE_PATH);
-    }
-    mfkey32_logger_free(logger);
-    instance->mfkey32_logger = NULL;
-}
-
 static void nfc_protocol_support_scene_emulate_stop_listener(NfcApp* instance) {
     // on_enter returns at the failure gate without allocating one, and nfc_listener_stop()
     // furi_checks its argument.
@@ -1139,9 +1119,10 @@ static void nfc_protocol_support_scene_emulate_stop_listener(NfcApp* instance) {
 
     nfc_listener_stop(instance->listener);
     nfc_protocol_support_trace_stop(instance);
-    nfc_protocol_support_emulate_save_mfkey32_log(instance);
 
     const NfcProtocol protocol = nfc_device_get_protocol(instance->nfc_device);
+    const NfcProtocolSupportBase* base = nfc_protocol_support_get(protocol, instance);
+    if(base->scene_emulate.on_exit) base->scene_emulate.on_exit(instance);
 
     if(protocol == nfc_listener_get_protocol(instance->listener)) {
         const NfcDeviceData* data = nfc_listener_get_data(instance->listener, protocol);

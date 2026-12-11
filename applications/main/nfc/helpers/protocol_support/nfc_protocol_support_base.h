@@ -143,8 +143,9 @@ typedef struct {
      *
      * This scene is activated when an emulation operation is in progress.
      * It is responsible for creating a listener and for handling its events.
+     * on_exit, or NULL, runs once the listener has stopped, before it is freed.
      */
-    NfcProtocolSupportSceneBase scene_emulate;
+    NfcProtocolSupportExtraScene scene_emulate;
 
     /**
      * @brief Handlers for protocol-specific write scene.

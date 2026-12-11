@@ -266,6 +266,24 @@ static void nfc_scene_emulate_on_enter_mf_classic(NfcApp* instance) {
         instance->listener, nfc_scene_emulate_listener_callback_mf_classic, instance);
 }
 
+// The listener has stopped, so its callback no longer writes to the logger
+static void nfc_scene_emulate_on_exit_mf_classic(NfcApp* instance) {
+    Mfkey32Logger* logger = instance->mfkey32_logger;
+
+    // A companion app's rounds would only bloat the MFKey log
+    if(instance->rpc_mfc_emulation_log) {
+        if(!mfkey32_logger_save_emulation(logger, NFC_APP_MFC_EMULATION_LOG_PATH)) {
+            FURI_LOG_E(TAG, "Failed to save %s", NFC_APP_MFC_EMULATION_LOG_PATH);
+        }
+    } else if(
+        mfkey32_logger_get_params_num(logger) > 0 &&
+        !mfkey32_logger_save_params(logger, NFC_APP_MFKEY32_LOGS_FILE_PATH)) {
+        FURI_LOG_E(TAG, "Failed to save %s", NFC_APP_MFKEY32_LOGS_FILE_PATH);
+    }
+    mfkey32_logger_free(logger);
+    instance->mfkey32_logger = NULL;
+}
+
 static bool nfc_scene_read_menu_on_event_mf_classic(NfcApp* instance, SceneManagerEvent event) {
     bool consumed = false;
 
@@ -446,6 +464,7 @@ const NfcProtocolSupportBase nfc_protocol_support_mf_classic = {
         {
             .on_enter = nfc_scene_emulate_on_enter_mf_classic,
             .on_event = nfc_protocol_support_common_on_event_empty,
+            .on_exit = nfc_scene_emulate_on_exit_mf_classic,
         },
     .scene_write =
         {
