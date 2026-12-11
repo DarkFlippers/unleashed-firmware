@@ -114,13 +114,21 @@ jobs:
         id: relink
         if: github.event_name == 'pull_request' && steps.build.outcome == 'success'
         continue-on-error: true
+        timeout-minutes: 10 # a hang must not run into the job timeout
         shell: bash
         env:
           WORKFLOW_BRANCH_OR_TAG: dev
         run: |
-          rm -f build/f7-firmware-C/toolbox/version.inc.h build/f7-firmware-C/toolbox/version.json
-          DIST_SUFFIX="$(git rev-parse --short=8 HEAD)" \
-            ./fbt COMPACT=1 DEBUG=0 FBT_NO_SYNC="${FBT_NO_SYNC}" fw_dist
+          V=build/f7-firmware-C/toolbox/version
+          rm "$V.inc.h" "$V.json"
+          SUFFIX="$(git rev-parse --short=8 HEAD)"
+          DIST_SUFFIX="$SUFFIX" ./fbt COMPACT=1 DEBUG=0 FBT_NO_SYNC="${FBT_NO_SYNC}" fw_dist
+          # A relink that silently kept the PR's strings would bring the noise back
+          cat "$V.json"
+          grep -q '"firmware_branch": "dev"' "$V.json"
+          grep -q "\"firmware_commit\": \"$SUFFIX\"" "$V.json"
+          grep -q "\"firmware_version\": \"$SUFFIX\"" "$V.json"
+          [ build/f7-firmware-C/firmware.elf -nt "$V.inc.h" ]
 
       # ---------- Size baseline: the nearest dev build in this PR's history ----------
       # Walk back from the commit this build merges onto to the first one with a dev
@@ -168,7 +176,7 @@ jobs:
           BASELINE: ${{ github.event_name == 'pull_request' && 'baseline/fw_size.json' || '' }}
           BASELINE_SHA: ${{ steps.baseline.outputs.sha }}
           BASELINE_BEHIND: ${{ steps.baseline.outputs.behind }}
-          BASELINE_STATUS: ${{ steps.baseline.outputs.status }}
+          BASELINE_STATUS: ${{ steps.relink.outcome != 'success' && 'relink' || steps.baseline.outputs.status }}
           BASE_SHA: ${{ steps.baseline.outputs.base }}
         run: |
           SIZE_BIN="$(find toolchain -type f -path '*/bin/arm-none-eabi-size' 2>/dev/null | head -1)"

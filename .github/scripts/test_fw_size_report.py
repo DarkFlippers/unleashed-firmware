@@ -88,6 +88,7 @@ class ReportTest(unittest.TestCase):
             self.assertEqual(cell, f"±0 {WHITE}", metric)
         self.assertNotIn("Δ unavailable", rep.md)
         self.assertNotIn("commit this build merges onto", rep.md)
+        self.assertIn("relinked with dev's version strings", rep.md)
 
     def test_growth_is_red_on_both_flash_rows(self):
         rep = self.pr(fw=871000)
@@ -110,10 +111,11 @@ class ReportTest(unittest.TestCase):
     def test_unavailable_baseline_says_why(self):
         missing = Path(self.tmp) / "missing.json"
         cases = {"none": "no recent commit", "ok": "could not be read",
-                 "": "a sizing step failed"}
+                 "relink": "could not be relinked", "": "could not be fetched"}
         for status, why in cases.items():
             rep = self.pr(baseline=missing, baseline_status=status)
             self.assertNotIn("Δ vs dev", rep.md)
+            self.assertNotIn("relinked with dev's version strings", rep.md)
             self.assertIn(why, rep.md, status)
 
     def test_baseline_that_is_not_an_object_is_unreadable(self):

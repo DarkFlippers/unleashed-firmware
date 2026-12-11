@@ -118,7 +118,8 @@ def main(argv=None):
     ap.add_argument("--baseline-behind", type=int, default=0,
                     help="commits between the baseline and --base-sha")
     ap.add_argument("--baseline-status", default="",
-                    help="ok | none (no dev size data found) | empty (the fetch failed)")
+                    help="ok | none (no dev size data found) | relink (the PR could not be "
+                         "relinked as a dev build) | empty (the fetch failed)")
     ap.add_argument("--base-sha", default="", help="commit this build merges onto")
     args = ap.parse_args(argv)
 
@@ -216,8 +217,10 @@ def main(argv=None):
                 why = f"no recent commit in the history of {base8} has dev size data"
             elif args.baseline_status == "ok":
                 why = f"the size data of dev {baseline8} could not be read"
+            elif args.baseline_status == "relink":
+                why = "this build could not be relinked as a dev build for sizing; see the run log"
             else:
-                why = "a sizing step failed; see the run log"
+                why = "the dev size data could not be fetched; see the run log"
             lines += ["", f"<sub>Δ unavailable: {why}.</sub>"]
         elif baseline and args.baseline_behind:
             n = args.baseline_behind
@@ -225,6 +228,12 @@ def main(argv=None):
                 f"<sub>{base8}, the commit this build merges onto, has no dev size data, so "
                 f"Δ is against dev {baseline8}, {n} commit{'s' if n != 1 else ''} earlier, and "
                 f"also counts the changes between the two.</sub>"
+            )]
+        if baseline:
+            lines += ["", (
+                "<sub>Sizes are of this build relinked with dev's version strings, so Δ is the "
+                "code alone; the artifact carries its own branch name and differs by a few bytes."
+                "</sub>"
             )]
 
     Path(args.out).write_text("\n".join(lines) + "\n", encoding="utf-8")
