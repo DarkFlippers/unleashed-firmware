@@ -241,9 +241,16 @@ static NfcCommand
     NfcApp* instance = context;
     const MfClassicListenerEvent* mfc_event = event.event_data;
 
-    // The card sends nothing after a failed auth, so no reply waits on this
+    // Each event comes after the card's reply or in place of one, so none waits on this
+    MfClassicAuthContext* auth_context = &mfc_event->data->auth_context;
     if(mfc_event->type == MfClassicListenerEventTypeAuthFailed) {
-        mfkey32_logger_add_nonce(instance->mfkey32_logger, &mfc_event->data->auth_context);
+        mfkey32_logger_add_nonce(instance->mfkey32_logger, auth_context);
+        mfkey32_logger_note_auth(instance->mfkey32_logger, auth_context, Mfkey32LoggerAuthFailed);
+    } else if(mfc_event->type == MfClassicListenerEventTypeNestedAuthFailed) {
+        mfkey32_logger_note_auth(
+            instance->mfkey32_logger, auth_context, Mfkey32LoggerAuthNestedFailed);
+    } else if(mfc_event->type == MfClassicListenerEventTypeAuthContextFullCollected) {
+        mfkey32_logger_note_auth(instance->mfkey32_logger, auth_context, Mfkey32LoggerAuthOk);
     }
 
     return NfcCommandContinue;

@@ -18,6 +18,24 @@ size_t mfkey32_logger_get_params_num(Mfkey32Logger* instance);
 
 bool mfkey32_logger_save_params(Mfkey32Logger* instance, const char* path);
 
+typedef enum {
+    Mfkey32LoggerAuthOk,
+    Mfkey32LoggerAuthFailed,
+    Mfkey32LoggerAuthNestedFailed,
+
+    Mfkey32LoggerAuthNum,
+} Mfkey32LoggerAuth;
+
+/** Notes how a reader's auth to the emulated card ended, for mfkey32_logger_save_auths() */
+void mfkey32_logger_note_auth(
+    Mfkey32Logger* instance,
+    const MfClassicAuthContext* auth_context,
+    Mfkey32LoggerAuth auth);
+
+/** Replaces the file at path with one line per sector key the reader tried and how it ended.
+ * Writes nothing when no auth was noted. */
+bool mfkey32_logger_save_auths(Mfkey32Logger* instance, const char* path);
+
 void mfkey32_logger_get_params_data(Mfkey32Logger* instance, FuriString* str);
 
 #ifdef __cplusplus

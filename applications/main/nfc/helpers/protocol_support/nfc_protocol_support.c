@@ -1118,6 +1118,9 @@ static void nfc_protocol_support_emulate_save_mfkey32_log(NfcApp* instance) {
        !mfkey32_logger_save_params(instance->mfkey32_logger, NFC_APP_MFKEY32_LOGS_FILE_PATH)) {
         FURI_LOG_E(TAG, "Failed to save the MFKey log");
     }
+    if(!mfkey32_logger_save_auths(instance->mfkey32_logger, NFC_APP_MFKEY32_AUTHS_FILE_PATH)) {
+        FURI_LOG_E(TAG, "Failed to save the reader auths");
+    }
     mfkey32_logger_free(instance->mfkey32_logger);
     instance->mfkey32_logger = NULL;
 }
