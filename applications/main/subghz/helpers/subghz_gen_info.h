@@ -21,6 +21,7 @@ typedef enum {
     GenPhoenixV2,
     GenPrastel,
     GenBelKorn,
+    GenPPA,
 } GenType;
 
 typedef struct {
@@ -135,6 +136,11 @@ typedef struct {
             uint8_t btn;
             uint16_t cnt;
         } belkorn;
+        struct {
+            uint32_t serial;
+            uint8_t btn;
+            uint16_t cnt;
+        } ppa;
     };
 } GenInfo;
 
