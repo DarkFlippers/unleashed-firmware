@@ -47,7 +47,11 @@ uint16_t mf_classic_nonce_static_enc_seed(uint32_t cuid, uint8_t sector) {
 }
 
 uint32_t mf_classic_nonce_static_enc(uint16_t seed, uint64_t key) {
-    const uint32_t nt = mf_classic_nonce_static_enc_raw(seed, key);
-    // 0 is not an LFSR nonce: the state never leaves it. Exactly one seed per key lands there
-    return nt ? nt : mf_classic_nonce_static_enc_raw(seed ^ 1, key);
+    // 0 is not an LFSR nonce: the state never leaves it. Seed to state is a bijection, so exactly
+    // one seed per key lands there and its neighbour does not. One call site lets it inline
+    uint32_t nt;
+    while(!(nt = mf_classic_nonce_static_enc_raw(seed, key))) {
+        seed ^= 1;
+    }
+    return nt;
 }

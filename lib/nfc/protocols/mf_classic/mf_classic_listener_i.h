@@ -44,12 +44,6 @@ struct MfClassicListener {
     Crypto1* crypto;
     MfClassicAuthContext auth_context;
 
-    MfClassicListenerNonceMode nonce_mode;
-    uint32_t static_nonce;
-    // The LFSR's next nonce, never 0 once a mode is set. Kept across field resets: it does not run with time like a
-    // card's, so restarting it would send the same first nonce on every select
-    uint32_t prng;
-
     // Write block context
     uint8_t write_block;
 
@@ -69,6 +63,13 @@ struct MfClassicListener {
     size_t current_cmd_handler_idx;
 
     size_t total_block_num;
+
+    // Last, so the older fields keep their short load offsets
+    MfClassicListenerNonceMode nonce_mode;
+    uint32_t static_nonce;
+    // The LFSR's next nonce, never 0 once a mode is set. Kept across field resets: it does not
+    // run with time like a card's, so restarting it would send the same first nonce on every select
+    uint32_t prng;
 };
 
 #ifdef __cplusplus
