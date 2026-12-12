@@ -61,7 +61,6 @@ static void detect_reader_draw_callback(Canvas* canvas, void* model) {
         canvas_draw_str_aligned(canvas, 51, 35, AlignLeft, AlignTop, text);
     }
     if(m->prng) {
-        canvas_set_font(canvas, FontSecondary);
         snprintf(text, sizeof(text), "PRNG: %s", m->prng);
         canvas_draw_str_aligned(canvas, 51, 44, AlignLeft, AlignTop, text);
     }

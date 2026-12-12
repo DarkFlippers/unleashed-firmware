@@ -1360,7 +1360,8 @@ static bool nfc_protocol_support_scene_rpc_setup_ui_and_emulate(NfcApp* instance
         return false;
     }
 
-    // Before on_enter, which may replace it: MFC puts a non-default PRNG on the first line
+    // Before on_enter, which may replace it (MFC: a non-default PRNG on the first line). The popup
+    // after: it keeps the pointer, and an in-place rewrite would not redraw
     nfc_text_store_set(instance, "emulating\n%s", furi_string_get_cstr(instance->file_name));
 
     nfc_protocol_support_trace_start(instance);

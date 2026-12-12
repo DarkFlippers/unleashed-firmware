@@ -283,7 +283,7 @@ static void nfc_scene_emulate_on_enter_mf_classic(NfcApp* instance) {
             widget_add_string_element(
                 instance->widget, 90, 12, AlignCenter, AlignCenter, FontSecondary, label);
         } else if(scene == NfcSceneRpc) {
-            // In place of the popup's "emulating" line: its header and icon already say it
+            // In place of the RPC popup's "emulating" line: its send icon already says it
             nfc_text_store_set(
                 instance, "%s\n%s", label, furi_string_get_cstr(instance->file_name));
         }
