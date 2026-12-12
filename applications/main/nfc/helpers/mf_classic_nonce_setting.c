@@ -4,45 +4,71 @@
 #include <storage/storage.h>
 #include <toolbox/saved_struct.h>
 
+#define TAG "MfClassicNonce"
+
 #define MF_CLASSIC_NONCE_SETTING_PATH    EXT_PATH("nfc/.mfc_nonce.settings")
 #define MF_CLASSIC_NONCE_SETTING_MAGIC   (0x4E)
 #define MF_CLASSIC_NONCE_SETTING_VERSION (1)
 
-// The file layout, private: a field added here needs a new version
+// On-disk layout: any change needs a new VERSION. The padding is spelled out so a new byte-sized
+// field cannot slip into it unnoticed by the size check
 typedef struct {
     uint32_t static_nonce;
     uint8_t mode;
+    uint8_t reserved[3];
 } MfClassicNonceSettingFile;
 
-static const char* const mf_classic_nonce_setting_mode_names[MfClassicListenerNonceModeNum] = {
+// Each name fits a VariableItemList value (37 px)
+static const char* const mf_classic_nonce_setting_mode_names[] = {
     [MfClassicListenerNonceModeHard] = "Hard",
     [MfClassicListenerNonceModeWeak] = "Weak",
     [MfClassicListenerNonceModeStatic] = "Static",
-    [MfClassicListenerNonceModeStaticEncrypted] = "Static enc",
+    [MfClassicListenerNonceModeStaticEncrypted] = "Stat enc",
 };
+_Static_assert(
+    COUNT_OF(mf_classic_nonce_setting_mode_names) == MfClassicListenerNonceModeNum,
+    "Every nonce mode needs a name");
 
 void mf_classic_nonce_setting_load(MfClassicNonceSetting* setting) {
     furi_check(setting);
     setting->mode = MfClassicListenerNonceModeHard;
     setting->static_nonce = MF_CLASSIC_NONCE_SETTING_STATIC_DEFAULT;
 
-    // Most users never set it: a missing file must not log a load error
+    // Stat first: no file is the normal state and saved_struct_load() logs it at E.
+    // storage_file_exists() would also hide an SD that is not there
     Storage* storage = furi_record_open(RECORD_STORAGE);
-    const bool exists = storage_file_exists(storage, MF_CLASSIC_NONCE_SETTING_PATH);
+    const FS_Error stat = storage_common_stat(storage, MF_CLASSIC_NONCE_SETTING_PATH, NULL);
     furi_record_close(RECORD_STORAGE);
 
+    if(stat == FSE_NOT_EXIST) return;
+    if(stat != FSE_OK) {
+        FURI_LOG_W(
+            TAG,
+            "%s unreachable (%s), using Hard",
+            MF_CLASSIC_NONCE_SETTING_PATH,
+            storage_error_get_desc(stat));
+        return;
+    }
+
     MfClassicNonceSettingFile file = {};
-    if(exists &&
-       saved_struct_load(
+    if(!saved_struct_load(
            MF_CLASSIC_NONCE_SETTING_PATH,
            &file,
            sizeof(file),
            MF_CLASSIC_NONCE_SETTING_MAGIC,
-           MF_CLASSIC_NONCE_SETTING_VERSION) &&
-       file.mode < MfClassicListenerNonceModeNum) {
-        setting->mode = file.mode;
-        setting->static_nonce = file.static_nonce;
+           MF_CLASSIC_NONCE_SETTING_VERSION)) {
+        // saved_struct logged the cause
+        FURI_LOG_W(TAG, "%s unusable, using Hard", MF_CLASSIC_NONCE_SETTING_PATH);
+        return;
     }
+    // A newer firmware may add modes without a new version
+    if(file.mode >= MfClassicListenerNonceModeNum) {
+        FURI_LOG_W(TAG, "Unknown mode %u, using Hard", file.mode);
+        return;
+    }
+
+    setting->mode = file.mode;
+    setting->static_nonce = file.static_nonce;
 }
 
 bool mf_classic_nonce_setting_save(const MfClassicNonceSetting* setting) {
@@ -69,6 +95,13 @@ const char* mf_classic_nonce_setting_mode_name(MfClassicListenerNonceMode mode) 
 MfClassicListenerNonceMode mf_classic_nonce_setting_apply(NfcListener* listener) {
     MfClassicNonceSetting setting;
     mf_classic_nonce_setting_load(&setting);
+
+    // Info, not debug: the one trace of the mode in a release build's log
+    FURI_LOG_I(
+        TAG,
+        "Emulating with %s nonces (static %08lX)",
+        mf_classic_nonce_setting_mode_name(setting.mode),
+        setting.static_nonce);
 
     mf_classic_listener_set_nonce_mode(
         nfc_listener_get_instance(listener, NfcProtocolMfClassic),

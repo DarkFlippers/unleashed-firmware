@@ -22,7 +22,7 @@ typedef struct {
     uint32_t static_nonce;
 } MfClassicNonceSetting;
 
-/** Reads the setting: Hard and the default static nonce if unset. */
+/** Reads the setting: Hard and the default static nonce if unset or unreadable. */
 void mf_classic_nonce_setting_load(MfClassicNonceSetting* setting);
 
 /** @return true if the setting was written */

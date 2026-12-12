@@ -38,9 +38,12 @@ void nfc_scene_settings_on_enter(void* context) {
     }
 
     if(settings_page) {
+        VariableItemList* list = nfc_get_variable_item_list(nfc);
+        // Debug leaves its cursor where it was
+        variable_item_list_set_selected_item(list, 0);
         settings_host = (NfcSettingsPluginHost){
             .view_dispatcher = nfc->view_dispatcher,
-            .list = nfc_get_variable_item_list(nfc),
+            .list = list,
             .list_view_id = NfcViewVarItemList,
             .byte_input = nfc->byte_input,
             .byte_input_view_id = NfcViewByteInput,
@@ -53,8 +56,8 @@ void nfc_scene_settings_on_enter(void* context) {
     plugin_manager_free(settings_plugin_manager);
     settings_plugin_manager = NULL;
 
-    // plugin_manager reports missing, corrupt and API-mismatched alike: the code is for the log.
-    // Emulation still follows the settings file
+    // Missing, corrupt and firmware-API-mismatched files all return LoaderError, so the code on
+    // screen is only a hint for bug reports. Emulation still follows the settings file
     nfc_text_store_set(nfc, "Settings plugin\nfailed to load\nerror %d", error);
     popup_set_icon(nfc->popup, 83, 22, &I_WarningDolphinFlip_45x42);
     popup_set_header(nfc->popup, "Error", 64, 3, AlignCenter, AlignTop);
@@ -66,11 +69,13 @@ bool nfc_scene_settings_on_event(void* context, SceneManagerEvent event) {
     NfcApp* nfc = context;
     bool consumed = false;
 
-    // Saved here, not in on_exit: the plugin is still mapped and the scene still current
+    // Saved here, not in on_exit: the scene is still current, so a failed save can keep it open
     if(event.type == SceneManagerEventTypeBack && settings_page) {
         consumed = settings_page->on_back();
         if(!consumed && !settings_page->on_save()) {
             dialog_message_show_storage_error(nfc->dialogs, "Cannot save\nsettings");
+            // The page now shows what is in effect; the next Back leaves
+            consumed = true;
         }
     }
 
@@ -81,14 +86,15 @@ void nfc_scene_settings_on_exit(void* context) {
     NfcApp* nfc = context;
 
     if(nfc->variable_item_list) {
-        // Every callback on the list points into the plugin: reset() drops the items' ones, the
-        // enter callback is replaced by hand
+        // The items' labels and callbacks and the enter callback point into the plugin: reset()
+        // drops the items, the enter callback is replaced by hand
         variable_item_list_reset(nfc->variable_item_list);
         variable_item_list_set_enter_callback(
             nfc->variable_item_list, nfc_scene_settings_enter_callback_none, NULL);
         variable_item_list_set_selected_item(nfc->variable_item_list, 0);
     }
     byte_input_set_result_callback(nfc->byte_input, NULL, NULL, NULL, NULL, 0);
+    byte_input_set_header_text(nfc->byte_input, "");
     popup_reset(nfc->popup);
 
     settings_page = NULL;

@@ -276,8 +276,8 @@ void nfc_text_store_set(NfcApp* nfc, const char* text, ...) {
 }
 
 VariableItemList* nfc_get_variable_item_list(NfcApp* nfc) {
-    // Allocated on first use and freed with the app, never on exit: variable_item_list_alloc()
-    // starts a 333 ms timer, and removing the current view stops the view dispatcher
+    // Allocated on first use and freed with the app, never on exit: removing the current view
+    // stops the view dispatcher
     if(!nfc->variable_item_list) {
         nfc->variable_item_list = variable_item_list_alloc();
         view_dispatcher_add_view(

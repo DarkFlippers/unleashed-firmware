@@ -26,8 +26,8 @@ App(
         "!*_extra_scenes.c",
         # The trace writer and PM3 converter: the nfc_trace plugin below, loaded only while tracing.
         "!trace",
-        # Read where a MIFARE Classic listener starts (the nfc_mf_classic plugin and the CLI) and
-        # edited in the nfc_settings plugin, never by the app itself.
+        # Read where a MIFARE Classic listener starts (the nfc_mf_classic plugin, through its
+        # helpers/mf_classic_*.c glob, and the CLI) and edited in the nfc_settings plugin.
         "!mf_classic_nonce_setting.c",
     ],
     fap_libs=["assets", "mbedtls"],

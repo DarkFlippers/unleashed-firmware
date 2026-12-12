@@ -46,8 +46,8 @@ struct MfClassicListener {
 
     MfClassicListenerNonceMode nonce_mode;
     uint32_t static_nonce;
-    // The LFSR's next nonce. Kept across field resets: a real card's first nonce after power-up
-    // depends on timing, so nothing expects a fixed restart point
+    // The LFSR's next nonce, never 0. Kept across field resets: it does not run with time like a
+    // card's, so restarting it would send the same first nonce on every select
     uint32_t prng;
 
     // Write block context

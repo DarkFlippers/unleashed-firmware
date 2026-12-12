@@ -65,6 +65,7 @@ static uint32_t mf_classic_listener_next_nt(
     uint32_t cuid) {
     const bool nested = instance->comm_state == MfClassicListenerCommStateEncrypted;
 
+    // No default: a new mode must be handled here, not sent random nonces
     switch(instance->nonce_mode) {
     case MfClassicListenerNonceModeWeak:
         return instance->prng;
@@ -74,12 +75,14 @@ static uint32_t mf_classic_listener_next_nt(
         if(!nested) return instance->prng;
         return mf_classic_nonce_static_enc(
             mf_classic_nonce_static_enc_seed(cuid, sector_num), key_num);
-    default: {
-        MfClassicNt nt;
-        furi_hal_random_fill_buf(nt.data, sizeof(MfClassicNt));
-        return bit_lib_bytes_to_num_be(nt.data, sizeof(MfClassicNt));
+    case MfClassicListenerNonceModeHard:
+    case MfClassicListenerNonceModeNum:
+        break;
     }
-    }
+
+    MfClassicNt nt;
+    furi_hal_random_fill_buf(nt.data, sizeof(MfClassicNt));
+    return bit_lib_bytes_to_num_be(nt.data, sizeof(MfClassicNt));
 }
 
 static MfClassicListenerCommand mf_classic_listener_auth_first_part_handler(
@@ -133,9 +136,12 @@ static MfClassicListenerCommand mf_classic_listener_auth_first_part_handler(
             command = MfClassicListenerCommandProcessed;
         }
 
-        // The next nonce, once this one is out. A static encrypted nested nonce reseeds the LFSR
+        // Stepped after the reply, off the AUTH-to-nT path. The LFSR continues from any nonce sent,
+        // a static encrypted nested one included, unless a typed-in static nonce would stall it
         if(instance->nonce_mode != MfClassicListenerNonceModeHard) {
-            instance->prng = crypto1_prng_successor(nt_num, MF_CLASSIC_LISTENER_NONCE_DISTANCE);
+            const uint32_t next =
+                crypto1_prng_successor(nt_num, MF_CLASSIC_LISTENER_NONCE_DISTANCE);
+            if(next) instance->prng = next;
         }
 
         instance->cmd_in_progress = true;
@@ -757,12 +763,15 @@ void mf_classic_listener_set_nonce_mode(
     furi_check(instance);
     furi_check(mode < MfClassicListenerNonceModeNum);
 
-    instance->nonce_mode = mode;
-    instance->static_nonce = static_nonce;
-    // 32 steps make every bit an LFSR output; the all-zero state would never change
+    // Stepped so the first nonce is on the LFSR; the all-zero state would never change
+    uint32_t prng;
     do {
-        instance->prng = crypto1_prng_successor(furi_hal_random_get(), 32);
-    } while(!instance->prng);
+        prng = crypto1_prng_successor(furi_hal_random_get(), 32);
+    } while(!prng);
+
+    instance->prng = prng;
+    instance->static_nonce = static_nonce;
+    instance->nonce_mode = mode;
 }
 
 void mf_classic_listener_free(MfClassicListener* instance) {

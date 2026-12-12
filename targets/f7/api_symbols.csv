@@ -3177,7 +3177,7 @@ Function,+,nfc_iso15693_listener_tx_sof,NfcError,Nfc*
 Function,+,nfc_listener_alloc,NfcListener*,"Nfc*, NfcProtocol, const NfcDeviceData*"
 Function,+,nfc_listener_free,void,NfcListener*
 Function,+,nfc_listener_get_data,const NfcDeviceData*,"const NfcListener*, NfcProtocol"
-Function,+,nfc_listener_get_instance,NfcGenericInstance*,"const NfcListener*, NfcProtocol"
+Function,+,nfc_listener_get_instance,NfcGenericInstance*,"NfcListener*, NfcProtocol"
 Function,+,nfc_listener_get_protocol,NfcProtocol,const NfcListener*
 Function,+,nfc_listener_start,void,"NfcListener*, NfcGenericCallback, void*"
 Function,+,nfc_listener_stop,void,NfcListener*

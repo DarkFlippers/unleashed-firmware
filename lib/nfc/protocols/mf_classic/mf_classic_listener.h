@@ -27,9 +27,14 @@ typedef struct {
     MfClassicListenerEventData* data;
 } MfClassicListenerEvent;
 
-/** Which nonces (nT) the emulated card sends on AUTH. */
+/**
+ * Which nonces (nT) the emulated card sends on AUTH.
+ *
+ * Append only: the NFC app stores the value in its settings, and Hard must stay 0, the default of
+ * a listener nobody configured.
+ */
 typedef enum {
-    MfClassicListenerNonceModeHard, /**< Random, like a hardened card (default) */
+    MfClassicListenerNonceModeHard = 0, /**< Random, like a hardened card (default) */
     MfClassicListenerNonceModeWeak, /**< 16-bit LFSR PRNG, like an original MIFARE Classic */
     MfClassicListenerNonceModeStatic, /**< The same first nonce every time */
     MfClassicListenerNonceModeStaticEncrypted, /**< Nested nonce fixed per sector and key */
@@ -37,7 +42,10 @@ typedef enum {
     MfClassicListenerNonceModeNum,
 } MfClassicListenerNonceMode;
 
-/** Distance between consecutive nonces in the LFSR modes, as on real compatible cards */
+/**
+ * LFSR steps from one nonce to the next. Fixed, unlike a card's free-running LFSR: 160 is the
+ * nested distance of 01200145 static nonce cards and within Proxmark3's nested calibration range.
+ */
 #define MF_CLASSIC_LISTENER_NONCE_DISTANCE (160U)
 
 /**
@@ -45,13 +53,16 @@ typedef enum {
  *
  * - Weak: each nonce is the previous one moved MF_CLASSIC_LISTENER_NONCE_DISTANCE LFSR steps.
  * - Static: every AUTH that is not nested gets static_nonce, a nested AUTH the next LFSR nonce
- *   at MF_CLASSIC_LISTENER_NONCE_DISTANCE.
- * - StaticEncrypted: first AUTHs as Weak; a nested AUTH gets a nonce derived from the UID, the
- *   sector and its key (Fudan FM11RF08S), so the same key always gets the same encrypted nonce.
+ *   at MF_CLASSIC_LISTENER_NONCE_DISTANCE. A static_nonce ending in 0000 would stall the LFSR at
+ *   0, so its nested AUTHs continue the previous chain instead.
+ * - StaticEncrypted: AUTHs that are not nested as Weak; a nested AUTH gets a nonce fixed per
+ *   sector and key, as on a Fudan FM11RF08S, so its encrypted nonce never changes. The card's
+ *   per-sector seed is unknown: here it comes from the UID.
  *
  * @param[in] instance pointer to the listener, from nfc_listener_get_instance().
  * @param[in] mode nonce mode.
- * @param[in] static_nonce first nonce in MfClassicListenerNonceModeStatic, ignored otherwise.
+ * @param[in] static_nonce nonce of every AUTH that is not nested in
+ *                         MfClassicListenerNonceModeStatic, ignored otherwise.
  */
 void mf_classic_listener_set_nonce_mode(
     MfClassicListener* instance,

@@ -15,7 +15,8 @@ static uint16_t mf_classic_nonce_lfsr16_next(uint16_t x, uint8_t steps) {
     return x;
 }
 
-// Each key byte flips state bits through one of two 4-bit S-boxes, alternating by byte
+// Each key nibble XORs an S-box output into the state: low nibble through A and high through B on
+// even bytes, swapped on odd ones
 static uint16_t mf_classic_nonce_key_mix(uint64_t key, uint8_t byte_index) {
     const uint8_t byte = key >> (byte_index * 8);
     const uint8_t lo = byte & 0x0F;
@@ -26,6 +27,8 @@ static uint16_t mf_classic_nonce_key_mix(uint64_t key, uint8_t byte_index) {
                   (mf_classic_nonce_sbox_b[lo] ^ (mf_classic_nonce_sbox_a[hi] << 4));
 }
 
+// Listing 27 run forward from the seed: per key byte, MSB first, 8 LFSR steps then the mix; then
+// 14 steps. The low half is 16 steps on
 static uint32_t mf_classic_nonce_static_enc_raw(uint16_t seed, uint64_t key) {
     uint16_t state = seed;
     for(int8_t byte_index = 5; byte_index >= 0; byte_index--) {
@@ -38,7 +41,8 @@ static uint32_t mf_classic_nonce_static_enc_raw(uint16_t seed, uint64_t key) {
 }
 
 uint16_t mf_classic_nonce_static_enc_seed(uint32_t cuid, uint8_t sector) {
-    // A real card's seeds have no known origin: any value fixed per card and sector will do
+    // A real card's seeds have no known origin: any value fixed per card and sector will do.
+    // Golden-ratio spread of the sector, then MurmurHash3's finalizer
     uint32_t x = cuid ^ (sector * 0x9E3779B9U);
     x ^= x >> 16;
     x *= 0x85EBCA6BU;
@@ -50,6 +54,7 @@ uint16_t mf_classic_nonce_static_enc_seed(uint32_t cuid, uint8_t sector) {
 
 uint32_t mf_classic_nonce_static_enc(uint16_t seed, uint64_t key) {
     const uint32_t nt = mf_classic_nonce_static_enc_raw(seed, key);
-    // The all-zero LFSR state never changes, so no card sends it; one seed per key leads there
+    // 0 is the LFSR's fixed point and the next nonces continue from this one, so all would be 0.
+    // Exactly one seed per key lands there
     return nt ? nt : mf_classic_nonce_static_enc_raw(seed ^ 1, key);
 }

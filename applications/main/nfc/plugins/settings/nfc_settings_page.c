@@ -24,10 +24,15 @@ static void nfc_settings_show_static_nonce(void) {
         variable_item_list_get(page.host->list, NfcSettingsItemStaticNonce), text);
 }
 
-static void nfc_settings_nonce_mode_changed(VariableItem* item) {
-    page.setting.mode = variable_item_get_current_value_index(item);
+static void nfc_settings_show_nonce_mode(VariableItem* item) {
+    variable_item_set_current_value_index(item, page.setting.mode);
     variable_item_set_current_value_text(
         item, mf_classic_nonce_setting_mode_name(page.setting.mode));
+}
+
+static void nfc_settings_nonce_mode_changed(VariableItem* item) {
+    page.setting.mode = variable_item_get_current_value_index(item);
+    nfc_settings_show_nonce_mode(item);
 }
 
 static void nfc_settings_close_editor(void) {
@@ -71,9 +76,7 @@ static void nfc_settings_on_enter(const NfcSettingsPluginHost* host) {
         MfClassicListenerNonceModeNum,
         nfc_settings_nonce_mode_changed,
         NULL);
-    variable_item_set_current_value_index(item, page.setting.mode);
-    variable_item_set_current_value_text(
-        item, mf_classic_nonce_setting_mode_name(page.setting.mode));
+    nfc_settings_show_nonce_mode(item);
 
     variable_item_list_add(host->list, "Static Nonce", 1, NULL, NULL);
     nfc_settings_show_static_nonce();
@@ -95,7 +98,15 @@ static bool nfc_settings_on_save(void) {
        page.setting.static_nonce == page.saved.static_nonce) {
         return true;
     }
-    return mf_classic_nonce_setting_save(&page.setting);
+    if(mf_classic_nonce_setting_save(&page.setting)) return true;
+
+    // A failed save can leave the file cut: show what emulation will use now
+    mf_classic_nonce_setting_load(&page.setting);
+    page.saved = page.setting;
+    nfc_settings_show_nonce_mode(
+        variable_item_list_get(page.host->list, NfcSettingsItemNonceMode));
+    nfc_settings_show_static_nonce();
+    return false;
 }
 
 static const NfcSettingsPluginPage nfc_settings_page = {

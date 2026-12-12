@@ -18,10 +18,16 @@ extern "C" {
 
 #define NFC_SETTINGS_PLUGIN_APP_ID "NfcSettingsPlugin"
 
-/** Plugin ABI version: bump it whenever this file changes, so a stale .fal is refused. */
+/**
+ * Plugin ABI version: bump it when a struct or callback here changes, so a stale .fal is refused.
+ * The GUI modules' own types are covered by the firmware API version.
+ */
 #define NFC_SETTINGS_PLUGIN_API_VERSION 1
 
-/** The app's views a page may show. Valid until the page's scene exits. */
+/**
+ * The app's views a page may show. Valid until the page's scene exits, which resets every module
+ * lent here before unloading the plugin: a module added here needs a reset there.
+ */
 typedef struct {
     ViewDispatcher* view_dispatcher;
     VariableItemList* list;
@@ -38,9 +44,9 @@ typedef struct {
     bool (*on_back)(void);
 
     /**
-     * Persist pending edits. Called on the way out while the plugin is still mapped.
+     * Persist pending edits. Called on the way out while the page is still shown.
      *
-     * @return false if the settings could not be saved
+     * @return false if the settings could not be saved: the page then shows what is in effect
      */
     bool (*on_save)(void);
 } NfcSettingsPluginPage;
