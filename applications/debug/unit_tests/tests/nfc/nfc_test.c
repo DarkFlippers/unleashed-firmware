@@ -846,7 +846,7 @@ MU_TEST(mf_classic_nonce_static_enc_paper_test) {
             "Measured nonce not predicted");
     }
 
-    // Seed to nonce is a bijection, so exactly one seed per key gives the stuck 0: for this key
+    // Seed to state is a bijection, so exactly one seed per key gives the stuck 0: for this key
     // 4B90, which takes its neighbour's nonce instead
     const uint64_t key = 0xFFFFFFFFFFFF;
     const uint32_t nt = mf_classic_nonce_static_enc(0x4B90, key);
