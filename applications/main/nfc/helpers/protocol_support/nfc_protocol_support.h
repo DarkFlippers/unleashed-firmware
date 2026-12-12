@@ -87,6 +87,7 @@
 #include <lib/nfc/protocols/nfc_protocol.h>
 
 #include "nfc_protocol_support_common.h"
+#include "../../nfc_app.h"
 
 typedef struct NfcProtocolSupport NfcProtocolSupport;
 
@@ -145,6 +146,15 @@ bool nfc_protocol_support_has_feature(
  * @param[in,out] context pointer to the NFC application instance.
  */
 void nfc_protocol_support_extra_on_enter(NfcProtocol protocol, size_t index, void* context);
+
+/**
+ * @brief Shows the "Plugin Not Loaded" screen in the widget view.
+ *
+ * The caller's on_exit must reset the widget.
+ *
+ * @param[in,out] instance pointer to the NFC application instance.
+ */
+void nfc_protocol_support_on_enter_load_failed(NfcApp* instance);
 
 /**
  * @brief Abstract interface for on_event() of a protocol-specific scene.

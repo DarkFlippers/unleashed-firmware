@@ -1,4 +1,5 @@
 #include "mf_classic_extra_scenes.h"
+#include "../../mf_classic_nonce_setting.h"
 
 #include "nfc/nfc_app_i.h"
 #include <bit_lib/bit_lib.h>
@@ -657,6 +658,7 @@ static void mf_classic_scene_detect_reader_on_enter(NfcApp* instance) {
         instance->nfc,
         NfcProtocolMfClassic,
         nfc_device_get_data(instance->nfc_device, NfcProtocolMfClassic));
+    mf_classic_nonce_setting_apply(instance->listener);
     nfc_listener_start(instance->listener, mf_classic_scene_detect_listener_callback, instance);
 
     view_dispatcher_switch_to_view(instance->view_dispatcher, NfcViewDetectReader);

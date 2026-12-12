@@ -305,6 +305,9 @@ void nfc_text_store_set(NfcApp* nfc, const char* text, ...);
 
 void nfc_text_store_clear(NfcApp* nfc);
 
+/** The app's VariableItemList, added to the view dispatcher on first use, cursor on top. */
+VariableItemList* nfc_get_variable_item_list(NfcApp* nfc);
+
 void nfc_blink_read_start(NfcApp* nfc);
 
 void nfc_blink_emulate_start(NfcApp* nfc);

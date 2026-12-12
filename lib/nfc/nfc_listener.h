@@ -89,6 +89,19 @@ NfcProtocol nfc_listener_get_protocol(const NfcListener* instance);
  */
 const NfcDeviceData* nfc_listener_get_data(const NfcListener* instance, NfcProtocol protocol);
 
+/**
+ * @brief Get the protocol listener, e.g. to configure it before nfc_listener_start().
+ *
+ * The protocol identifier passed as the protocol parameter MUST match the one
+ * stored in the instance, otherwise a crash will occur.
+ *
+ * @param[in] instance pointer to the instance to be queried.
+ * @param[in] protocol assumed protocol identifier of the listener.
+ * @returns pointer to the protocol listener, e.g. MfClassicListener* for NfcProtocolMfClassic,
+ *          valid until nfc_listener_free().
+ */
+NfcGenericInstance* nfc_listener_get_instance(NfcListener* instance, NfcProtocol protocol);
+
 #ifdef __cplusplus
 }
 #endif

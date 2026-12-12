@@ -1,5 +1,5 @@
 ## Main changes
-- Current API: 88.35
+- Current API: 88.36
 - Apps: Build tag (**12dec2026**) - **Check out more Apps updates and fixes by following** [this link](https://github.com/xMasterX/all-the-plugins/commits/dev)
 - GUI: Add reusable `WheelInput` big-digit numeric picker module to firmware API
 - SubGHz: Add manual frequency entry in Read Config (Debug) and frequency/modulation editing in Signal Settings
@@ -24,6 +24,7 @@
 - CLI: **Fix the USB link taking nothing more until a replug when a host sends data while DTR is low** (by @mishamyte | PR #1284)
 - NFC: **MIFARE Classic emulation saves MFKey nonces for the plain auths a reader makes with keys the dump lacks** (to .mfkey32.log when emulation stops; MFKey needs two tries per key); a companion app can ask over RPC (DataExchange "mfc_emulation_log") for an emulation's nonces, and how many of the reader's auths each sector key passed, failed or failed nested, in .mfc_emulation.log instead (by @mishamyte | PR #1285)
 - NFC: **A companion app can follow a MIFARE Classic emulation's reader auths as they happen, and read the UID, ATQA and SAK of a card held to the Flipper, over RPC** (DataExchange "mfc_emulation_live" and "read_uid") (by @mishamyte | PR #1285)
+- NFC: **MIFARE Classic emulation can send weak, static or static encrypted nonces** (NFC > Settings > MFC Nonce; Hard stays the default) (by @mishamyte | PR #1286)
 ## Other changes
 - NFC: **RPC exit answers once emulation has saved its files (the shadow and .mfc_emulation.log), so a companion app can read them right after** (by @mishamyte | PR #1285)
 <br><br>
