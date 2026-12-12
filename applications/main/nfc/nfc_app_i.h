@@ -211,6 +211,7 @@ struct NfcApp {
     ViewDispatcher* view_dispatcher;
     NotificationApp* notifications;
     SceneManager* scene_manager;
+    bool scenes_stopped; // See nfc_app_stop_scenes()
 
     char text_store[NFC_TEXT_STORE_SIZE + 1];
     FuriString* text_box_store;
@@ -275,9 +276,6 @@ struct NfcApp {
     FuriString* file_path;
     FuriString* file_name;
     FuriTimer* timer;
-    // The current scene's on_exit has run; see nfc_app_stop_scenes(). Last, so the plugins' view
-    // of the fields above stays the same
-    bool scenes_stopped;
 };
 
 typedef enum {
@@ -352,11 +350,7 @@ void nfc_append_filename_string_when_present(NfcApp* instance, FuriString* strin
 
 void nfc_app_run_external(NfcApp* nfc, const char* app_path);
 
-/**
- * Runs the current scene's on_exit, at most once. Exit paths call it before stopping the view
- * dispatcher; nfc_app() calls it again after the dispatcher returns, because loader close and
- * nfc_app_run_external() stop it without leaving the scene, emulation still running.
- */
+/** Current scene's on_exit, at most once: loader close leaves it to nfc_app() */
 void nfc_app_stop_scenes(NfcApp* instance);
 
 #ifdef __cplusplus

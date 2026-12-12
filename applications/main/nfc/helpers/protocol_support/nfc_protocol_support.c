@@ -533,6 +533,12 @@ static bool nfc_protocol_support_scene_read_on_event(NfcApp* instance, SceneMana
 }
 
 static void nfc_protocol_support_scene_read_on_exit(NfcApp* instance) {
+    // Set only when left without an event: loader close
+    if(instance->poller) {
+        nfc_poller_stop(instance->poller);
+        nfc_poller_free(instance->poller);
+        instance->poller = NULL;
+    }
     popup_reset(instance->popup);
     // This scene can show the plugin failure screen, which draws into the widget. Leave it
     // behind and the next card's success screen renders on top of "Plugin Not Loaded".
