@@ -21,7 +21,7 @@
 - NFC: **Fix card emulation not being heard by some readers on some Flippers: softer load modulation** (by @mishamyte | PR #1272 | Fixes #1270)
 - NFC: **Fix FeliCa emulation leaving the NFC chip on factory defaults until reboot** (by @mishamyte | PR #1272 | Fixes #1271)
 - BLE: Export GATT client procedures to apps (by @jgalea | PR #1228)
-- CLI: **Fix the USB link taking nothing more until a replug when a host sends data while DTR is low** (by @mishamyte)
+- CLI: **Fix the USB link taking nothing more until a replug when a host sends data while DTR is low** (by @mishamyte | PR #1284)
 ## Other changes
 - None yet.
 <br><br>
