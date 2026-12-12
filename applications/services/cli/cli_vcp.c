@@ -82,13 +82,19 @@ static void cli_vcp_maybe_send_data(CliVcp* cli_vcp) {
 /**
  * Called in the following cases:
  *   - new data arrived at the endpoint;
- *   - data was read out of the pipe.
+ *   - data was read out of the pipe;
+ *   - the shell went away.
  */
 static void cli_vcp_maybe_receive_data(CliVcp* cli_vcp) {
-    if(!cli_vcp->own_pipe) return;
+    uint8_t buf[USB_CDC_PKT_LEN];
+    if(!cli_vcp->own_pipe) {
+        // No shell to take it: drop it. Left unread, the endpoint refuses
+        // everything after it until the USB is reset.
+        if(cli_vcp->is_enabled) furi_hal_cdc_receive(VCP_IF_NUM, buf, sizeof(buf));
+        return;
+    }
     if(pipe_spaces_available(cli_vcp->own_pipe) < USB_CDC_PKT_LEN) return;
 
-    uint8_t buf[USB_CDC_PKT_LEN];
     size_t length = furi_hal_cdc_receive(VCP_IF_NUM, buf, sizeof(buf));
     VCP_TRACE(TAG, "cdc_receive length=%zu", length);
     furi_check(pipe_send(cli_vcp->own_pipe, buf, length) == length);
@@ -218,6 +224,8 @@ static void cli_vcp_internal_event_happened(FuriEventLoopObject* object, void* c
         pipe_detach_from_event_loop(cli_vcp->own_pipe);
         pipe_free(cli_vcp->own_pipe);
         cli_vcp->own_pipe = NULL;
+        // a packet a full pipe left waiting
+        cli_vcp_maybe_receive_data(cli_vcp);
 
         // wait for shell to stop
         cli_shell_join(cli_vcp->shell);
