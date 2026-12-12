@@ -723,7 +723,7 @@ static bool mf_classic_scene_detect_reader_on_event(NfcApp* instance, SceneManag
 }
 
 static void mf_classic_scene_detect_reader_on_exit(NfcApp* instance) {
-    // Set only when left without an event: loader close
+    // Still running only after loader close: every event that leaves frees it first
     if(instance->listener) {
         nfc_listener_stop(instance->listener);
         nfc_listener_free(instance->listener);

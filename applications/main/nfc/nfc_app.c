@@ -178,6 +178,8 @@ void nfc_app_free(NfcApp* instance) {
     }
 
     nfc_free(instance->nfc);
+    // Extract MFC Keys hands it to the next scene, so loader close there leaves it behind
+    if(instance->mfkey32_logger) mfkey32_logger_free(instance->mfkey32_logger);
 
     nfc_detected_protocols_free(instance->detected_protocols);
     felica_auth_free(instance->felica_auth);

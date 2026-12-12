@@ -350,7 +350,10 @@ void nfc_append_filename_string_when_present(NfcApp* instance, FuriString* strin
 
 void nfc_app_run_external(NfcApp* nfc, const char* app_path);
 
-/** Current scene's on_exit, at most once: loader close leaves it to nfc_app() */
+/**
+ * Current scene's on_exit, at most once, as the app exits: nfc_app() also calls it, for loader
+ * close and nfc_app_run_external()
+ */
 void nfc_app_stop_scenes(NfcApp* instance);
 
 #ifdef __cplusplus
