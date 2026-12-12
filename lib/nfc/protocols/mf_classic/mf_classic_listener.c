@@ -168,6 +168,14 @@ static MfClassicListenerCommand
                 "Wrong reader key: %08lX != %08lX",
                 secret_poller,
                 crypto1_prng_successor(nt_num, 64));
+            if(instance->callback) {
+                instance->mfc_event.type =
+                    (instance->comm_state == MfClassicListenerCommStatePlain) ?
+                        MfClassicListenerEventTypeAuthFailed :
+                        MfClassicListenerEventTypeNestedAuthFailed;
+                instance->mfc_event_data.auth_context = instance->auth_context;
+                instance->callback(instance->generic_event, instance->context);
+            }
             command = MfClassicListenerCommandSleep;
             break;
         }

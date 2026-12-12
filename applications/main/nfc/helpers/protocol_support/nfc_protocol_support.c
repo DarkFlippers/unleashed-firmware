@@ -12,6 +12,8 @@
 #include "nfc_protocol_support_base.h"
 #include "nfc_protocol_support_gui_common.h"
 
+#include <nfc/protocols/iso14443_3a/iso14443_3a_poller.h>
+
 #include <flipper_application/plugins/plugin_manager.h>
 
 #define TAG "NfcProtocolSupport"
@@ -1121,6 +1123,8 @@ static void nfc_protocol_support_scene_emulate_stop_listener(NfcApp* instance) {
     nfc_protocol_support_trace_stop(instance);
 
     const NfcProtocol protocol = nfc_device_get_protocol(instance->nfc_device);
+    const NfcProtocolSupportBase* base = nfc_protocol_support_get(protocol, instance);
+    if(base->scene_emulate.on_exit) base->scene_emulate.on_exit(instance);
 
     if(protocol == nfc_listener_get_protocol(instance->listener)) {
         const NfcDeviceData* data = nfc_listener_get_data(instance->listener, protocol);
@@ -1374,11 +1378,80 @@ static bool nfc_protocol_support_scene_rpc_setup_ui_and_emulate(NfcApp* instance
     return true;
 }
 
+static NfcCommand
+    nfc_protocol_support_scene_rpc_read_callback(NfcGenericEvent event, void* context) {
+    NfcApp* instance = context;
+    const Iso14443_3aPollerEvent* iso14443_3a_event = event.event_data;
+
+    if(iso14443_3a_event->type != Iso14443_3aPollerEventTypeReady) return NfcCommandContinue;
+
+    // The card stays in the poller's data until read_done frees it
+    view_dispatcher_send_custom_event(instance->view_dispatcher, NfcCustomEventPollerSuccess);
+    return NfcCommandStop;
+}
+
+static void nfc_protocol_support_scene_rpc_read_stop(NfcApp* instance) {
+    nfc_poller_stop(instance->poller);
+    nfc_poller_free(instance->poller);
+    instance->poller = NULL;
+    nfc_blink_stop(instance);
+    instance->rpc_state = NfcRpcStateIdle;
+}
+
+static void nfc_protocol_support_scene_rpc_read_start(NfcApp* instance) {
+    nfc_show_hold_card_popup(instance, "Reading");
+    notification_message(instance->notifications, &sequence_display_backlight_on);
+    nfc_blink_read_start(instance);
+
+    instance->poller = nfc_poller_alloc(instance->nfc, NfcProtocolIso14443_3a);
+    nfc_poller_start(instance->poller, nfc_protocol_support_scene_rpc_read_callback, instance);
+    instance->rpc_state = NfcRpcStateReading;
+}
+
+static void nfc_protocol_support_scene_rpc_read_done(NfcApp* instance) {
+    // The RPC scene's spare string: on_exit resets it
+    FuriString* reply = instance->text_box_store;
+    const Iso14443_3aData* data = nfc_poller_get_data(instance->poller);
+    furi_string_set_str(reply, "Card uid ");
+    for(size_t i = 0; i < data->uid_len; i++) {
+        furi_string_cat_printf(reply, "%02X", data->uid[i]);
+    }
+    // MSB first, as iso14443_3a_save() writes it
+    furi_string_cat_printf(
+        reply, " atqa %02X%02X sak %02X", data->atqa[1], data->atqa[0], data->sak);
+    nfc_protocol_support_scene_rpc_read_stop(instance);
+
+    // Session close clears it from the RPC thread
+    RpcAppSystem* rpc_ctx = instance->rpc_ctx;
+    if(rpc_ctx) {
+        rpc_system_app_exchange_data(
+            rpc_ctx, (const uint8_t*)furi_string_get_cstr(reply), furi_string_size(reply));
+    }
+
+    popup_set_header(instance->popup, "Read", 97, 15, AlignCenter, AlignTop);
+    popup_set_text(instance->popup, NULL, 0, 0, AlignCenter, AlignTop);
+    notification_message(instance->notifications, &sequence_success);
+}
+
 static bool nfc_protocol_support_scene_rpc_on_event(NfcApp* instance, SceneManagerEvent event) {
     bool consumed = false;
 
     if(event.type == SceneManagerEventTypeCustom) {
-        if(event.event == NfcCustomEventRpcLoadFile) {
+        if(event.event == NfcCustomEventRpcReadUid) {
+            // nfc_app.c confirmed it; a second ask while reading is the same read
+            if(instance->rpc_state == NfcRpcStateIdle) {
+                nfc_protocol_support_scene_rpc_read_start(instance);
+            }
+        } else if(event.event == NfcCustomEventPollerSuccess) {
+            // Not after LoadFile cancelled the read: the poller is gone
+            if(instance->rpc_state == NfcRpcStateReading) {
+                nfc_protocol_support_scene_rpc_read_done(instance);
+            }
+        } else if(event.event == NfcCustomEventRpcLoadFile) {
+            // A host that sends a file has given up on the card
+            if(instance->rpc_state == NfcRpcStateReading) {
+                nfc_protocol_support_scene_rpc_read_stop(instance);
+            }
             bool success = false;
             if(instance->rpc_state == NfcRpcStateIdle) {
                 if(nfc_load_file(instance, instance->file_path, false)) {
@@ -1397,12 +1470,18 @@ static bool nfc_protocol_support_scene_rpc_on_event(NfcApp* instance, SceneManag
             }
             rpc_system_app_confirm(instance->rpc_ctx, success);
         } else if(event.event == NfcCustomEventRpcExit) {
-            rpc_system_app_confirm(instance->rpc_ctx, true);
+            // on_exit stops and saves: a host may read what emulation saved once it has the OK
             scene_manager_stop(instance->scene_manager);
             view_dispatcher_stop(instance->view_dispatcher);
+            // The session can close while on_exit saves, and its callback clears rpc_ctx
+            if(instance->rpc_ctx) rpc_system_app_confirm(instance->rpc_ctx, true);
         } else if(event.event == NfcCustomEventRpcSessionClose) {
             scene_manager_stop(instance->scene_manager);
             view_dispatcher_stop(instance->view_dispatcher);
+        } else if(instance->rpc_state == NfcRpcStateEmulating) {
+            // The rest come from the listener
+            const NfcProtocol protocol = nfc_device_get_protocol(instance->nfc_device);
+            nfc_protocol_support_get(protocol, instance)->scene_emulate.on_event(instance, event);
         }
         consumed = true;
     }
@@ -1413,6 +1492,8 @@ static bool nfc_protocol_support_scene_rpc_on_event(NfcApp* instance, SceneManag
 static void nfc_protocol_support_scene_rpc_on_exit(NfcApp* instance) {
     if(instance->rpc_state == NfcRpcStateEmulating) {
         nfc_protocol_support_scene_emulate_stop_listener(instance);
+    } else if(instance->rpc_state == NfcRpcStateReading) {
+        nfc_protocol_support_scene_rpc_read_stop(instance);
     }
 
     popup_reset(instance->popup);
