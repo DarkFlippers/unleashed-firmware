@@ -32,12 +32,13 @@
 #define PPA_FRAME_LEVELS   (2U + PPA_FRAME_BITS * 2U)
 #define PPA_UPLOAD_SIZE    (PPA_STATIC_REPEATS * PPA_FRAME_LEVELS)
 
-#define PPA_ANTI_SLOW    0x5U
-#define PPA_ANTI_FAST    0x8U
-#define PPA_BTN_MASK     0x3U
-#define PPA_CNT_MASK     0x7FFU
-#define PPA_PAYLOAD_MASK 0xFFFFFFUL
-#define PPA_WORD_MASK    0xFFFFFFFUL
+#define PPA_ANTI_SLOW      0x5U
+#define PPA_ANTI_FAST      0x8U
+#define PPA_BTN_MASK       0x3U
+#define PPA_CNT_MASK       0x7FFU
+#define PPA_PAYLOAD_MASK   0xFFFFFFUL
+#define PPA_WORD_MASK      0xFFFFFFFUL
+#define PPA_FACTORY_ORIGIN 0x173279UL /* factory origin for manual keys (even 0x057000 parity) */
 
 static const uint32_t ppa_v_basis[11] = {
     0xCCA3E6UL,
@@ -151,26 +152,6 @@ static uint16_t ppa_solve_counter(uint32_t diff) {
     return cnt;
 }
 
-static uint32_t ppa_base_mask(uint32_t serial) {
-    serial &= SUBGHZ_PROTOCOL_PPA_SERIAL_MASK;
-    if(serial == 0x23F7A0UL) return 0x173279UL;
-    if(serial == 0x1D21BCUL) return 0x69C3EFUL;
-
-    const uint8_t sb[3] = {
-        (uint8_t)((serial >> 16) & 0xFFU),
-        (uint8_t)((serial >> 8) & 0xFFU),
-        (uint8_t)(serial & 0xFFU),
-    };
-    const uint8_t c0 = subghz_protocol_blocks_crc8(sb, sizeof(sb), 0x31U, 0x00U);
-    const uint8_t b0 = (uint8_t)(sb[2] ^ c0 ^ 0x20U);
-    const uint8_t pair1[2] = {sb[1], c0};
-    const uint8_t pair2[2] = {sb[2], c0};
-    const uint8_t b1 = subghz_protocol_blocks_crc8(pair1, sizeof(pair1), 0x31U, 0x00U);
-    const uint8_t b2 =
-        (uint8_t)(subghz_protocol_blocks_crc8(pair2, sizeof(pair2), 0x31U, 0x00U) ^ 0xE2U);
-    return ((uint32_t)b2 << 16) | ((uint32_t)b1 << 8) | b0;
-}
-
 static uint32_t ppa_pack_slow(uint32_t serial, uint8_t btn) {
     return ((serial & SUBGHZ_PROTOCOL_PPA_SERIAL_MASK) << 6) |
            ((uint32_t)(btn & PPA_BTN_MASK) << 4) | PPA_ANTI_SLOW;
@@ -202,8 +183,7 @@ static void subghz_protocol_ppa_check_remote_controller(
         instance->serial = (slow >> 6) & SUBGHZ_PROTOCOL_PPA_SERIAL_MASK;
         instance->btn = (uint8_t)((slow >> 4) & PPA_BTN_MASK);
 
-        const uint32_t base = ppa_base_mask(instance->serial);
-        const uint16_t cnt = ppa_solve_counter(payload ^ base);
+        const uint16_t cnt = ppa_solve_counter(payload ^ PPA_FACTORY_ORIGIN);
         instance->cnt = cnt;
 
         if(origin_out) {
@@ -351,9 +331,10 @@ bool subghz_protocol_ppa_create_data(
     instance->generic.cnt = cnt & PPA_CNT_MASK;
     instance->generic.data_count_bit = PPA_ROLLING_BITS;
 
-    const uint32_t payload = (ppa_base_mask(instance->generic.serial) ^
-                              ppa_linear_mask((uint16_t)instance->generic.cnt)) &
-                             PPA_PAYLOAD_MASK;
+    /* Per-remote factory origin has no known tie to serial, and a receiver in learn mode
+     * accepts whatever valid coset it is handed, so manual keys start from PPA_FACTORY_ORIGIN. */
+    const uint32_t payload =
+        (PPA_FACTORY_ORIGIN ^ ppa_linear_mask((uint16_t)instance->generic.cnt)) & PPA_PAYLOAD_MASK;
     instance->generic.data =
         ppa_pack_rolling(instance->generic.serial, instance->generic.btn, payload);
 
@@ -442,7 +423,7 @@ uint8_t subghz_protocol_decoder_ppa_get_hash_data(void* context) {
     }
     const uint32_t fast = (uint32_t)(instance->generic.data & PPA_WORD_MASK);
     const uint32_t payload = (fast >> 4) & PPA_PAYLOAD_MASK;
-    const uint16_t cnt = ppa_solve_counter(payload ^ ppa_base_mask(serial));
+    const uint16_t cnt = ppa_solve_counter(payload ^ PPA_FACTORY_ORIGIN);
     return (uint8_t)((cnt & 0xFFU) + ser_fold + btn * 61U);
 }
 
