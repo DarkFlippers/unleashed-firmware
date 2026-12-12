@@ -80,9 +80,7 @@ static uint32_t mf_classic_listener_next_nt(
         break;
     }
 
-    MfClassicNt nt;
-    furi_hal_random_fill_buf(nt.data, sizeof(MfClassicNt));
-    return bit_lib_bytes_to_num_be(nt.data, sizeof(MfClassicNt));
+    return furi_hal_random_get();
 }
 
 static MfClassicListenerCommand mf_classic_listener_auth_first_part_handler(

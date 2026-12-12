@@ -38,12 +38,9 @@ void nfc_scene_settings_on_enter(void* context) {
     }
 
     if(settings_page) {
-        VariableItemList* list = nfc_get_variable_item_list(nfc);
-        // Debug leaves its cursor where it was
-        variable_item_list_set_selected_item(list, 0);
         settings_host = (NfcSettingsPluginHost){
             .view_dispatcher = nfc->view_dispatcher,
-            .list = list,
+            .list = nfc_get_variable_item_list(nfc),
             .list_view_id = NfcViewVarItemList,
             .byte_input = nfc->byte_input,
             .byte_input_view_id = NfcViewByteInput,
@@ -91,7 +88,6 @@ void nfc_scene_settings_on_exit(void* context) {
         variable_item_list_reset(nfc->variable_item_list);
         variable_item_list_set_enter_callback(
             nfc->variable_item_list, nfc_scene_settings_enter_callback_none, NULL);
-        variable_item_list_set_selected_item(nfc->variable_item_list, 0);
     }
     byte_input_set_result_callback(nfc->byte_input, NULL, NULL, NULL, NULL, 0);
     byte_input_set_header_text(nfc->byte_input, "");

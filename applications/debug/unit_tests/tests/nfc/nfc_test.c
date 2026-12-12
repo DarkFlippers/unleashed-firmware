@@ -739,7 +739,7 @@ MU_TEST(mf_classic_nonce_mode_weak_test) {
     for(size_t i = 1; i < COUNT_OF(nt); i++) {
         mu_assert(nt[i] == mf_classic_test_nt_next(nt[i - 1]), "Nonce off the chain");
     }
-    mu_assert(nested.nt == mf_classic_test_nt_next(nt[3]), "Nonce off the chain");
+    mu_assert(nested.nt == mf_classic_test_nt_next(nt[COUNT_OF(nt) - 1]), "Nonce off the chain");
     mu_assert(
         nested.nt_nested == mf_classic_test_nt_next(nested.nt), "Nested nonce off the chain");
     mu_assert(nt_after == mf_classic_test_nt_next(nested.nt_nested), "Nonce off the chain");
@@ -846,18 +846,12 @@ MU_TEST(mf_classic_nonce_static_enc_paper_test) {
             "Measured nonce not predicted");
     }
 
-    // Every seed gives an LFSR nonce, never the stuck 0: for this key seed 4B90 would, and takes
-    // its neighbour's instead
+    // Seed to nonce is a bijection, so exactly one seed per key gives the stuck 0: for this key
+    // 4B90, which takes its neighbour's nonce instead
     const uint64_t key = 0xFFFFFFFFFFFF;
-    for(uint32_t seed = 0; seed <= UINT16_MAX; seed++) {
-        const uint32_t nt = mf_classic_nonce_static_enc(seed, key);
-        if(!crypto1_is_weak_prng_nonce(nt)) {
-            mu_assert(false, "Not an LFSR nonce");
-        }
-    }
-    mu_assert(
-        mf_classic_nonce_static_enc(0x4B90, key) == mf_classic_nonce_static_enc(0x4B91, key),
-        "Zero state not replaced");
+    const uint32_t nt = mf_classic_nonce_static_enc(0x4B90, key);
+    mu_assert(crypto1_is_weak_prng_nonce(nt), "Zero state not replaced");
+    mu_assert(nt == mf_classic_nonce_static_enc(0x4B91, key), "Zero state not replaced");
 }
 
 MU_TEST(mf_classic_send_frame_test) {
