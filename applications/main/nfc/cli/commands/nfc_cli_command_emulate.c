@@ -82,7 +82,7 @@ static void nfc_cli_emulate_execute(PipeSide* pipe, NfcCliActionContext* context
 
         if(protocol == NfcProtocolMfClassic) {
             const MfClassicListenerNonceMode mode = mf_classic_nonce_setting_apply(listener);
-            printf("Nonce: %s\r\n", mf_classic_nonce_setting_mode_name(mode));
+            printf("PRNG: %s\r\n", mf_classic_nonce_setting_mode_name(mode));
         }
 
         nfc_listener_start(listener, NULL, NULL);

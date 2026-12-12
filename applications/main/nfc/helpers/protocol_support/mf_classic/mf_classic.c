@@ -279,7 +279,7 @@ static void nfc_scene_emulate_on_enter_mf_classic(NfcApp* instance) {
     if(mode != MfClassicListenerNonceModeHard &&
        scene_manager_get_current_scene(instance->scene_manager) == NfcSceneEmulate) {
         char label[24];
-        snprintf(label, sizeof(label), "Nonce: %s", mf_classic_nonce_setting_mode_name(mode));
+        snprintf(label, sizeof(label), "PRNG: %s", mf_classic_nonce_setting_mode_name(mode));
         widget_add_string_element(
             instance->widget, 90, 12, AlignCenter, AlignCenter, FontSecondary, label);
     }
