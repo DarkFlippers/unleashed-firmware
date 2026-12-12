@@ -13,6 +13,7 @@
 #include <notification/notification_messages.h>
 
 #include <gui/modules/submenu.h>
+#include <gui/modules/variable_item_list.h>
 #include <gui/modules/dialog_ex.h>
 #include <gui/modules/popup.h>
 #include <gui/modules/loading.h>
@@ -36,6 +37,7 @@
 #include "helpers/nfc_supported_cards.h"
 #include "helpers/felica_auth.h"
 #include "helpers/slix_unlock.h"
+#include "helpers/nfc_trace.h"
 
 #include <flipper_application/plugins/composite_resolver.h>
 #include <loader/loader.h>
@@ -207,6 +209,7 @@ struct NfcApp {
 
     // Common Views
     Submenu* submenu;
+    VariableItemList* variable_item_list;
     DialogEx* dialog_ex;
     Popup* popup;
     Loading* loading;
@@ -222,6 +225,8 @@ struct NfcApp {
     NfcPoller* poller;
     NfcScanner* scanner;
     NfcListener* listener;
+    NfcTrace* trace;
+    NfcTraceMode trace_mode;
 
     FelicaAuthenticationContext* felica_auth;
     MfUltralightAuth* mf_ul_auth;
@@ -256,6 +261,7 @@ struct NfcApp {
 
 typedef enum {
     NfcViewMenu,
+    NfcViewVarItemList,
     NfcViewDialogEx,
     NfcViewPopup,
     NfcViewLoading,

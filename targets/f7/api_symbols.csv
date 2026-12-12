@@ -1,5 +1,5 @@
 entry,status,name,type,params
-Version,+,88.30,,
+Version,+,88.34,,
 Header,+,applications/drivers/subghz/cc1101_ext/cc1101_ext_interconnect.h,,
 Header,+,applications/services/applications.h,,
 Header,+,applications/services/bt/bt_service/bt.h,,
@@ -35,6 +35,7 @@ Header,+,applications/services/gui/modules/text_box.h,,
 Header,+,applications/services/gui/modules/text_input.h,,
 Header,+,applications/services/gui/modules/validators.h,,
 Header,+,applications/services/gui/modules/variable_item_list.h,,
+Header,+,applications/services/gui/modules/wheel_input.h,,
 Header,+,applications/services/gui/modules/widget.h,,
 Header,+,applications/services/gui/modules/widget_elements/widget_element.h,,
 Header,+,applications/services/gui/view_dispatcher.h,,
@@ -818,6 +819,11 @@ Function,+,ble_event_dispatcher_unregister_svc_handler,void,GapSvcEventHandler*
 Function,+,ble_gatt_characteristic_delete,void,"uint16_t, BleGattCharacteristicInstance*"
 Function,+,ble_gatt_characteristic_init,void,"uint16_t, const BleGattCharacteristicParams*, BleGattCharacteristicInstance*"
 Function,+,ble_gatt_characteristic_update,_Bool,"uint16_t, BleGattCharacteristicInstance*, const void*"
+Function,+,ble_gatt_client_discover_characteristics,tBleStatus,"uint16_t, uint16_t, uint16_t"
+Function,+,ble_gatt_client_discover_descriptors,tBleStatus,"uint16_t, uint16_t, uint16_t"
+Function,+,ble_gatt_client_discover_service_by_uuid,tBleStatus,"uint16_t, uint8_t, const UUID_t*"
+Function,+,ble_gatt_client_write_descriptor,tBleStatus,"uint16_t, uint16_t, uint8_t, const uint8_t*"
+Function,+,ble_gatt_client_write_value,tBleStatus,"uint16_t, uint16_t, uint8_t, const uint8_t*"
 Function,+,ble_gatt_service_add,_Bool,"uint8_t, const Service_UUID_t*, uint8_t, uint8_t, uint16_t*"
 Function,+,ble_gatt_service_delete,_Bool,uint16_t
 Function,+,ble_glue_force_c2_mode,BleGlueCommandResult,BleGlueC2Mode
@@ -1653,9 +1659,13 @@ Function,+,furi_hal_nfc_felica_listener_set_sensf_res_data,FuriHalNfcError,"cons
 Function,+,furi_hal_nfc_field_detect_start,FuriHalNfcError,
 Function,+,furi_hal_nfc_field_detect_stop,FuriHalNfcError,
 Function,+,furi_hal_nfc_field_is_present,_Bool,
+Function,-,furi_hal_nfc_get_irq_timestamp,uint32_t,
 Function,+,furi_hal_nfc_init,FuriHalNfcError,
 Function,+,furi_hal_nfc_is_hal_ready,FuriHalNfcError,
+Function,-,furi_hal_nfc_iso14443a_listener_is_raw_rx_parity,_Bool,
 Function,+,furi_hal_nfc_iso14443a_listener_set_col_res_data,FuriHalNfcError,"uint8_t*, uint8_t, uint8_t*, uint8_t"
+Function,-,furi_hal_nfc_iso14443a_listener_set_raw_rx_parity,void,_Bool
+Function,-,furi_hal_nfc_iso14443a_listener_set_unanswered_rx,void,_Bool
 Function,+,furi_hal_nfc_iso14443a_listener_tx_custom_parity,FuriHalNfcError,"const uint8_t*, const uint8_t*, size_t"
 Function,+,furi_hal_nfc_iso14443a_poller_trx_short_frame,FuriHalNfcError,FuriHalNfcaShortFrame
 Function,+,furi_hal_nfc_iso14443a_poller_tx_custom_parity,FuriHalNfcError,"const uint8_t*, size_t"
@@ -3190,6 +3200,7 @@ Function,+,nfc_set_fdt_poll_fc,void,"Nfc*, uint32_t"
 Function,+,nfc_set_fdt_poll_poll_us,void,"Nfc*, uint32_t"
 Function,+,nfc_set_guard_time_us,void,"Nfc*, uint32_t"
 Function,+,nfc_set_mask_receive_time_fc,void,"Nfc*, uint32_t"
+Function,+,nfc_set_trace_callback,void,"Nfc*, uint32_t, NfcTraceCallback, void*"
 Function,+,nfc_start,void,"Nfc*, NfcEventCallback, void*"
 Function,+,nfc_stop,void,Nfc*
 Function,+,nfc_texkom_poller_rx,NfcError,"Nfc*, BitBuffer*"
@@ -3876,6 +3887,7 @@ Function,+,subghz_protocol_keeloq_create_data,_Bool,"void*, FlipperFormat*, uint
 Function,+,subghz_protocol_keeloq_seed_create_data,_Bool,"void*, FlipperFormat*, uint32_t, uint8_t, uint16_t, uint32_t, const char*, SubGhzRadioPreset*"
 Function,+,subghz_protocol_kinggates_stylo_4k_create_data,_Bool,"void*, FlipperFormat*, uint32_t, uint8_t, uint16_t, SubGhzRadioPreset*"
 Function,+,subghz_protocol_marantec_crc8,uint8_t,"uint8_t*, size_t"
+Function,+,subghz_protocol_ppa_create_data,_Bool,"void*, FlipperFormat*, uint32_t, uint8_t, uint16_t, SubGhzRadioPreset*"
 Function,+,subghz_protocol_nice_flor_s_create_data,_Bool,"void*, FlipperFormat*, uint32_t, uint8_t, uint16_t, SubGhzRadioPreset*, _Bool"
 Function,+,subghz_protocol_nice_flor_s_decrypt_ic,uint64_t,"uint64_t, uint16_t, const char*"
 Function,+,subghz_protocol_nice_o_cnt_swap,uint16_t,uint16_t
@@ -5258,6 +5270,14 @@ Function,-,vsprintf,int,"char*, const char*, __gnuc_va_list"
 Function,-,vsscanf,int,"const char*, const char*, __gnuc_va_list"
 Function,-,wcstombs,size_t,"char*, const wchar_t*, size_t"
 Function,-,wctomb,int,"char*, wchar_t"
+Function,+,wheel_input_alloc,WheelInput*,
+Function,+,wheel_input_free,void,WheelInput*
+Function,+,wheel_input_get_view,View*,WheelInput*
+Function,+,wheel_input_reset,void,WheelInput*
+Function,+,wheel_input_set_format,void,"WheelInput*, uint8_t, uint8_t, const char*"
+Function,+,wheel_input_set_header_text,void,"WheelInput*, const char*"
+Function,+,wheel_input_set_result_callback,void,"WheelInput*, WheelInputCallback, void*, int32_t, int32_t, int32_t"
+Function,+,wheel_input_set_validator,void,"WheelInput*, WheelInputValidatorCallback, void*"
 Function,+,widget_add_button_element,void,"Widget*, GuiButtonType, const char*, ButtonCallback, void*"
 Function,+,widget_add_circle_element,void,"Widget*, uint8_t, uint8_t, uint8_t, _Bool"
 Function,+,widget_add_icon_element,void,"Widget*, uint8_t, uint8_t, const Icon*"

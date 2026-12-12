@@ -18,6 +18,7 @@
 #include <gui/modules/popup.h>
 #include <gui/modules/text_input.h>
 #include <gui/modules/byte_input.h>
+#include <gui/modules/wheel_input.h>
 #include <gui/modules/widget.h>
 
 #include <subghz/scenes/subghz_scene.h>
@@ -129,6 +130,7 @@ struct SubGhz {
     // Send and Save act on that signal, so while this is set it is never dropped to make
     // room, and idx_menu_chosen follows it instead of following the list's cursor
     bool history_item_open;
+    WheelInput* wheel_input;
 };
 
 #ifdef __cplusplus

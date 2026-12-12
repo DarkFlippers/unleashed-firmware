@@ -85,6 +85,8 @@ static const char* submenu_names[SetTypeMAX] = {
     [SetTypeNordIce] = "Nord ICE",
     [SetTypeNormstahl] = "KL: Normstahl",
     [SetTypeNovoferm] = "KL: Novoferm",
+    [SetTypePPA] = "PPA",
+    [SetTypePPAStatic] = "PPA Static",
     [SetTypePhantomHiland] = "KL:Phantom(Hiland)",
     [SetTypePrastel] = "Prastel",
     [SetTypePricenton] = "Princeton",
@@ -306,6 +308,15 @@ bool subghz_scene_set_type_generate_protocol_from_infos(SubGhz* subghz) {
             gen_info.prastel.btn,
             gen_info.prastel.cnt);
         break;
+    case GenPPA:
+        generated_protocol = subghz_txrx_gen_ppa_protocol(
+            subghz->txrx,
+            gen_info.mod,
+            gen_info.freq,
+            gen_info.ppa.serial,
+            gen_info.ppa.btn,
+            gen_info.ppa.cnt);
+        break;
     default:
         furi_crash("Not implemented");
         break;
@@ -369,6 +380,7 @@ bool subghz_scene_set_type_proceed(SubGhz* subghz) {
         case GenPhoenixV2: // Serial (u32), Counter (u16)
         case GenPrastel: // Serial (u32), Button (u8), Counter (u16)
         case GenBelKorn: // Serial (u36), Button (u8), Counter (u16)
+        case GenPPA: // Serial (u22), Button (u2), Counter (u11)
             scene_manager_next_scene(subghz->scene_manager, SubGhzSceneSetSerial);
             break;
         }

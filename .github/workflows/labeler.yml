@@ -1,21 +1,47 @@
 name: "PR Labeler"
 
 # Auto-labels PRs with area/* based on the files they touch (see .github/labeler.yml).
-# pull_request_target is used so PRs from forks can be labeled too — this workflow
-# never checks out or runs PR code, so it is safe against the usual _target risks.
+#
+# pull_request, not pull_request_target: since 2026-12-02 GitHub blocks
+# pull_request_target in a public repository unless an Actions event policy
+# allows it, and from then every run here ended in startup_failure before any
+# job began. Going back needs such a policy, and would read the label config
+# from dev again rather than from the pull request.
+#
+# On pull_request the token below gets its write scope only for a pull request
+# from a branch of this repository. One from a fork gets a read-only token
+# whatever this file asks for, so the labeler could not write a label; the job
+# is skipped for those instead of failing, and a fork's pull request is
+# labelled by hand.
+#
+# pull_request also does not run while the pull request has a merge conflict,
+# so one opened in conflict is labelled by the push that resolves it. If a
+# change on dev clears the conflict instead, nothing runs until the next push;
+# close and reopen it, or label it by hand.
+#
+# The labeler fetches the label config at the pull request's merge commit, so a
+# change to .github/labeler.yml is exercised by its own pull request.
 on:
-  pull_request_target:
+  pull_request:
     types: [opened, synchronize, reopened]
 
 permissions:
   contents: read
   pull-requests: write
 
+concurrency:
+  group: labeler-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
 jobs:
   label:
+    name: Apply area labels
+    if: github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/labeler@v5
+      - name: Apply labels
+        uses: actions/labeler@v5
         with:
+          configuration-path: .github/labeler.yml
           # Only add labels; never strip labels applied by hand.
           sync-labels: false

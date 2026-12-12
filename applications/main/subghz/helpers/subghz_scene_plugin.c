@@ -42,6 +42,7 @@ static void subghz_scene_plugin_on_exit(void* context) {
         variable_item_list_set_enter_callback(
             subghz->variable_item_list, subghz_scene_plugin_enter_stub, NULL);
         byte_input_set_header_text(subghz->byte_input, "");
+        wheel_input_reset(subghz->wheel_input);
     }
     subghz_feature_plugin_unload(subghz, &subghz->scene_plugin_manager);
 }

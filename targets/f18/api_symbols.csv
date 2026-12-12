@@ -1,5 +1,5 @@
 entry,status,name,type,params
-Version,+,88.5,,
+Version,+,88.6,,
 Header,+,applications/services/bt/bt_service/bt.h,,
 Header,+,applications/services/bt/bt_service/bt_keys_storage.h,,
 Header,+,applications/services/cli/cli.h,,
@@ -651,6 +651,11 @@ Function,+,ble_event_dispatcher_unregister_svc_handler,void,GapSvcEventHandler*
 Function,+,ble_gatt_characteristic_delete,void,"uint16_t, BleGattCharacteristicInstance*"
 Function,+,ble_gatt_characteristic_init,void,"uint16_t, const BleGattCharacteristicParams*, BleGattCharacteristicInstance*"
 Function,+,ble_gatt_characteristic_update,_Bool,"uint16_t, BleGattCharacteristicInstance*, const void*"
+Function,+,ble_gatt_client_discover_characteristics,tBleStatus,"uint16_t, uint16_t, uint16_t"
+Function,+,ble_gatt_client_discover_descriptors,tBleStatus,"uint16_t, uint16_t, uint16_t"
+Function,+,ble_gatt_client_discover_service_by_uuid,tBleStatus,"uint16_t, uint8_t, const UUID_t*"
+Function,+,ble_gatt_client_write_descriptor,tBleStatus,"uint16_t, uint16_t, uint8_t, const uint8_t*"
+Function,+,ble_gatt_client_write_value,tBleStatus,"uint16_t, uint16_t, uint8_t, const uint8_t*"
 Function,+,ble_gatt_service_add,_Bool,"uint8_t, const Service_UUID_t*, uint8_t, uint8_t, uint16_t*"
 Function,+,ble_gatt_service_delete,_Bool,uint16_t
 Function,+,ble_glue_force_c2_mode,BleGlueCommandResult,BleGlueC2Mode

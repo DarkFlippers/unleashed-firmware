@@ -54,6 +54,8 @@ void subghz_scene_set_seed_on_enter(void* context) {
     case GenSecPlus2:
     case GenPhoenixV2:
     case GenPrastel:
+    case GenBelKorn:
+    case GenPPA:
     case GenData:
     case GenSecPlus1:
     case GenCameAtomo:
@@ -164,6 +166,8 @@ bool subghz_scene_set_seed_on_event(void* context, SceneManagerEvent event) {
             case GenSecPlus2:
             case GenPhoenixV2:
             case GenPrastel:
+            case GenBelKorn:
+            case GenPPA:
             case GenData:
             case GenSecPlus1:
             case GenCameAtomo:

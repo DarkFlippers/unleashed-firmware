@@ -115,29 +115,12 @@ static bool is_bip_block_empty(const MfClassicBlock* block) {
 }
 
 bool bip_verify(Nfc* nfc) {
-    bool verified = false;
+    MfClassicKey key_a = {};
+    MfClassicKey key_b = {};
+    bit_lib_num_to_bytes_be(bip_1k_keys[0].a, COUNT_OF(key_a.data), key_a.data);
+    bit_lib_num_to_bytes_be(bip_1k_keys[0].b, COUNT_OF(key_b.data), key_b.data);
 
-    do {
-        const uint8_t verify_sector = 0;
-        uint8_t block_num = mf_classic_get_first_block_num_of_sector(verify_sector);
-        FURI_LOG_D(TAG, "Verifying sector %u", verify_sector);
-
-        MfClassicKey key = {};
-        bit_lib_num_to_bytes_be(bip_1k_keys[0].a, COUNT_OF(key.data), key.data);
-
-        MfClassicAuthContext auth_ctx = {};
-        MfClassicError error =
-            mf_classic_poller_sync_auth(nfc, block_num, &key, MfClassicKeyTypeA, &auth_ctx);
-
-        if(error == MfClassicErrorNone) {
-            FURI_LOG_D(TAG, "Failed to read block %u: %d", block_num, error);
-            break;
-        }
-
-        verified = true;
-    } while(false);
-
-    return verified;
+    return mf_classic_parser_sector_auth(nfc, 0, &key_a, &key_b);
 }
 
 static bool bip_read(Nfc* nfc, NfcDevice* device) {

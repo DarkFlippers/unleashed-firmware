@@ -61,6 +61,7 @@ NfcApp* nfc_app_alloc(void) {
     instance->slix_unlock = slix_unlock_alloc();
     instance->mfc_key_cache = mf_classic_key_cache_alloc();
     instance->nfc_supported_cards = nfc_supported_cards_alloc(instance->api_resolver);
+    instance->trace_mode = nfc_trace_mode_load();
 
     // Nfc device
     instance->nfc_device = nfc_device_alloc();
@@ -170,6 +171,12 @@ void nfc_app_free(NfcApp* instance) {
     // Submenu
     view_dispatcher_remove_view(instance->view_dispatcher, NfcViewMenu);
     submenu_free(instance->submenu);
+
+    // Variable Item List: only allocated if the Debug menu was opened
+    if(instance->variable_item_list) {
+        view_dispatcher_remove_view(instance->view_dispatcher, NfcViewVarItemList);
+        variable_item_list_free(instance->variable_item_list);
+    }
 
     // DialogEx
     view_dispatcher_remove_view(instance->view_dispatcher, NfcViewDialogEx);

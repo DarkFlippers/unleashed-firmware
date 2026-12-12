@@ -288,7 +288,6 @@ static Desktop* desktop_alloc(void) {
     view_dispatcher_set_navigation_event_callback(
         desktop->view_dispatcher, desktop_back_event_callback);
 
-    desktop->lock_menu = desktop_lock_menu_alloc();
     desktop->quick_settings = desktop_quick_settings_alloc();
     desktop->debug_view = desktop_debug_alloc();
     desktop->popup = popup_alloc();
@@ -320,10 +319,6 @@ static Desktop* desktop_alloc(void) {
         desktop->view_dispatcher,
         DesktopViewIdLocked,
         view_stack_get_view(desktop->locked_view_stack));
-    view_dispatcher_add_view(
-        desktop->view_dispatcher,
-        DesktopViewIdLockMenu,
-        desktop_lock_menu_get_view(desktop->lock_menu));
     view_dispatcher_add_view(
         desktop->view_dispatcher,
         DesktopViewIdQuickSettings,
