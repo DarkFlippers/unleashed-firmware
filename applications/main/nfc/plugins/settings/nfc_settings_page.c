@@ -14,6 +14,8 @@ static struct {
     MfClassicNonceSetting setting;
     MfClassicNonceSetting saved;
     uint8_t nonce_bytes[sizeof(uint32_t)];
+    // In the label, not the value: eight hex digits overflow the value's 37 px and get cut
+    char static_nonce_label[sizeof("Static Nonce 01234567")];
     bool editing;
 } page;
 
@@ -24,10 +26,12 @@ static void nfc_settings_refresh(void) {
     variable_item_set_current_value_text(
         item, mf_classic_nonce_setting_mode_name(page.setting.mode));
 
-    char text[sizeof(uint32_t) * 2 + 1];
-    snprintf(text, sizeof(text), "%08lX", page.setting.static_nonce);
-    variable_item_set_current_value_text(
-        variable_item_list_get(page.host->list, NfcSettingsItemStaticNonce), text);
+    // The list keeps the label's pointer and redraws from it
+    snprintf(
+        page.static_nonce_label,
+        sizeof(page.static_nonce_label),
+        "Static Nonce %08lX",
+        page.setting.static_nonce);
 }
 
 static void nfc_settings_nonce_mode_changed(VariableItem* item) {
@@ -76,7 +80,7 @@ static void nfc_settings_on_enter(const NfcSettingsPluginHost* host) {
         MfClassicListenerNonceModeNum,
         nfc_settings_nonce_mode_changed,
         NULL);
-    variable_item_list_add(host->list, "Static Nonce", 1, NULL, NULL);
+    variable_item_list_add(host->list, page.static_nonce_label, 1, NULL, NULL);
     nfc_settings_refresh();
 
     variable_item_list_set_enter_callback(host->list, nfc_settings_item_entered, NULL);
