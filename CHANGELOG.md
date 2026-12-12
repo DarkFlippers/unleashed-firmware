@@ -20,6 +20,7 @@
 - NFC: **Save emulation sessions as Proxmark3 `.trace` files, including the reader frames the card leaves unanswered (HALT or REQA to a halted card, 40(7) probes)** (NFC > Debug > Emu Trace, while Debug is on) (by @mishamyte | PR #1266, #1274, #1277 | Closes #1265, #1273, #1276)
 - NFC: **Fix card emulation not being heard by some readers on some Flippers: softer load modulation** (by @mishamyte | PR #1272 | Fixes #1270)
 - NFC: **Fix FeliCa emulation leaving the NFC chip on factory defaults until reboot** (by @mishamyte | PR #1272 | Fixes #1271)
+- NFC: **Fix `loader close` rebooting the Flipper while NFC emulates, reads a card or extracts MFC keys** (by @mishamyte | PR #1287 | Fixes #1268)
 - BLE: Export GATT client procedures to apps (by @jgalea | PR #1228)
 - CLI: **Fix the USB link taking nothing more until a replug when a host sends data while DTR is low** (by @mishamyte | PR #1284)
 - NFC: **MIFARE Classic emulation saves MFKey nonces for the plain auths a reader makes with keys the dump lacks** (to .mfkey32.log when emulation stops; MFKey needs two tries per key); a companion app can ask over RPC (DataExchange "mfc_emulation_log") for an emulation's nonces, and how many of the reader's auths each sector key passed, failed or failed nested, in .mfc_emulation.log instead (by @mishamyte | PR #1285)
