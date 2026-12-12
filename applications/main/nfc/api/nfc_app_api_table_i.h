@@ -63,6 +63,7 @@ static constexpr auto nfc_app_api_table = sort(create_array_t<sym_entry>(
     API_METHOD(detect_reader_set_nonces_max, void, (DetectReader*, uint16_t)),
     API_METHOD(detect_reader_set_nonces_collected, void, (DetectReader*, uint16_t)),
     API_METHOD(detect_reader_set_state, void, (DetectReader*, DetectReaderState)),
+    API_METHOD(detect_reader_set_prng, void, (DetectReader*, const char*)),
 
     // App-level services the moved scenes call: LED feedback, the shared text store, shadow-file
     // saving, the loading popup, launching mfkey, and the detected-protocol list.

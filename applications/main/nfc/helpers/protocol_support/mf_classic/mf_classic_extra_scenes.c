@@ -658,7 +658,10 @@ static void mf_classic_scene_detect_reader_on_enter(NfcApp* instance) {
         instance->nfc,
         NfcProtocolMfClassic,
         nfc_device_get_data(instance->nfc_device, NfcProtocolMfClassic));
-    mf_classic_nonce_setting_apply(instance->listener);
+    const MfClassicListenerNonceMode mode = mf_classic_nonce_setting_apply(instance->listener);
+    if(mode != MfClassicListenerNonceModeHard) {
+        detect_reader_set_prng(instance->detect_reader, mf_classic_nonce_setting_mode_name(mode));
+    }
     nfc_listener_start(instance->listener, mf_classic_scene_detect_listener_callback, instance);
 
     view_dispatcher_switch_to_view(instance->view_dispatcher, NfcViewDetectReader);
