@@ -275,7 +275,7 @@ static void nfc_scene_emulate_on_enter_mf_classic(NfcApp* instance) {
         instance->listener, nfc_scene_emulate_listener_callback_mf_classic, instance);
 
     // Above "Emulating", so a forgotten non-default setting is not mistaken for the card. RPC
-    // emulation (mobile app, qFlipper) starts here too but shows a popup: the log has the mode
+    // emulation starts here too but shows a popup: only the system log has the mode
     if(mode != MfClassicListenerNonceModeHard &&
        scene_manager_get_current_scene(instance->scene_manager) == NfcSceneEmulate) {
         char label[24];

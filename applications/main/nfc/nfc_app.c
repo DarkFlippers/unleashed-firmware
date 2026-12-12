@@ -285,6 +285,7 @@ VariableItemList* nfc_get_variable_item_list(NfcApp* nfc) {
             NfcViewVarItemList,
             variable_item_list_get_view(nfc->variable_item_list));
     }
+    variable_item_list_reset(nfc->variable_item_list);
     // reset() keeps the cursor, which may be past the end of the next scene's list
     variable_item_list_set_selected_item(nfc->variable_item_list, 0);
     return nfc->variable_item_list;

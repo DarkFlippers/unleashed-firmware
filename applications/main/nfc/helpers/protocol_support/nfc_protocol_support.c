@@ -58,7 +58,7 @@ static const NfcProtocolSupportCommonSceneBase nfc_protocol_support_scenes[];
  * Without it the app silently behaves as if the card had no features at all, which reads as a
  * broken card rather than as a missing plugin or an out-of-memory condition.
  */
-static void nfc_protocol_support_on_enter_load_failed(NfcApp* instance) {
+void nfc_protocol_support_on_enter_load_failed(NfcApp* instance) {
     // Reset first: several common scenes' on_exit clear something other than the widget - the
     // menus clear the submenu, Read the popup, Save Name the text input - so without this the
     // elements pile up across entries.

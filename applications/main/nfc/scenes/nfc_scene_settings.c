@@ -53,13 +53,9 @@ void nfc_scene_settings_on_enter(void* context) {
     plugin_manager_free(settings_plugin_manager);
     settings_plugin_manager = NULL;
 
-    // Missing, corrupt and firmware-API-mismatched files all return LoaderError, so the code on
-    // screen is only a hint for bug reports. Emulation still follows the settings file
-    nfc_text_store_set(nfc, "Settings plugin\nfailed to load\nerror %d", error);
-    popup_set_icon(nfc->popup, 83, 22, &I_WarningDolphinFlip_45x42);
-    popup_set_header(nfc->popup, "Error", 64, 3, AlignCenter, AlignTop);
-    popup_set_text(nfc->popup, nfc->text_store, 3, 19, AlignLeft, AlignTop);
-    view_dispatcher_switch_to_view(nfc->view_dispatcher, NfcViewPopup);
+    // Same cause and fix as a protocol plugin that fails to load. Emulation still follows the
+    // settings file
+    nfc_protocol_support_on_enter_load_failed(nfc);
 }
 
 bool nfc_scene_settings_on_event(void* context, SceneManagerEvent event) {
@@ -91,7 +87,7 @@ void nfc_scene_settings_on_exit(void* context) {
     }
     byte_input_set_result_callback(nfc->byte_input, NULL, NULL, NULL, NULL, 0);
     byte_input_set_header_text(nfc->byte_input, "");
-    popup_reset(nfc->popup);
+    widget_reset(nfc->widget);
 
     settings_page = NULL;
     if(settings_plugin_manager) {

@@ -57,7 +57,7 @@ typedef enum {
  *   0, so its nested AUTHs continue the previous chain instead.
  * - StaticEncrypted: AUTHs that are not nested as Weak; a nested AUTH gets a nonce fixed per
  *   sector and key, as on a Fudan FM11RF08S, so its encrypted nonce never changes. The card's
- *   per-sector seed is unknown: here it comes from the UID.
+ *   per-sector seed is unknown: here it is derived from the CUID and sector.
  *
  * @param[in] instance pointer to the listener, from nfc_listener_get_instance().
  * @param[in] mode nonce mode.

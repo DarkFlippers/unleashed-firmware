@@ -590,7 +590,7 @@ static NfcCommand mf_classic_test_session_callback(NfcGenericEventEx event, void
     if(iso14443_3a_event->type == Iso14443_3aPollerEventTypeReady) {
         // A whole reader transaction, HALT included: the mock never turns the field off, so
         // nothing else would end a half-done AUTH before the next session
-        MfClassicKey key = mf_classic_test_key(0, MfClassicKeyTypeA);
+        MfClassicKey key = mf_classic_test_key_default;
         MfClassicAuthContext auth = {};
         do {
             session->error =
@@ -2003,8 +2003,9 @@ MU_TEST_SUITE(nfc) {
     MU_RUN_TEST(mf_classic_value_block);
     MU_RUN_TEST(mf_classic_send_frame_test);
     MU_RUN_TEST(mf_classic_nonce_mode_hard_test);
-    MU_RUN_TEST(mf_classic_nonce_mode_default_test);
     MU_RUN_TEST(mf_classic_nonce_mode_weak_test);
+    // After Weak, so a mode leaking into a new listener would show
+    MU_RUN_TEST(mf_classic_nonce_mode_default_test);
     MU_RUN_TEST(mf_classic_nonce_mode_static_test);
     MU_RUN_TEST(mf_classic_nonce_mode_static_encrypted_test);
     MU_RUN_TEST(mf_classic_nonce_static_enc_paper_test);

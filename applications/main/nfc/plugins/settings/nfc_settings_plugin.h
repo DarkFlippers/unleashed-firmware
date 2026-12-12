@@ -44,7 +44,8 @@ typedef struct {
     bool (*on_back)(void);
 
     /**
-     * Persist pending edits. Called on the way out while the page is still shown.
+     * Persist pending edits. Called when Back leaves the page, while it is still shown; other
+     * exits drop the edits.
      *
      * @return false if the settings could not be saved: the page then shows what is in effect
      */

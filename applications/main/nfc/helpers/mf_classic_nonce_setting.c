@@ -28,6 +28,11 @@ static const char* const mf_classic_nonce_setting_mode_names[] = {
 _Static_assert(
     COUNT_OF(mf_classic_nonce_setting_mode_names) == MfClassicListenerNonceModeNum,
     "Every nonce mode needs a name");
+// The file stores the raw value: reordering the enum would change what saved settings mean
+_Static_assert(
+    MfClassicListenerNonceModeHard == 0 && MfClassicListenerNonceModeWeak == 1 &&
+        MfClassicListenerNonceModeStatic == 2 && MfClassicListenerNonceModeStaticEncrypted == 3,
+    "Nonce mode values are stored in the settings file");
 
 void mf_classic_nonce_setting_load(MfClassicNonceSetting* setting) {
     furi_check(setting);
@@ -61,14 +66,13 @@ void mf_classic_nonce_setting_load(MfClassicNonceSetting* setting) {
         FURI_LOG_W(TAG, "%s unusable, using Hard", MF_CLASSIC_NONCE_SETTING_PATH);
         return;
     }
+    setting->static_nonce = file.static_nonce;
     // A newer firmware may add modes without a new version
     if(file.mode >= MfClassicListenerNonceModeNum) {
         FURI_LOG_W(TAG, "Unknown mode %u, using Hard", file.mode);
         return;
     }
-
     setting->mode = file.mode;
-    setting->static_nonce = file.static_nonce;
 }
 
 bool mf_classic_nonce_setting_save(const MfClassicNonceSetting* setting) {
