@@ -22,24 +22,33 @@ static struct {
     bool editing;
 } page;
 
-// Shows page.setting in every row
-static void nfc_settings_refresh(void) {
-    VariableItem* item = variable_item_list_get(page.host->list, NfcSettingsItemNonceMode);
+static void nfc_settings_nonce_mode_changed(VariableItem* item);
+
+// Rows for page.setting: the static nonce only in the one mode that sends it
+static void nfc_settings_build(void) {
+    VariableItemList* list = page.host->list;
+    variable_item_list_reset(list);
+
+    VariableItem* item = variable_item_list_add(
+        list, "MFC Nonce", MfClassicListenerNonceModeNum, nfc_settings_nonce_mode_changed, NULL);
     variable_item_set_current_value_index(item, page.setting.mode);
     variable_item_set_current_value_text(
         item, mf_classic_nonce_setting_mode_name(page.setting.mode));
 
-    // The list keeps the pointer, not a copy: rewriting the buffer updates the row
-    snprintf(
-        page.static_nonce_label,
-        sizeof(page.static_nonce_label),
-        NFC_SETTINGS_STATIC_NONCE_LABEL "%08lX",
-        page.setting.static_nonce);
+    if(page.setting.mode == MfClassicListenerNonceModeStatic) {
+        snprintf(
+            page.static_nonce_label,
+            sizeof(page.static_nonce_label),
+            NFC_SETTINGS_STATIC_NONCE_LABEL "%08lX",
+            page.setting.static_nonce);
+        variable_item_list_add(list, page.static_nonce_label, 0, NULL, NULL);
+    }
 }
 
 static void nfc_settings_nonce_mode_changed(VariableItem* item) {
     page.setting.mode = variable_item_get_current_value_index(item);
-    nfc_settings_refresh();
+    // Safe here: the list's lock is recursive and the caller drops item after this
+    nfc_settings_build();
 }
 
 static void nfc_settings_close_editor(void) {
@@ -50,7 +59,7 @@ static void nfc_settings_close_editor(void) {
 static void nfc_settings_static_nonce_entered(void* context) {
     UNUSED(context);
     page.setting.static_nonce = bit_lib_bytes_to_num_be(page.nonce_bytes, sizeof(uint32_t));
-    nfc_settings_refresh();
+    nfc_settings_build();
     nfc_settings_close_editor();
 }
 
@@ -76,15 +85,7 @@ static void nfc_settings_on_enter(const NfcSettingsPluginHost* host) {
     page.editing = false;
     mf_classic_nonce_setting_load(&page.setting);
     page.saved = page.setting;
-
-    variable_item_list_add(
-        host->list,
-        "MFC Nonce",
-        MfClassicListenerNonceModeNum,
-        nfc_settings_nonce_mode_changed,
-        NULL);
-    variable_item_list_add(host->list, page.static_nonce_label, 0, NULL, NULL);
-    nfc_settings_refresh();
+    nfc_settings_build();
 
     variable_item_list_set_enter_callback(host->list, nfc_settings_item_entered, NULL);
     view_dispatcher_switch_to_view(host->view_dispatcher, host->list_view_id);
@@ -108,7 +109,9 @@ static bool nfc_settings_on_save(void) {
     // A failed save can leave the file cut: show what emulation will use now
     mf_classic_nonce_setting_load(&page.setting);
     page.saved = page.setting;
-    nfc_settings_refresh();
+    nfc_settings_build();
+    // The Static Nonce row may be gone with the selection still on it
+    variable_item_list_set_selected_item(page.host->list, NfcSettingsItemNonceMode);
     return false;
 }
 
