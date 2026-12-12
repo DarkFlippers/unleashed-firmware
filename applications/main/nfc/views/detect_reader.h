@@ -39,7 +39,7 @@ void detect_reader_set_state(DetectReader* detect_reader, DetectReaderState stat
 
 void detect_reader_set_uid(DetectReader* detect_reader, uint8_t* uid, uint8_t uid_len);
 
-/** Shows "PRNG: <name>" under the counter; NULL or "" hides it. The name is copied. */
+/** Shows "PRNG: <name>" under the counter until detect_reader_reset(); name is not copied */
 void detect_reader_set_prng(DetectReader* detect_reader, const char* name);
 
 #ifdef __cplusplus

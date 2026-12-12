@@ -1360,7 +1360,11 @@ static bool nfc_protocol_support_scene_rpc_setup_ui_and_emulate(NfcApp* instance
         return false;
     }
 
+    // Before on_enter, which may replace it: MFC puts a non-default PRNG on the first line
     nfc_text_store_set(instance, "emulating\n%s", furi_string_get_cstr(instance->file_name));
+
+    nfc_protocol_support_trace_start(instance);
+    base->scene_emulate.on_enter(instance);
 
     popup_set_header(instance->popup, "NFC", 89, 42, AlignCenter, AlignBottom);
     popup_set_text(instance->popup, instance->text_store, 89, 44, AlignCenter, AlignTop);
@@ -1370,9 +1374,6 @@ static bool nfc_protocol_support_scene_rpc_setup_ui_and_emulate(NfcApp* instance
 
     notification_message(instance->notifications, &sequence_display_backlight_on);
     nfc_blink_emulate_start(instance);
-
-    nfc_protocol_support_trace_start(instance);
-    base->scene_emulate.on_enter(instance);
 
     instance->rpc_state = NfcRpcStateEmulating;
     return true;
