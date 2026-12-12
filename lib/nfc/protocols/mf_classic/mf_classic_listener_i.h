@@ -44,6 +44,12 @@ struct MfClassicListener {
     Crypto1* crypto;
     MfClassicAuthContext auth_context;
 
+    MfClassicListenerNonceMode nonce_mode;
+    uint32_t static_nonce;
+    // The LFSR's next nonce. Kept across field resets: a real card's first nonce after power-up
+    // depends on timing, so nothing expects a fixed restart point
+    uint32_t prng;
+
     // Write block context
     uint8_t write_block;
 

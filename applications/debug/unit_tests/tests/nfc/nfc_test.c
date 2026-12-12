@@ -15,6 +15,9 @@
 #include <nfc/protocols/felica/felica.h>
 #include <nfc/protocols/felica/felica_poller_sync.h>
 #include <nfc/protocols/mf_classic/mf_classic_poller.h>
+#include <nfc/protocols/mf_classic/mf_classic_listener.h>
+#include <nfc/helpers/crypto1.h>
+#include <bit_lib/bit_lib.h>
 #include <nfc/protocols/iso15693_3/iso15693_3_poller.h>
 #include <nfc/protocols/slix/slix.h>
 #include <nfc/protocols/slix/slix_i.h>
@@ -547,6 +550,207 @@ NfcCommand mf_classic_poller_send_frame_callback(NfcGenericEventEx event, void* 
     }
 
     return command;
+}
+
+typedef struct {
+    uint32_t cuid;
+    uint8_t nested_block;
+    MfClassicKeyType nested_key_type;
+    uint32_t nt; // plain nonce of the first AUTH
+    uint32_t nt_nested; // decrypted nonce of the nested AUTH that follows it
+    MfClassicError error;
+    FuriThreadId thread_id;
+} NfcTestMfClassicNestedNt;
+
+static NfcCommand mf_classic_nested_nt_callback(NfcGenericEventEx event, void* context) {
+    NfcTestMfClassicNestedNt* ctx = context;
+    Iso14443_3aPollerEvent* iso14443_3a_event = event.parent_event_data;
+    MfClassicPoller* poller = event.poller;
+
+    ctx->error = MfClassicErrorProtocol;
+    if(iso14443_3a_event->type == Iso14443_3aPollerEventTypeReady) {
+        MfClassicKey key = {.data = {0xff, 0xff, 0xff, 0xff, 0xff, 0xff}};
+        MfClassicAuthContext auth = {};
+        do {
+            ctx->error = mf_classic_poller_auth(poller, 0, &key, MfClassicKeyTypeA, &auth, false);
+            if(ctx->error != MfClassicErrorNone) break;
+            ctx->nt = bit_lib_bytes_to_num_be(auth.nt.data, sizeof(MfClassicNt));
+
+            // Stops once the encrypted nonce is in
+            ctx->error = mf_classic_poller_auth_nested(
+                poller, ctx->nested_block, &key, ctx->nested_key_type, &auth, false, true);
+            if(ctx->error != MfClassicErrorNone) break;
+            ctx->nt_nested = crypto1_decrypt_nt_enc(
+                ctx->cuid, bit_lib_bytes_to_num_be(auth.nt.data, sizeof(MfClassicNt)), key);
+        } while(false);
+    }
+
+    furi_thread_flags_set(ctx->thread_id, NFC_TEST_FLAG_WORKER_DONE);
+    return NfcCommandStop;
+}
+
+typedef struct {
+    Nfc* poller;
+    Nfc* listener;
+    NfcDevice* nfc_device;
+    NfcListener* mfc_listener;
+    uint32_t cuid;
+} NfcTestMfClassicEmu;
+
+static void mf_classic_emu_start(
+    NfcTestMfClassicEmu* emu,
+    MfClassicListenerNonceMode mode,
+    uint32_t static_nonce) {
+    emu->poller = nfc_alloc();
+    emu->listener = nfc_alloc();
+    emu->nfc_device = nfc_device_alloc();
+    nfc_data_generator_fill_data(NfcDataGeneratorTypeMfClassic1k_4b, emu->nfc_device);
+    const MfClassicData* data = nfc_device_get_data(emu->nfc_device, NfcProtocolMfClassic);
+    emu->cuid = iso14443_3a_get_cuid(data->iso14443_3a_data);
+
+    emu->mfc_listener = nfc_listener_alloc(emu->listener, NfcProtocolMfClassic, data);
+    mf_classic_listener_set_nonce_mode(
+        nfc_listener_get_instance(emu->mfc_listener, NfcProtocolMfClassic), mode, static_nonce);
+    nfc_listener_start(emu->mfc_listener, NULL, NULL);
+}
+
+static void mf_classic_emu_stop(NfcTestMfClassicEmu* emu) {
+    nfc_listener_stop(emu->mfc_listener);
+    nfc_listener_free(emu->mfc_listener);
+    nfc_device_free(emu->nfc_device);
+    nfc_free(emu->listener);
+    nfc_free(emu->poller);
+}
+
+// Authenticates to sector 0, then sends a nested AUTH for nested_block
+static MfClassicError mf_classic_emu_get_nested_nt(
+    NfcTestMfClassicEmu* emu,
+    uint8_t nested_block,
+    MfClassicKeyType nested_key_type,
+    NfcTestMfClassicNestedNt* ctx) {
+    *ctx = (NfcTestMfClassicNestedNt){
+        .cuid = emu->cuid,
+        .nested_block = nested_block,
+        .nested_key_type = nested_key_type,
+        .thread_id = furi_thread_get_current_id(),
+    };
+
+    NfcPoller* poller = nfc_poller_alloc(emu->poller, NfcProtocolMfClassic);
+    nfc_poller_start_ex(poller, mf_classic_nested_nt_callback, ctx);
+    furi_thread_flags_wait(NFC_TEST_FLAG_WORKER_DONE, FuriFlagWaitAny, FuriWaitForever);
+    furi_thread_flags_clear(NFC_TEST_FLAG_WORKER_DONE);
+    nfc_poller_stop(poller);
+    nfc_poller_free(poller);
+
+    return ctx->error;
+}
+
+static MfClassicError mf_classic_emu_get_nt(NfcTestMfClassicEmu* emu, uint32_t* nt) {
+    MfClassicNt nt_data = {};
+    MfClassicError error =
+        mf_classic_poller_sync_collect_nt(emu->poller, 0, MfClassicKeyTypeA, &nt_data);
+    *nt = bit_lib_bytes_to_num_be(nt_data.data, sizeof(MfClassicNt));
+    return error;
+}
+
+static uint32_t mf_classic_nt_next(uint32_t nt) {
+    return crypto1_prng_successor(nt, MF_CLASSIC_LISTENER_NONCE_DISTANCE);
+}
+
+MU_TEST(mf_classic_nonce_mode_hard_test) {
+    NfcTestMfClassicEmu emu;
+    mf_classic_emu_start(&emu, MfClassicListenerNonceModeHard, 0);
+
+    uint32_t nt[3];
+    for(size_t i = 0; i < COUNT_OF(nt); i++) {
+        mu_assert(mf_classic_emu_get_nt(&emu, &nt[i]) == MfClassicErrorNone, "No nonce");
+    }
+    // Random: three in a row on the LFSR chain would be a 1 in 2^64 coincidence
+    mu_assert(
+        nt[1] != mf_classic_nt_next(nt[0]) || nt[2] != mf_classic_nt_next(nt[1]),
+        "Hard nonces follow the LFSR");
+
+    mf_classic_emu_stop(&emu);
+}
+
+MU_TEST(mf_classic_nonce_mode_weak_test) {
+    NfcTestMfClassicEmu emu;
+    mf_classic_emu_start(&emu, MfClassicListenerNonceModeWeak, 0);
+
+    uint32_t nt = 0;
+    mu_assert(mf_classic_emu_get_nt(&emu, &nt) == MfClassicErrorNone, "No nonce");
+    mu_assert(crypto1_is_weak_prng_nonce(nt), "Not an LFSR nonce");
+    for(size_t i = 0; i < 3; i++) {
+        uint32_t next = 0;
+        mu_assert(mf_classic_emu_get_nt(&emu, &next) == MfClassicErrorNone, "No nonce");
+        mu_assert(next == mf_classic_nt_next(nt), "Nonce not at the next LFSR step");
+        nt = next;
+    }
+
+    // Nested nonces continue the chain
+    NfcTestMfClassicNestedNt nested;
+    mu_assert(
+        mf_classic_emu_get_nested_nt(&emu, 4, MfClassicKeyTypeA, &nested) == MfClassicErrorNone,
+        "Nested auth failed");
+    mu_assert(nested.nt == mf_classic_nt_next(nt), "Plain nonce off the chain");
+    mu_assert(nested.nt_nested == mf_classic_nt_next(nested.nt), "Nested nonce off the chain");
+
+    mf_classic_emu_stop(&emu);
+}
+
+MU_TEST(mf_classic_nonce_mode_static_test) {
+    // Whatever the user types in, an LFSR nonce or not
+    const uint32_t static_nonces[] = {0x01200145, 0xDEADBEEF};
+
+    for(size_t i = 0; i < COUNT_OF(static_nonces); i++) {
+        NfcTestMfClassicEmu emu;
+        mf_classic_emu_start(&emu, MfClassicListenerNonceModeStatic, static_nonces[i]);
+
+        for(size_t j = 0; j < 2; j++) {
+            uint32_t nt = 0;
+            mu_assert(mf_classic_emu_get_nt(&emu, &nt) == MfClassicErrorNone, "No nonce");
+            mu_assert(nt == static_nonces[i], "Static nonce changed");
+        }
+
+        NfcTestMfClassicNestedNt nested;
+        mu_assert(
+            mf_classic_emu_get_nested_nt(&emu, 4, MfClassicKeyTypeA, &nested) ==
+                MfClassicErrorNone,
+            "Nested auth failed");
+        mu_assert(nested.nt == static_nonces[i], "Static nonce changed");
+        mu_assert(
+            nested.nt_nested == mf_classic_nt_next(static_nonces[i]),
+            "Nested nonce not at the next LFSR step");
+
+        mf_classic_emu_stop(&emu);
+    }
+}
+
+MU_TEST(mf_classic_nonce_mode_static_encrypted_test) {
+    NfcTestMfClassicEmu emu;
+    mf_classic_emu_start(&emu, MfClassicListenerNonceModeStaticEncrypted, 0);
+
+    NfcTestMfClassicNestedNt first;
+    mu_assert(
+        mf_classic_emu_get_nested_nt(&emu, 4, MfClassicKeyTypeA, &first) == MfClassicErrorNone,
+        "Nested auth failed");
+    mu_assert(crypto1_is_weak_prng_nonce(first.nt), "Plain nonce not an LFSR nonce");
+    mu_assert(crypto1_is_weak_prng_nonce(first.nt_nested), "Nested nonce not an LFSR nonce");
+
+    // The LFSR continues from the nested nonce
+    uint32_t nt = 0;
+    mu_assert(mf_classic_emu_get_nt(&emu, &nt) == MfClassicErrorNone, "No nonce");
+    mu_assert(nt == mf_classic_nt_next(first.nt_nested), "Not the step after the nested nonce");
+
+    // Same sector and key: the same nested nonce, whatever the block and key type
+    NfcTestMfClassicNestedNt again;
+    mu_assert(
+        mf_classic_emu_get_nested_nt(&emu, 7, MfClassicKeyTypeB, &again) == MfClassicErrorNone,
+        "Nested auth failed");
+    mu_assert(again.nt == mf_classic_nt_next(nt), "Plain nonce off the chain");
+    mu_assert(again.nt_nested == first.nt_nested, "Nested nonce not static");
+
+    mf_classic_emu_stop(&emu);
 }
 
 MU_TEST(mf_classic_send_frame_test) {
@@ -1697,6 +1901,10 @@ MU_TEST_SUITE(nfc) {
     MU_RUN_TEST(mf_classic_write);
     MU_RUN_TEST(mf_classic_value_block);
     MU_RUN_TEST(mf_classic_send_frame_test);
+    MU_RUN_TEST(mf_classic_nonce_mode_hard_test);
+    MU_RUN_TEST(mf_classic_nonce_mode_weak_test);
+    MU_RUN_TEST(mf_classic_nonce_mode_static_test);
+    MU_RUN_TEST(mf_classic_nonce_mode_static_encrypted_test);
     MU_RUN_TEST(mf_classic_dict_test);
     MU_RUN_TEST(felica_read);
     MU_RUN_TEST(felica_read_auth);

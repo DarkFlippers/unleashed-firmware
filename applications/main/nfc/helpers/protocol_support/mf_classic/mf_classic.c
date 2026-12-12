@@ -9,6 +9,7 @@
 
 #include "../nfc_protocol_support_common.h"
 #include "../nfc_protocol_support_gui_common.h"
+#include "../../mf_classic_nonce_setting.h"
 
 #define TAG "MfClassicApp"
 
@@ -269,8 +270,19 @@ static void nfc_scene_emulate_on_enter_mf_classic(NfcApp* instance) {
     instance->mfkey32_logger = mfkey32_logger_alloc(
         iso14443_3a_get_cuid(data->iso14443_3a_data), instance->rpc_mfc_emulation_live);
     instance->listener = nfc_listener_alloc(instance->nfc, NfcProtocolMfClassic, data);
+    const MfClassicListenerNonceMode mode = mf_classic_nonce_setting_apply(instance->listener);
     nfc_listener_start(
         instance->listener, nfc_scene_emulate_listener_callback_mf_classic, instance);
+
+    // Above "Emulating", so a forgotten non-default setting is not mistaken for the card. The
+    // mobile app's emulation starts here too, but shows a popup, not this widget
+    if(mode != MfClassicListenerNonceModeHard &&
+       scene_manager_get_current_scene(instance->scene_manager) == NfcSceneEmulate) {
+        char label[24];
+        snprintf(label, sizeof(label), "Nonce: %s", mf_classic_nonce_setting_mode_name(mode));
+        widget_add_string_element(
+            instance->widget, 90, 12, AlignCenter, AlignCenter, FontSecondary, label);
+    }
 }
 
 // Sends the companion app the auths still queued

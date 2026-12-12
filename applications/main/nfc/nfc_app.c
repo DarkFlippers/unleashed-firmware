@@ -197,7 +197,7 @@ void nfc_app_free(NfcApp* instance) {
     view_dispatcher_remove_view(instance->view_dispatcher, NfcViewMenu);
     submenu_free(instance->submenu);
 
-    // Variable Item List: only allocated if the Debug menu was opened
+    // Variable Item List: only allocated if the Debug or Settings menu was opened
     if(instance->variable_item_list) {
         view_dispatcher_remove_view(instance->view_dispatcher, NfcViewVarItemList);
         variable_item_list_free(instance->variable_item_list);
@@ -273,6 +273,19 @@ void nfc_text_store_set(NfcApp* nfc, const char* text, ...) {
     vsnprintf(nfc->text_store, sizeof(nfc->text_store), text, args);
 
     va_end(args);
+}
+
+VariableItemList* nfc_get_variable_item_list(NfcApp* nfc) {
+    // Allocated on first use and freed with the app, never on exit: variable_item_list_alloc()
+    // starts a 333 ms timer, and removing the current view stops the view dispatcher
+    if(!nfc->variable_item_list) {
+        nfc->variable_item_list = variable_item_list_alloc();
+        view_dispatcher_add_view(
+            nfc->view_dispatcher,
+            NfcViewVarItemList,
+            variable_item_list_get_view(nfc->variable_item_list));
+    }
+    return nfc->variable_item_list;
 }
 
 void nfc_text_store_clear(NfcApp* nfc) {

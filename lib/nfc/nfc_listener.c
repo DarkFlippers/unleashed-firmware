@@ -142,3 +142,10 @@ const NfcDeviceData* nfc_listener_get_data(const NfcListener* instance, NfcProto
     NfcListenerListElement* tail_element = instance->list.tail;
     return tail_element->listener_api->get_data(tail_element->listener);
 }
+
+NfcGenericInstance* nfc_listener_get_instance(const NfcListener* instance, NfcProtocol protocol) {
+    furi_check(instance);
+    furi_check(instance->protocol == protocol);
+
+    return instance->list.tail->listener;
+}

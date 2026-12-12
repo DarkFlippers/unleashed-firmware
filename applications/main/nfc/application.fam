@@ -26,6 +26,9 @@ App(
         "!*_extra_scenes.c",
         # The trace writer and PM3 converter: the nfc_trace plugin below, loaded only while tracing.
         "!trace",
+        # Read where a MIFARE Classic listener starts (the nfc_mf_classic plugin and the CLI) and
+        # edited in the nfc_settings plugin, never by the app itself.
+        "!mf_classic_nonce_setting.c",
     ],
     fap_libs=["assets", "mbedtls"],
     fap_icon="icon.png",
@@ -43,6 +46,22 @@ App(
     requires=["nfc"],
     sources=[
         "helpers/trace/*.c",
+    ],
+    fal_embedded=True,
+    fap_exclude_libs=["gcc"],
+)
+
+# Settings page, loaded only while NFC > Settings is open
+
+App(
+    appid="nfc_settings",
+    targets=["f7"],
+    apptype=FlipperAppType.PLUGIN,
+    entry_point="nfc_settings_plugin_ep",
+    requires=["nfc"],
+    sources=[
+        "plugins/settings/*.c",
+        "helpers/mf_classic_nonce_setting.c",
     ],
     fal_embedded=True,
     fap_exclude_libs=["gcc"],
@@ -739,6 +758,7 @@ App(
     requires=["cli"],
     sources=[
         "helpers/mf_classic_key_cache.c",
+        "helpers/mf_classic_nonce_setting.c",
         "helpers/protocol_support/iso14443_3a/iso14443_3a_render.c",
         "helpers/protocol_support/mf_ultralight/mf_ultralight_render.c",
         "cli/nfc_cli.c",

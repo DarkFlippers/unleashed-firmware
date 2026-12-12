@@ -38,16 +38,7 @@ static void nfc_scene_debug_trace_changed(VariableItem* item) {
 void nfc_scene_debug_on_enter(void* context) {
     NfcApp* nfc = context;
 
-    // Allocated on first use and freed with the app, never on exit: removing the current view
-    // stops the view dispatcher
-    if(!nfc->variable_item_list) {
-        nfc->variable_item_list = variable_item_list_alloc();
-        view_dispatcher_add_view(
-            nfc->view_dispatcher,
-            NfcViewVarItemList,
-            variable_item_list_get_view(nfc->variable_item_list));
-    }
-    VariableItemList* list = nfc->variable_item_list;
+    VariableItemList* list = nfc_get_variable_item_list(nfc);
 
     variable_item_list_add(list, "Field", 0, NULL, NULL);
 
