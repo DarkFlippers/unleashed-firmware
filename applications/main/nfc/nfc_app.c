@@ -178,6 +178,8 @@ void nfc_app_free(NfcApp* instance) {
     }
 
     nfc_free(instance->nfc);
+    // Extract MFC Keys hands it to the next scene, so loader close there leaves it behind
+    if(instance->mfkey32_logger) mfkey32_logger_free(instance->mfkey32_logger);
 
     nfc_detected_protocols_free(instance->detected_protocols);
     felica_auth_free(instance->felica_auth);
@@ -605,6 +607,14 @@ static void nfc_show_initial_scene_for_device(NfcApp* nfc) {
     scene_manager_next_scene(nfc->scene_manager, scene);
 }
 
+void nfc_app_stop_scenes(NfcApp* instance) {
+    furi_assert(instance);
+
+    if(instance->scenes_stopped) return;
+    instance->scenes_stopped = true;
+    scene_manager_stop(instance->scene_manager);
+}
+
 void nfc_app_run_external(NfcApp* nfc, const char* app_path) {
     furi_assert(nfc);
     furi_assert(app_path);
@@ -656,6 +666,8 @@ int32_t nfc_app(void* p) {
     }
 
     view_dispatcher_run(nfc->view_dispatcher);
+    // nfc_free() requires an idle Nfc: a scene left running holds its poller or listener
+    nfc_app_stop_scenes(nfc);
 
     nfc_app_free(nfc);
 

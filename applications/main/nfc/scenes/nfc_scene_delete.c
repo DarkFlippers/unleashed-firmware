@@ -54,7 +54,7 @@ bool nfc_scene_delete_on_event(void* context, SceneManagerEvent event) {
             } else {
                 if(!scene_manager_search_and_switch_to_previous_scene(
                        nfc->scene_manager, NfcSceneStart)) {
-                    scene_manager_stop(nfc->scene_manager);
+                    nfc_app_stop_scenes(nfc);
                     view_dispatcher_stop(nfc->view_dispatcher);
                 }
             }

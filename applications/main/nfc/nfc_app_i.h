@@ -211,6 +211,7 @@ struct NfcApp {
     ViewDispatcher* view_dispatcher;
     NotificationApp* notifications;
     SceneManager* scene_manager;
+    bool scenes_stopped; // See nfc_app_stop_scenes()
 
     char text_store[NFC_TEXT_STORE_SIZE + 1];
     FuriString* text_box_store;
@@ -348,6 +349,12 @@ bool nfc_save_file(NfcApp* instance, FuriString* path);
 void nfc_append_filename_string_when_present(NfcApp* instance, FuriString* string);
 
 void nfc_app_run_external(NfcApp* nfc, const char* app_path);
+
+/**
+ * Current scene's on_exit, at most once, as the app exits: nfc_app() also calls it, for loader
+ * close and nfc_app_run_external()
+ */
+void nfc_app_stop_scenes(NfcApp* instance);
 
 #ifdef __cplusplus
 }

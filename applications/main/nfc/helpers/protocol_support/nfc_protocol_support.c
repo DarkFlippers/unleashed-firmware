@@ -533,6 +533,12 @@ static bool nfc_protocol_support_scene_read_on_event(NfcApp* instance, SceneMana
 }
 
 static void nfc_protocol_support_scene_read_on_exit(NfcApp* instance) {
+    // Still running only after loader close: every event that leaves frees it first
+    if(instance->poller) {
+        nfc_poller_stop(instance->poller);
+        nfc_poller_free(instance->poller);
+        instance->poller = NULL;
+    }
     popup_reset(instance->popup);
     // This scene can show the plugin failure screen, which draws into the widget. Leave it
     // behind and the next card's success screen renders on top of "Plugin Not Loaded".
@@ -1471,12 +1477,12 @@ static bool nfc_protocol_support_scene_rpc_on_event(NfcApp* instance, SceneManag
             rpc_system_app_confirm(instance->rpc_ctx, success);
         } else if(event.event == NfcCustomEventRpcExit) {
             // on_exit stops and saves: a host may read what emulation saved once it has the OK
-            scene_manager_stop(instance->scene_manager);
+            nfc_app_stop_scenes(instance);
             view_dispatcher_stop(instance->view_dispatcher);
             // The session can close while on_exit saves, and its callback clears rpc_ctx
             if(instance->rpc_ctx) rpc_system_app_confirm(instance->rpc_ctx, true);
         } else if(event.event == NfcCustomEventRpcSessionClose) {
-            scene_manager_stop(instance->scene_manager);
+            nfc_app_stop_scenes(instance);
             view_dispatcher_stop(instance->view_dispatcher);
         } else if(instance->rpc_state == NfcRpcStateEmulating) {
             // The rest come from the listener
