@@ -361,6 +361,11 @@ void subghz_scene_read_raw_on_exit(void* context) {
 
     //Stop CC1101
     subghz_txrx_stop(subghz->txrx);
+    // Back and Stop close the recording first; loader close mid-recording does not
+    if(subghz->state_notifications == SubGhzNotificationStateRx) {
+        subghz_protocol_raw_save_to_file_stop(
+            (SubGhzProtocolDecoderRAW*)subghz_txrx_get_decoder(subghz->txrx));
+    }
     subghz->state_notifications = SubGhzNotificationStateIDLE;
     notification_message(subghz->notifications, &sequence_reset_rgb);
 

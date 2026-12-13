@@ -249,6 +249,10 @@ void infrared_scene_universal_common_on_exit(void* context) {
     InfraredApp* infrared = context;
     ButtonPanel* button_panel = infrared->button_panel;
     view_stack_remove_view(infrared->view_stack, button_panel_get_view(button_panel));
+    // Stop and the last signal end it first; loader close mid-run leaves the database open
+    if(infrared_brute_force_is_started(infrared->brute_force)) {
+        infrared_brute_force_stop(infrared->brute_force);
+    }
     infrared_brute_force_reset(infrared->brute_force);
     button_panel_reset(button_panel);
 }

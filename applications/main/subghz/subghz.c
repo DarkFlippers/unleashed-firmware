@@ -260,6 +260,14 @@ void subghz_free(SubGhz* subghz, bool alloc_for_tx_only) {
     subghz_frequency_analyzer_plugin_unload(subghz);
     // Ditto for Add Manually, which has a byte_input header to take back.
     subghz_add_manually_plugin_unload(subghz);
+    // Decode RAW keeps it across Receiver Info and frees it on Back; loader close leaves it reading
+    if(subghz->decode_raw_file_worker_encoder) {
+        if(subghz_file_encoder_worker_is_running(subghz->decode_raw_file_worker_encoder)) {
+            subghz_file_encoder_worker_stop(subghz->decode_raw_file_worker_encoder);
+        }
+        subghz_file_encoder_worker_free(subghz->decode_raw_file_worker_encoder);
+        subghz->decode_raw_file_worker_encoder = NULL;
+    }
 
     if(subghz->rpc_ctx) {
         rpc_system_app_set_callback(subghz->rpc_ctx, NULL, NULL);
@@ -422,6 +430,8 @@ int32_t subghz_app(void* p) {
     furi_hal_power_suppress_charge_enter();
 
     view_dispatcher_run(subghz->view_dispatcher);
+    // loader close stops the loop without leaving the current scene
+    scene_manager_stop(subghz->scene_manager);
 
     furi_hal_power_suppress_charge_exit();
 

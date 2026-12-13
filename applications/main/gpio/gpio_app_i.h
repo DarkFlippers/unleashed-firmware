@@ -39,6 +39,9 @@ struct GpioApp {
     UsbUartConfig* usb_uart_cfg;
 };
 
+/** Stops the USB-UART bridge if it runs. Its scenes leave it running: Config sits on top of it */
+void gpio_scene_usb_uart_disable(GpioApp* app);
+
 typedef enum {
     GpioAppViewVarItemList,
     GpioAppViewGpioTest,

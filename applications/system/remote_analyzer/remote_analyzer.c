@@ -343,6 +343,8 @@ int32_t remote_analyzer_app(void* p) {
     // Charging noise sits right on top of what the receiver is trying to hear
     furi_hal_power_suppress_charge_enter();
     view_dispatcher_run(app->view_dispatcher);
+    // loader close stops the loop without leaving the current scene
+    scene_manager_stop(app->scene_manager);
     furi_hal_power_suppress_charge_exit();
 
     ra_settings_save(&app->settings);

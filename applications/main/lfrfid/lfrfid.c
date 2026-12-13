@@ -264,6 +264,8 @@ int32_t lfrfid_app(void* p) {
     }
 
     view_dispatcher_run(app->view_dispatcher);
+    // loader close stops the loop without leaving the current scene
+    scene_manager_stop(app->scene_manager);
 
     lfrfid_free(app);
 

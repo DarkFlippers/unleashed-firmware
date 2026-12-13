@@ -33,7 +33,7 @@ bool nfc_scene_delete_success_on_event(void* context, SceneManagerEvent event) {
                     nfc->scene_manager, NfcSceneFileSelect);
 
                 if(!consumed) {
-                    nfc_app_stop_scenes(nfc);
+                    scene_manager_stop(nfc->scene_manager);
                     view_dispatcher_stop(nfc->view_dispatcher);
                 }
             }

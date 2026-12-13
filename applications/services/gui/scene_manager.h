@@ -178,7 +178,10 @@ bool scene_manager_search_and_switch_to_another_scene(
  */
 uint32_t scene_manager_get_current_scene(SceneManager* scene_manager);
 
-/** Exit from current scene
+/** Exit from current scene and empty the scene stack
+ *
+ * Calling it again does nothing. Call it after view_dispatcher_run() returns: loader close stops
+ * the view dispatcher without leaving the current scene, so its on_exit has not run.
  *
  * @param      scene_manager  SceneManager instance
  */

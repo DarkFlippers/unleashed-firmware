@@ -346,6 +346,8 @@ int32_t hid_ble_app(void* p) {
     scene_manager_next_scene(app->scene_manager, HidSceneStart);
 
     view_dispatcher_run(app->view_dispatcher);
+    // loader close leaves a view on, whose exit stops a clicker or jiggler still sending
+    view_dispatcher_switch_to_view(app->view_dispatcher, VIEW_NONE);
 
     bt_set_status_changed_callback(app->bt, NULL, NULL);
 
