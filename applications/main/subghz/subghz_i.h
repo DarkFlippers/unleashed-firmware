@@ -5,6 +5,7 @@
 #include <lib/subghz/types.h>
 #include "subghz.h"
 #include "views/receiver.h"
+#include "views/receiver_info.h"
 #include "views/transmitter.h"
 #include "views/subghz_read_raw.h"
 
@@ -131,6 +132,7 @@ struct SubGhz {
     // room, and idx_menu_chosen follows it instead of following the list's cursor
     bool history_item_open;
     WheelInput* wheel_input;
+    SubGhzViewReceiverInfo* subghz_receiver_info;
 };
 
 #ifdef __cplusplus

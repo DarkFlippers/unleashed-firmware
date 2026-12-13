@@ -32,6 +32,7 @@
 - SubGHz: Fix **Nero Radio** 56-bit static encoder timings (`4800` baud `208/416 us`, `6 ms` gap, `6` repeats)
 - SubGHz: Restore configured Read frequency and modulation when returning from signal info screen
 - SubGHz: Show signal number before received time in Read list (`1. 15:00:01`)
+- SubGHz: Switch between Read list signals with Up/Down in signal info screen
 ## Other changes
 - NFC: **RPC exit answers once emulation has saved its files (the shadow and .mfc_emulation.log), so a companion app can read them right after** (by @mishamyte | PR #1285)
 <br><br>

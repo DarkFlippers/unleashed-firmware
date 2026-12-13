@@ -130,6 +130,13 @@ SubGhz* subghz_alloc(bool alloc_for_tx_only) {
             subghz->view_dispatcher,
             SubGhzViewIdReceiver,
             subghz_view_receiver_get_view(subghz->subghz_receiver));
+
+        // Receiver Info
+        subghz->subghz_receiver_info = subghz_view_receiver_info_alloc();
+        view_dispatcher_add_view(
+            subghz->view_dispatcher,
+            SubGhzViewIdReceiverInfo,
+            subghz_view_receiver_info_get_view(subghz->subghz_receiver_info));
     }
     // Popup
     subghz->popup = popup_alloc();
@@ -246,6 +253,7 @@ SubGhz* subghz_alloc(bool alloc_for_tx_only) {
     subghz->error_str = furi_string_alloc();
     if(alloc_for_tx_only) {
         subghz->wheel_input = NULL;
+        subghz->subghz_receiver_info = NULL;
     }
 
     return subghz;
@@ -277,6 +285,10 @@ void subghz_free(SubGhz* subghz, bool alloc_for_tx_only) {
         // Receiver
         view_dispatcher_remove_view(subghz->view_dispatcher, SubGhzViewIdReceiver);
         subghz_view_receiver_free(subghz->subghz_receiver);
+
+        // Receiver Info
+        view_dispatcher_remove_view(subghz->view_dispatcher, SubGhzViewIdReceiverInfo);
+        subghz_view_receiver_info_free(subghz->subghz_receiver_info);
 
         // TextInput
         view_dispatcher_remove_view(subghz->view_dispatcher, SubGhzViewIdTextInput);
