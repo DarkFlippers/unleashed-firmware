@@ -14,12 +14,17 @@ void gpio_scene_usb_uart_callback(GpioCustomEvent event, void* context) {
     view_dispatcher_send_custom_event(app->view_dispatcher, event);
 }
 
+void gpio_scene_usb_uart_disable(GpioApp* app) {
+    if(!scene_usb_uart) return;
+    usb_uart_disable(app->usb_uart_bridge);
+    free(scene_usb_uart);
+    scene_usb_uart = NULL;
+}
+
 void gpio_scene_usb_uart_dialog_callback(DialogExResult result, void* context) {
     GpioApp* app = context;
     if(result == DialogExResultLeft) {
-        usb_uart_disable(app->usb_uart_bridge);
-        free(scene_usb_uart);
-        scene_usb_uart = NULL;
+        gpio_scene_usb_uart_disable(app);
         scene_manager_search_and_switch_to_previous_scene(app->scene_manager, GpioSceneStart);
     } else {
         view_dispatcher_switch_to_view(app->view_dispatcher, GpioAppViewUsbUart);

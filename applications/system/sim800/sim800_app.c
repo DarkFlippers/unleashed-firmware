@@ -752,6 +752,8 @@ int32_t sim800_app(void* arg) {
     scene_manager_next_scene(app->scene_manager, Sim800SceneConnect);
 
     view_dispatcher_run(app->view_dispatcher);
+    // loader close stops the loop without leaving the current scene
+    scene_manager_stop(app->scene_manager);
 
     sim800_power_5v_off(app);
     sim800_ext_amp_release();

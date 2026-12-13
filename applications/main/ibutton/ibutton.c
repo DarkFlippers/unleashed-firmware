@@ -310,6 +310,8 @@ int32_t ibutton_app(void* arg) {
     }
 
     view_dispatcher_run(ibutton->view_dispatcher);
+    // loader close stops the loop without leaving the current scene
+    scene_manager_stop(ibutton->scene_manager);
 
     if(ibutton->rpc) {
         rpc_system_app_set_callback(ibutton->rpc, NULL, NULL);

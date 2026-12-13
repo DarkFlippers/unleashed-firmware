@@ -496,6 +496,17 @@ bool subghz_is_locked(SubGhz* subghz) {
     return subghz->lock == SubGhzLockOn;
 }
 
+void subghz_decode_raw_worker_free(SubGhz* subghz) {
+    furi_assert(subghz);
+    if(!subghz->decode_raw_file_worker_encoder) return;
+    // stop() asserts a running worker
+    if(subghz_file_encoder_worker_is_running(subghz->decode_raw_file_worker_encoder)) {
+        subghz_file_encoder_worker_stop(subghz->decode_raw_file_worker_encoder);
+    }
+    subghz_file_encoder_worker_free(subghz->decode_raw_file_worker_encoder);
+    subghz->decode_raw_file_worker_encoder = NULL;
+}
+
 void subghz_rx_key_state_set(SubGhz* subghz, SubGhzRxKeyState state) {
     furi_assert(subghz);
     subghz->rx_key_state = state;

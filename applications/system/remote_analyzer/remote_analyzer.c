@@ -301,13 +301,8 @@ static RemoteAnalyzer* remote_analyzer_alloc(void) {
 static void remote_analyzer_free(RemoteAnalyzer* app) {
     furi_assert(app);
 
-    // A plugin scene unloads on its way out, but a crash-free exit path should not depend on
-    // that having happened
-    ra_plugin_loader_unload(app->plugin_loader);
-    app->plugin_loader = NULL;
-    app->fa_plugin = NULL;
-    app->raw_plugin = NULL;
-    app->about_plugin = NULL;
+    // Plugin scenes unload in on_exit, which scene_manager_stop() runs on loader close too
+    furi_check(!app->plugin_loader);
 
     ra_radio_free(app->radio);
 
@@ -343,9 +338,11 @@ int32_t remote_analyzer_app(void* p) {
     // Charging noise sits right on top of what the receiver is trying to hear
     furi_hal_power_suppress_charge_enter();
     view_dispatcher_run(app->view_dispatcher);
+    // loader close stops the loop without leaving the current scene
+    scene_manager_stop(app->scene_manager);
     furi_hal_power_suppress_charge_exit();
 
-    ra_settings_save(&app->settings);
+    // Settings change only in Frequency Analyzer and Read Config, whose on_exit saves them
     remote_analyzer_free(app);
 
     return 0;

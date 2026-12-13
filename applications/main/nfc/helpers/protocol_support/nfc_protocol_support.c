@@ -1479,12 +1479,12 @@ static bool nfc_protocol_support_scene_rpc_on_event(NfcApp* instance, SceneManag
             rpc_system_app_confirm(instance->rpc_ctx, success);
         } else if(event.event == NfcCustomEventRpcExit) {
             // on_exit stops and saves: a host may read what emulation saved once it has the OK
-            nfc_app_stop_scenes(instance);
+            scene_manager_stop(instance->scene_manager);
             view_dispatcher_stop(instance->view_dispatcher);
             // The session can close while on_exit saves, and its callback clears rpc_ctx
             if(instance->rpc_ctx) rpc_system_app_confirm(instance->rpc_ctx, true);
         } else if(event.event == NfcCustomEventRpcSessionClose) {
-            nfc_app_stop_scenes(instance);
+            scene_manager_stop(instance->scene_manager);
             view_dispatcher_stop(instance->view_dispatcher);
         } else if(instance->rpc_state == NfcRpcStateEmulating) {
             // The rest come from the listener

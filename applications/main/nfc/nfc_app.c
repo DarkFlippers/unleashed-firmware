@@ -607,14 +607,6 @@ static void nfc_show_initial_scene_for_device(NfcApp* nfc) {
     scene_manager_next_scene(nfc->scene_manager, scene);
 }
 
-void nfc_app_stop_scenes(NfcApp* instance) {
-    furi_assert(instance);
-
-    if(instance->scenes_stopped) return;
-    instance->scenes_stopped = true;
-    scene_manager_stop(instance->scene_manager);
-}
-
 void nfc_app_run_external(NfcApp* nfc, const char* app_path) {
     furi_assert(nfc);
     furi_assert(app_path);
@@ -667,7 +659,7 @@ int32_t nfc_app(void* p) {
 
     view_dispatcher_run(nfc->view_dispatcher);
     // nfc_free() requires an idle Nfc: a scene left running holds its poller or listener
-    nfc_app_stop_scenes(nfc);
+    scene_manager_stop(nfc->scene_manager);
 
     nfc_app_free(nfc);
 
