@@ -27,7 +27,7 @@
 - NFC: **A companion app can follow a MIFARE Classic emulation's reader auths as they happen, and read the UID, ATQA and SAK of a card held to the Flipper, over RPC** (DataExchange "mfc_emulation_live" and "read_uid") (by @mishamyte | PR #1285)
 - NFC: **MIFARE Classic emulation can send weak, static or static encrypted nonces** (NFC > Settings > MFC PRNG; Hard stays the default) (by @mishamyte | PR #1286)
 - NFC: **A non-default MFC PRNG also shows in Extract MFC Keys and in emulation a mobile or companion app starts**, so a forgotten setting is not mistaken for the card (by @mishamyte | PR #1288)
-- Apps: **Fix `loader close` rebooting the Flipper or leaving a radio, IR, GPIO or Bluetooth output on in LF RFID, Infrared, Remote Analyzer, Sub-GHz, Sub-GHz Remote, GPIO, T5577, SIM800 and Bluetooth Remote**; apps can now call `scene_manager_stop()` after `view_dispatcher_run()` (by @mishamyte | PR #1290 | Fixes #1289)
+- Apps: **Fix `loader close` rebooting the Flipper, leaving hardware on or losing a setting in LF RFID, Infrared, Remote Analyzer, Sub-GHz, Sub-GHz Remote, GPIO, iButton, T5577, SIM800 and Bluetooth Remote**; `scene_manager_stop()` now empties the scene stack, so apps can also call it after `view_dispatcher_run()` (by @mishamyte | PR #1290 | Fixes #1289)
 ## Other changes
 - NFC: **RPC exit answers once emulation has saved its files (the shadow and .mfc_emulation.log), so a companion app can read them right after** (by @mishamyte | PR #1285)
 <br><br>

@@ -301,6 +301,8 @@ int32_t hid_usb_app(void* p) {
     scene_manager_next_scene(app->scene_manager, HidSceneStart);
 
     view_dispatcher_run(app->view_dispatcher);
+    // loader close can leave a clicker or jiggler on: stop it before the USB config goes back
+    view_dispatcher_switch_to_view(app->view_dispatcher, VIEW_NONE);
 
     furi_hal_usb_set_config(usb_mode_prev, NULL);
 

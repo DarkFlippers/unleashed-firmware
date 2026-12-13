@@ -149,7 +149,8 @@ FuriEventLoop* view_dispatcher_get_event_loop(ViewDispatcher* view_dispatcher);
 /** Run ViewDispatcher
  *
  * This function will start the event loop and block until view_dispatcher_stop() is called
- * or the current thread receives a FuriSignalExit signal.
+ * or the current thread receives a FuriSignalExit signal. On FuriSignalExit the current scene is
+ * still entered: call scene_manager_stop() after this returns.
  *
  * @param      view_dispatcher  ViewDispatcher instance
  */

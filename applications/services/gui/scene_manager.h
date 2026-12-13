@@ -180,9 +180,9 @@ uint32_t scene_manager_get_current_scene(SceneManager* scene_manager);
 
 /** Exit from current scene and empty the scene stack
  *
- * Does nothing on an empty stack: after an earlier call, or after Back from the first scene. Call
- * it after view_dispatcher_run() returns: an exit signal (loader close) stops the view dispatcher
- * without leaving the current scene, so its on_exit has not run. Do not call
+ * Does nothing on an empty stack: after an earlier call, or after Back from the first scene.
+ * Also call it after view_dispatcher_run() returns: an exit signal (loader close) stops the view
+ * dispatcher without leaving the current scene, so its on_exit has not run. Do not call
  * scene_manager_get_current_scene() afterwards.
  *
  * @param      scene_manager  SceneManager instance

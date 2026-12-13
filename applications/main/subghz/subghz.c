@@ -254,13 +254,12 @@ SubGhz* subghz_alloc(bool alloc_for_tx_only) {
 void subghz_free(SubGhz* subghz, bool alloc_for_tx_only) {
     furi_assert(subghz);
 
-    // Backstop: its scene's on_exit drops it, which scene_manager_stop() runs on a kill too. Must
-    // stay above the view dispatcher, last settings and notification teardown - the plugin uses them.
+    // Backstop: its scene's on_exit drops it, and scene_manager_stop() runs that on loader close.
+    // Keep above the view dispatcher, last settings and notifications: the plugin uses them.
     subghz_frequency_analyzer_plugin_unload(subghz);
-    // Add Manually's scenes never unmap it and a kill never returns to Start, which does; it has a
-    // byte_input header to take back.
+    // Only Start unmaps it, and loader close never gets there; byte_input's header points into it
     subghz_add_manually_plugin_unload(subghz);
-    // Kept under Receiver Info and Save, freed on Back or Save Success; loader close leaves it running
+    // Kept for Receiver Info and Save; only Back and Save Success free it, loader close does not
     subghz_decode_raw_worker_free(subghz);
 
     if(subghz->rpc_ctx) {

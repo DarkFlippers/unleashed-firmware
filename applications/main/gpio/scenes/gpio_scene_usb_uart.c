@@ -17,7 +17,6 @@ void gpio_scene_usb_uart_callback(GpioCustomEvent event, void* context) {
 void gpio_scene_usb_uart_disable(GpioApp* app) {
     if(!scene_usb_uart) return;
     usb_uart_disable(app->usb_uart_bridge);
-    app->usb_uart_bridge = NULL;
     free(scene_usb_uart);
     scene_usb_uart = NULL;
 }
