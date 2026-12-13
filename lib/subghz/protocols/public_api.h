@@ -346,7 +346,7 @@ bool subghz_protocol_prastel_create_data(
  * @param flipper_format Pointer to a FlipperFormat instance
  * @param serial Serial number, 22 bit
  * @param btn Button code, 2 bit
- * @param cnt Press counter, 11 bit
+ * @param cnt Press counter, 12 bit
  * @param preset Modulation to generate for, SubGhzRadioPreset
  * @return true On success
  */
