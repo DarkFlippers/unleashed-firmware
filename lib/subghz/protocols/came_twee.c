@@ -73,11 +73,16 @@ struct SubGhzProtocolDecoderCameTwee {
 };
 SUBGHZ_ASSERT_DECODER_COMMON_LAYOUT(SubGhzProtocolDecoderCameTwee);
 
+#define CAME_TWEE_PARCEL_COUNT 15
+#define CAME_TWEE_MIN_PARCELS  5
+
 struct SubGhzProtocolEncoderCameTwee {
     SubGhzProtocolEncoderBase base;
 
     SubGhzProtocolBlockEncoder encoder;
     SubGhzBlockGeneric generic;
+    uint16_t parcel_end[CAME_TWEE_PARCEL_COUNT];
+    uint8_t parcel_idx;
 };
 SUBGHZ_ASSERT_ENCODER_GENERIC_LAYOUT(SubGhzProtocolEncoderCameTwee);
 
@@ -99,13 +104,15 @@ const SubGhzProtocolDecoder subghz_protocol_came_twee_decoder = {
     .get_string = subghz_protocol_decoder_came_twee_get_string,
 };
 
+static LevelDuration subghz_protocol_encoder_came_twee_yield(void* context);
+
 const SubGhzProtocolEncoder subghz_protocol_came_twee_encoder = {
     .alloc = subghz_protocol_encoder_came_twee_alloc,
     .free = subghz_protocol_encoder_common_free,
 
     .deserialize = subghz_protocol_encoder_came_twee_deserialize,
     .stop = subghz_protocol_encoder_came_twee_stop,
-    .yield = subghz_protocol_encoder_common_yield,
+    .yield = subghz_protocol_encoder_came_twee_yield,
 };
 
 const SubGhzProtocol subghz_protocol_came_twee = {
@@ -186,8 +193,36 @@ static void subghz_protocol_encoder_came_twee_get_upload(SubGhzProtocolEncoderCa
         }
         instance->encoder.upload[index++] =
             level_duration_make(false, (uint32_t)subghz_protocol_came_twee_const.te_long * 51);
+        instance->parcel_end[(CAME_TWEE_PARCEL_COUNT - 1) - i] = (uint16_t)index;
     }
     instance->encoder.size_upload = index;
+}
+
+static LevelDuration subghz_protocol_encoder_came_twee_yield(void* context) {
+    SubGhzProtocolEncoderCameTwee* instance = context;
+
+    if(instance->encoder.repeat == 0 || !instance->encoder.is_running) {
+        instance->encoder.is_running = false;
+        return level_duration_reset();
+    }
+
+    LevelDuration ret = instance->encoder.upload[instance->encoder.front];
+
+    if(++instance->encoder.front == instance->parcel_end[instance->parcel_idx]) {
+        instance->parcel_idx++;
+        // Original CAME TWEE remotes count down 0xE..0x0 while held, stopping on release
+        // and never wrapping back from 0x0 to 0xE (wrapping looks like a second press to
+        // the receiver and halts opening). Keep a minimum burst for quick clicks / one-shot TX.
+        if((instance->parcel_idx >= CAME_TWEE_PARCEL_COUNT) ||
+           (!subghz_block_generic_global.endless_tx &&
+            (instance->parcel_idx >= CAME_TWEE_MIN_PARCELS))) {
+            instance->encoder.repeat--;
+            instance->encoder.front = 0;
+            instance->parcel_idx = 0;
+        }
+    }
+
+    return ret;
 }
 
 /** 
@@ -269,6 +304,7 @@ SubGhzProtocolStatus
         subghz_protocol_came_twee_remote_controller(&instance->generic);
         subghz_protocol_encoder_came_twee_get_upload(instance);
         instance->encoder.front = 0; // reset position before start
+        instance->parcel_idx = 0;
         instance->encoder.is_running = true;
     } while(false);
 
@@ -279,6 +315,7 @@ void subghz_protocol_encoder_came_twee_stop(void* context) {
     SubGhzProtocolEncoderCameTwee* instance = context;
     instance->encoder.is_running = false;
     instance->encoder.front = 0; // reset position
+    instance->parcel_idx = 0;
 }
 
 void* subghz_protocol_decoder_came_twee_alloc(SubGhzEnvironment* environment) {

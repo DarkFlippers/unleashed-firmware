@@ -328,56 +328,37 @@ static bool
         instance->encoder.size_upload = size_upload;
     }
 
+    // Static 56/57-bit remotes run on the same 4800 baud clock as the rolling ones
+    // (1/4800 s = 208 us TE, 416 us 2*TE, 832 us start, ~6 ms inter-frame gap).
+    const uint32_t te_short = NERO_RADIO_DYN_TE;
+    const uint32_t te_long = NERO_RADIO_DYN_TE * 2;
+
     //Send header
     for(uint8_t i = 0; i < 49; i++) {
-        instance->encoder.upload[index++] =
-            level_duration_make(true, (uint32_t)subghz_protocol_nero_radio_const.te_short);
-        instance->encoder.upload[index++] =
-            level_duration_make(false, (uint32_t)subghz_protocol_nero_radio_const.te_short);
+        instance->encoder.upload[index++] = level_duration_make(true, te_short);
+        instance->encoder.upload[index++] = level_duration_make(false, te_short);
     }
 
     //Send start bit
-    instance->encoder.upload[index++] = level_duration_make(true, (uint32_t)830);
-    instance->encoder.upload[index++] =
-        level_duration_make(false, (uint32_t)subghz_protocol_nero_radio_const.te_short);
+    instance->encoder.upload[index++] = level_duration_make(true, te_short * 4);
+    instance->encoder.upload[index++] = level_duration_make(false, te_short);
 
     //Send key data
     for(uint8_t i = instance->generic.data_count_bit; i > 1; i--) {
         if(bit_read(instance->generic.data, i - 1)) {
             //send bit 1
-            instance->encoder.upload[index++] =
-                level_duration_make(true, (uint32_t)subghz_protocol_nero_radio_const.te_long);
-            instance->encoder.upload[index++] =
-                level_duration_make(false, (uint32_t)subghz_protocol_nero_radio_const.te_short);
+            instance->encoder.upload[index++] = level_duration_make(true, te_long);
+            instance->encoder.upload[index++] = level_duration_make(false, te_short);
         } else {
             //send bit 0
-            instance->encoder.upload[index++] =
-                level_duration_make(true, (uint32_t)subghz_protocol_nero_radio_const.te_short);
-            instance->encoder.upload[index++] =
-                level_duration_make(false, (uint32_t)subghz_protocol_nero_radio_const.te_long);
+            instance->encoder.upload[index++] = level_duration_make(true, te_short);
+            instance->encoder.upload[index++] = level_duration_make(false, te_long);
         }
     }
-    if(bit_read(instance->generic.data, 0)) {
-        //send bit 1
-        instance->encoder.upload[index++] =
-            level_duration_make(true, (uint32_t)subghz_protocol_nero_radio_const.te_long);
-        if(instance->generic.data_count_bit == 57) {
-            instance->encoder.upload[index++] = level_duration_make(false, (uint32_t)1300);
-        } else {
-            instance->encoder.upload[index++] = level_duration_make(
-                false, (uint32_t)subghz_protocol_nero_radio_const.te_short * 23);
-        }
-    } else {
-        //send bit 0
-        instance->encoder.upload[index++] =
-            level_duration_make(true, (uint32_t)subghz_protocol_nero_radio_const.te_short);
-        if(instance->generic.data_count_bit == 57) {
-            instance->encoder.upload[index++] = level_duration_make(false, (uint32_t)1300);
-        } else {
-            instance->encoder.upload[index++] = level_duration_make(
-                false, (uint32_t)subghz_protocol_nero_radio_const.te_short * 23);
-        }
-    }
+    const uint32_t stop_gap = (instance->generic.data_count_bit == 57) ? 1300U : (te_short * 29);
+    instance->encoder.upload[index++] =
+        level_duration_make(true, bit_read(instance->generic.data, 0) ? te_long : te_short);
+    instance->encoder.upload[index++] = level_duration_make(false, stop_gap);
     return true;
 }
 
@@ -426,6 +407,11 @@ SubGhzProtocolStatus
         if(ret != SubGhzProtocolStatusOk) {
             break;
         }
+        // Static 56/57-bit remotes send ~8-9 frames (~550ms) per click vs 3x 210ms for rolling
+        if((instance->generic.data_count_bit != NERO_RADIO_DYN_COUNT_BIT) &&
+           (instance->generic.data_count_bit != NERO_RADIO_NORM_COUNT_BIT)) {
+            instance->encoder.repeat = 6;
+        }
         // Optional value
         flipper_format_rewind(flipper_format);
         flipper_format_read_uint32(
@@ -435,6 +421,7 @@ SubGhzProtocolStatus
             ret = SubGhzProtocolStatusErrorEncoderGetUpload;
             break;
         }
+        instance->encoder.front = 0;
         instance->encoder.is_running = true;
     } while(false);
 

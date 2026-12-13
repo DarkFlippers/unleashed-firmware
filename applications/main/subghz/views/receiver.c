@@ -332,8 +332,12 @@ void subghz_view_receiver_draw(Canvas* canvas, SubGhzViewReceiverModel* model) {
             if(model->idx == idx) {
                 subghz_view_receiver_draw_frame(canvas, i, scrollbar);
                 if(model->show_time) {
-                    // Show time of signal one moment
-                    furi_string_set(str_buff, item_menu->time);
+                    // Show signal number and time of signal one moment
+                    furi_string_printf(
+                        str_buff,
+                        "%u. %s",
+                        (unsigned int)(idx + 1),
+                        furi_string_get_cstr(item_menu->time));
                 }
             } else {
                 canvas_set_color(canvas, ColorBlack);
