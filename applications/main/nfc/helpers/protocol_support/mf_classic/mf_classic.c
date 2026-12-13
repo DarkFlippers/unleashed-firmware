@@ -274,14 +274,19 @@ static void nfc_scene_emulate_on_enter_mf_classic(NfcApp* instance) {
     nfc_listener_start(
         instance->listener, nfc_scene_emulate_listener_callback_mf_classic, instance);
 
-    // Above "Emulating", so a forgotten non-default setting is not mistaken for the card. RPC
-    // emulation starts here too but shows a popup: only the system log has the mode
-    if(mode != MfClassicListenerNonceModeHard &&
-       scene_manager_get_current_scene(instance->scene_manager) == NfcSceneEmulate) {
+    // Shown so a forgotten non-default setting is not mistaken for the card
+    if(mode != MfClassicListenerNonceModeHard) {
         char label[24];
         snprintf(label, sizeof(label), "PRNG: %s", mf_classic_nonce_setting_mode_name(mode));
-        widget_add_string_element(
-            instance->widget, 90, 12, AlignCenter, AlignCenter, FontSecondary, label);
+        const uint32_t scene = scene_manager_get_current_scene(instance->scene_manager);
+        if(scene == NfcSceneEmulate) {
+            widget_add_string_element(
+                instance->widget, 90, 12, AlignCenter, AlignCenter, FontSecondary, label);
+        } else if(scene == NfcSceneRpc) {
+            // In place of the RPC popup's "emulating" line: its send icon already says it
+            nfc_text_store_set(
+                instance, "%s\n%s", label, furi_string_get_cstr(instance->file_name));
+        }
     }
 }
 

@@ -15,6 +15,7 @@ typedef struct {
     uint16_t nonces_max;
     DetectReaderState state;
     FuriString* uid_str;
+    const char* prng; // Plugin memory, like callback: detect_reader_reset() clears it
 } DetectReaderViewModel;
 
 static void detect_reader_draw_callback(Canvas* canvas, void* model) {
@@ -58,6 +59,10 @@ static void detect_reader_draw_callback(Canvas* canvas, void* model) {
         canvas_set_font(canvas, FontSecondary);
         snprintf(text, sizeof(text), "Nonce pairs: %d/%d", m->nonces, m->nonces_max);
         canvas_draw_str_aligned(canvas, 51, 35, AlignLeft, AlignTop, text);
+    }
+    if(m->prng) {
+        snprintf(text, sizeof(text), "PRNG: %s", m->prng);
+        canvas_draw_str_aligned(canvas, 51, 44, AlignLeft, AlignTop, text);
     }
     // Draw button
     if(m->nonces > 0) {
@@ -127,6 +132,7 @@ void detect_reader_reset(DetectReader* detect_reader) {
             model->nonces_max = 0;
             model->state = DetectReaderStateStart;
             furi_string_reset(model->uid_str);
+            model->prng = NULL;
         },
         false);
 
@@ -179,6 +185,13 @@ void detect_reader_set_state(DetectReader* detect_reader, DetectReaderState stat
     furi_assert(detect_reader);
     with_view_model(
         detect_reader->view, DetectReaderViewModel * model, { model->state = state; }, true);
+}
+
+void detect_reader_set_prng(DetectReader* detect_reader, const char* name) {
+    furi_assert(detect_reader);
+    furi_assert(name);
+    with_view_model(
+        detect_reader->view, DetectReaderViewModel * model, { model->prng = name; }, true);
 }
 
 void detect_reader_set_uid(DetectReader* detect_reader, uint8_t* uid, uint8_t uid_len) {

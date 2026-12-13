@@ -30,7 +30,7 @@ static void nfc_settings_build(void) {
     variable_item_list_reset(list);
 
     VariableItem* item = variable_item_list_add(
-        list, "MFC Nonce", MfClassicListenerNonceModeNum, nfc_settings_nonce_mode_changed, NULL);
+        list, "MFC PRNG", MfClassicListenerNonceModeNum, nfc_settings_nonce_mode_changed, NULL);
     variable_item_set_current_value_index(item, page.setting.mode);
     variable_item_set_current_value_text(
         item, mf_classic_nonce_setting_mode_name(page.setting.mode));
