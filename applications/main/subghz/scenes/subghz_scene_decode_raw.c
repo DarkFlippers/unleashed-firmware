@@ -225,13 +225,7 @@ bool subghz_scene_decode_raw_on_event(void* context, SceneManagerEvent event) {
             //do not leave a half decoded frame behind for the next run or for Read
             subghz_receiver_reset(subghz_txrx_get_receiver(subghz->txrx));
 
-            if(subghz->decode_raw_file_worker_encoder != NULL) {
-                if(subghz_file_encoder_worker_is_running(subghz->decode_raw_file_worker_encoder)) {
-                    subghz_file_encoder_worker_stop(subghz->decode_raw_file_worker_encoder);
-                }
-                subghz_file_encoder_worker_free(subghz->decode_raw_file_worker_encoder);
-                subghz->decode_raw_file_worker_encoder = NULL;
-            }
+            subghz_decode_raw_worker_free(subghz);
 
             subghz->state_notifications = SubGhzNotificationStateIDLE;
             scene_manager_set_scene_state(

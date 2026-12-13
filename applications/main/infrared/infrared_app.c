@@ -634,6 +634,8 @@ int32_t infrared_app(void* p) {
     }
 
     view_dispatcher_run(infrared->view_dispatcher);
+    // A Universal remote may still be loading: its on_exit resets what that thread fills
+    furi_thread_join(infrared->task_thread);
     // loader close stops the loop without leaving the current scene
     scene_manager_stop(infrared->scene_manager);
 

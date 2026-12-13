@@ -658,7 +658,8 @@ int32_t nfc_app(void* p) {
     }
 
     view_dispatcher_run(nfc->view_dispatcher);
-    // nfc_free() requires an idle Nfc: a scene loader close left holds its poller or listener
+    // nfc_free() requires an idle Nfc: a scene left entered by loader close holds its poller or
+    // listener
     scene_manager_stop(nfc->scene_manager);
 
     nfc_app_free(nfc);

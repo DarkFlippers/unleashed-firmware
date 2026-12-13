@@ -254,20 +254,14 @@ SubGhz* subghz_alloc(bool alloc_for_tx_only) {
 void subghz_free(SubGhz* subghz, bool alloc_for_tx_only) {
     furi_assert(subghz);
 
-    // Its scene drops it on exit, but a kill signals the event loop directly and runs no scene
-    // handler, leaving a registered view that view_dispatcher_free furi_checks on. Must stay
-    // above the view dispatcher, last settings and notification teardown - the plugin uses them.
+    // Backstop: its scene's on_exit drops it, which scene_manager_stop() runs on a kill too. Must
+    // stay above the view dispatcher, last settings and notification teardown - the plugin uses them.
     subghz_frequency_analyzer_plugin_unload(subghz);
-    // Ditto for Add Manually, which has a byte_input header to take back.
+    // Add Manually's scenes never unmap it and a kill never returns to Start, which does; it has a
+    // byte_input header to take back.
     subghz_add_manually_plugin_unload(subghz);
-    // Decode RAW keeps it across Receiver Info and frees it on Back; loader close leaves it reading
-    if(subghz->decode_raw_file_worker_encoder) {
-        if(subghz_file_encoder_worker_is_running(subghz->decode_raw_file_worker_encoder)) {
-            subghz_file_encoder_worker_stop(subghz->decode_raw_file_worker_encoder);
-        }
-        subghz_file_encoder_worker_free(subghz->decode_raw_file_worker_encoder);
-        subghz->decode_raw_file_worker_encoder = NULL;
-    }
+    // Kept under Receiver Info and Save, freed on Back or Save Success; loader close leaves it running
+    subghz_decode_raw_worker_free(subghz);
 
     if(subghz->rpc_ctx) {
         rpc_system_app_set_callback(subghz->rpc_ctx, NULL, NULL);

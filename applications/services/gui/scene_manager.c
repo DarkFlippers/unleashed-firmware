@@ -241,7 +241,7 @@ void scene_manager_stop(SceneManager* scene_manager) {
     if(SceneManagerIdStack_size(scene_manager->scene_id_stack) > 0) {
         uint32_t cur_scene_id = *SceneManagerIdStack_back(scene_manager->scene_id_stack);
         scene_manager->scene_handlers->on_exit_handlers[cur_scene_id](scene_manager->context);
-        // As Back from the first scene leaves it, so a second stop does nothing
+        // Empty, as Back from the first scene leaves it, so a second stop does nothing
         SceneManagerIdStack_reset(scene_manager->scene_id_stack);
     }
 }
