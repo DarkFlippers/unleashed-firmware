@@ -45,6 +45,36 @@ const float backlight_value[BACKLIGHT_COUNT] = {
     0.55f, 0.60f, 0.65f, 0.70f, 0.75f, 0.80f, 0.85f, 0.90f, 0.95f, 1.00f,
 };
 
+#define LOCKED_BACKLIGHT_COUNT 21
+static const char* const locked_backlight_text[LOCKED_BACKLIGHT_COUNT] = {
+    "Off", "5%",  "10%", "15%", "20%", "25%", "30%", "35%", "40%", "45%",  "50%",
+    "55%", "60%", "65%", "70%", "75%", "80%", "85%", "90%", "95%", "100%",
+};
+static const uint32_t locked_backlight_value[LOCKED_BACKLIGHT_COUNT] = {
+    0, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55, 60, 65, 70, 75, 80, 85, 90, 95, 100,
+};
+
+static const char* const locked_backlight_mode_text[LockedBacklightModeCount] = {
+    "Always",
+    "USB Only",
+};
+
+typedef enum {
+    MainMenuIndexContrast = 0,
+    MainMenuIndexBacklight,
+    MainMenuIndexBacklightTime,
+    MainMenuIndexNightShift,
+    MainMenuIndexNightShiftStart,
+    MainMenuIndexNightShiftEnd,
+    MainMenuIndexLockedBacklight,
+    MainMenuIndexLockedBacklightMode,
+    MainMenuIndexLedBrightness,
+    MainMenuIndexVolume,
+    MainMenuIndexVibro,
+    MainMenuIndexLcdInversion,
+    MainMenuIndexRgbModSettings,
+} MainMenuIndex;
+
 #define VOLUME_COUNT 21
 const char* const volume_text[VOLUME_COUNT] = {
     "0%",  "5%",  "10%", "15%", "20%", "25%", "30%", "35%", "40%", "45%",  "50%",
@@ -242,6 +272,31 @@ const uint32_t night_shift_end_value[NIGHT_SHIFT_END_COUNT] = {
 };
 
 // --- NIGHT SHIFT END ---
+
+static void locked_backlight_changed(VariableItem* item) {
+    NotificationAppSettings* app = variable_item_get_context(item);
+    uint8_t index = variable_item_get_current_value_index(item);
+
+    variable_item_set_current_value_text(item, locked_backlight_text[index]);
+    app->notification->settings.locked_backlight = locked_backlight_value[index];
+
+    VariableItem* mode_item =
+        variable_item_list_get(app->variable_item_list, MainMenuIndexLockedBacklightMode);
+    variable_item_set_locked(
+        mode_item, (locked_backlight_value[index] == 0), "Locked Backlight\nOFF!");
+
+    notification_message_save_settings(app->notification);
+}
+
+static void locked_backlight_mode_changed(VariableItem* item) {
+    NotificationAppSettings* app = variable_item_get_context(item);
+    uint8_t index = variable_item_get_current_value_index(item);
+
+    variable_item_set_current_value_text(item, locked_backlight_mode_text[index]);
+    app->notification->settings.locked_backlight_mode = index;
+
+    notification_message_save_settings(app->notification);
+}
 
 #define LCD_INVERSION_COUNT 2
 const char* const lcd_inversion_text[LCD_INVERSION_COUNT] = {
@@ -503,12 +558,11 @@ static void rgb_backlight_rainbow_wide_changed(VariableItem* item) {
     notification_message_save_settings(app->notification);
 }
 
-// open settings.rgb_view if user press OK on last (index=10) menu string
+// open settings.rgb_view if user press OK on RGB Mod Settings menu string
 void variable_item_list_enter_callback(void* context, uint32_t index) {
-    UNUSED(context);
     NotificationAppSettings* app = context;
 
-    if(index == 10) {
+    if(index == MainMenuIndexRgbModSettings) {
         view_dispatcher_switch_to_view(app->view_dispatcher, RGBViewId);
     }
 }
@@ -659,6 +713,34 @@ static NotificationAppSettings* alloc_settings(void) {
         item, (app->notification->settings.night_shift == 1), "Night Shift \nOFF!");
 
     // --- NIGHT SHIFT END---
+
+    item = variable_item_list_add(
+        app->variable_item_list,
+        "Locked Backlight",
+        LOCKED_BACKLIGHT_COUNT,
+        locked_backlight_changed,
+        app);
+    value_index = value_index_uint32(
+        app->notification->settings.locked_backlight,
+        locked_backlight_value,
+        LOCKED_BACKLIGHT_COUNT);
+    variable_item_set_current_value_index(item, value_index);
+    variable_item_set_current_value_text(item, locked_backlight_text[value_index]);
+
+    item = variable_item_list_add(
+        app->variable_item_list,
+        " . Mode",
+        LockedBacklightModeCount,
+        locked_backlight_mode_changed,
+        app);
+    value_index = app->notification->settings.locked_backlight_mode;
+    if(value_index >= LockedBacklightModeCount) {
+        value_index = LockedBacklightModeAlways;
+    }
+    variable_item_set_current_value_index(item, value_index);
+    variable_item_set_current_value_text(item, locked_backlight_mode_text[value_index]);
+    variable_item_set_locked(
+        item, (app->notification->settings.locked_backlight == 0), "Locked Backlight\nOFF!");
 
     item = variable_item_list_add(
         app->variable_item_list, "LED Brightness", BACKLIGHT_COUNT, led_changed, app);
