@@ -1,5 +1,6 @@
 #include <subghz/subghz_i.h>
 #include "subghz_txrx_create_protocol_key.h"
+#include "subghz_add_manually_i.h"
 
 #define TAG "SubGhzSetButton"
 
@@ -76,6 +77,10 @@ void subghz_scene_set_button_on_enter(void* context) {
         byte_ptr = &subghz->gen_info->ppa.btn;
         byte_count = sizeof(subghz->gen_info->ppa.btn);
         break;
+    case GenNeroRadio:
+        byte_ptr = &subghz->gen_info->nero_radio.btn;
+        byte_count = sizeof(subghz->gen_info->nero_radio.btn);
+        break;
     // Not needed for these types
     case GenPhoenixV2:
     case GenData:
@@ -125,6 +130,9 @@ bool subghz_scene_set_button_on_event(void* context, SceneManagerEvent event) {
             case GenBelKorn:
             case GenPPA:
                 scene_manager_next_scene(subghz->scene_manager, SubGhzSceneSetCounter);
+                break;
+            case GenNeroRadio:
+                subghz_scene_set_type_generate_protocol_from_infos(subghz);
                 break;
             // Not needed for these types
             case GenCameAtomo:

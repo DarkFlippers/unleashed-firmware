@@ -7,6 +7,7 @@
 #include <lib/subghz/protocols/secplus_v2.h>
 #include <lib/subghz/protocols/nice_flor_s.h>
 #include <lib/subghz/protocols/marantec.h>
+#include <lib/subghz/blocks/math.h>
 
 #include <flipper_format/flipper_format_i.h>
 #include <lib/toolbox/stream/stream.h>
@@ -683,6 +684,30 @@ bool subghz_txrx_gen_ppa_protocol(
     }
 
     return res;
+}
+
+bool subghz_txrx_gen_nero_radio_protocol(
+    void* context,
+    const char* preset_name,
+    uint32_t frequency,
+    uint32_t serial,
+    uint8_t btn,
+    uint8_t flags) {
+    uint8_t b4 = flags & 0x0F;
+    uint64_t data56 = ((uint64_t)(serial & 0xFFFFFF) << 32) | ((uint64_t)btn << 24) |
+                      ((uint64_t)b4 << 16);
+    uint16_t crc = 0;
+    for(int shift = 48; shift >= 32; shift -= 8) {
+        crc ^= (uint8_t)(data56 >> shift);
+        for(uint8_t bit = 0; bit < 8; bit++) {
+            crc = (crc & 1) ? ((crc >> 1) ^ 0xC9DA) : (crc >> 1);
+        }
+    }
+    crc ^= ((uint16_t)b4 << 8) | btn;
+    uint16_t wire_crc = (uint16_t)((subghz_protocol_blocks_reverse_key(crc >> 8, 8) << 8) |
+                                   subghz_protocol_blocks_reverse_key(crc & 0xFF, 8));
+    return subghz_txrx_gen_data_protocol(
+        context, preset_name, frequency, SUBGHZ_PROTOCOL_NERO_RADIO_NAME, data56 | wire_crc, 56);
 }
 
 void subghz_txrx_gen_serial_gangqi(uint64_t* result_key) {

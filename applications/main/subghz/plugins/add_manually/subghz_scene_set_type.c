@@ -75,6 +75,7 @@ static const char* submenu_names[SetTypeMAX] = {
     [SetTypeNiceMHouse] = "KL: Mhouse",
     [SetTypeMonarch] = "KL: Monarch",
     [SetTypeMotorline] = "KL: Motorline",
+    [SetTypeNeroRadio] = "Nero Radio",
     [SetTypeNiceFlo12bit] = "Nice Flo 12bit",
     [SetTypeNiceFlo24bit] = "Nice Flo 24bit",
     [SetTypeNiceFlorS] = "Nice FloR-S",
@@ -320,6 +321,15 @@ bool subghz_scene_set_type_generate_protocol_from_infos(SubGhz* subghz) {
             gen_info.ppa.btn,
             gen_info.ppa.cnt);
         break;
+    case GenNeroRadio:
+        generated_protocol = subghz_txrx_gen_nero_radio_protocol(
+            subghz->txrx,
+            gen_info.mod,
+            gen_info.freq,
+            gen_info.nero_radio.serial,
+            gen_info.nero_radio.btn,
+            gen_info.nero_radio.flags);
+        break;
     default:
         furi_crash("Not implemented");
         break;
@@ -384,6 +394,7 @@ bool subghz_scene_set_type_proceed(SubGhz* subghz) {
         case GenPrastel: // Serial (u32), Button (u8), Counter (u16)
         case GenBelKorn: // Serial (u36), Button (u8), Counter (u16)
         case GenPPA: // Serial (u22), Button (u2), Counter (u11)
+        case GenNeroRadio: // Serial (u24), Button (u8)
             scene_manager_next_scene(subghz->scene_manager, SubGhzSceneSetSerial);
             break;
         }

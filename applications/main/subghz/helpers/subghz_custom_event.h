@@ -133,6 +133,7 @@ typedef enum {
     SetTypeNiceMHouse,
     SetTypeMonarch,
     SetTypeMotorline,
+    SetTypeNeroRadio,
     SetTypeNiceFlo12bit,
     SetTypeNiceFlo24bit,
     SetTypeNiceFlorS,
@@ -171,7 +172,6 @@ typedef enum {
     SetTypeWisniowski,
     SetTypeZKTeco,
     // SetTypeNeroSketch, //Deleted in OFW
-    // SetTypeNeroRadio, //Deleted in OFW
 
     SetTypeMAX,
 } SetType;

@@ -1028,6 +1028,15 @@ void subghz_scene_set_type_fill_generation_infos(GenInfo* infos_dest, SetType ty
             .data.te_min = 270,
             .data.te_max = 700};
         break;
+    case SetTypeNeroRadio:
+        gen_info = (GenInfo){
+            .type = GenNeroRadio,
+            .mod = "AM650",
+            .freq = 434420000,
+            .nero_radio.serial = key & 0x00FFFFFF,
+            .nero_radio.btn = 0x01,
+            .nero_radio.flags = 0x04};
+        break;
     default:
         furi_crash("Not implemented");
         break;
