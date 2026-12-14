@@ -28,13 +28,14 @@
 - NFC: **MIFARE Classic emulation can send weak, static or static encrypted nonces** (NFC > Settings > MFC PRNG; Hard stays the default) (by @mishamyte | PR #1286)
 - NFC: **A non-default MFC PRNG also shows in Extract MFC Keys and in emulation a mobile or companion app starts**, so a forgotten setting is not mistaken for the card (by @mishamyte | PR #1288)
 - Apps: **Fix `loader close` rebooting the Flipper, leaving hardware on or losing a setting in LF RFID, Infrared, Remote Analyzer, Sub-GHz, Sub-GHz Remote, GPIO, iButton, T5577, SIM800 and Bluetooth Remote**; `scene_manager_stop()` now empties the scene stack, so apps can also call it after `view_dispatcher_run()` (by @mishamyte | PR #1290 | Fixes #1289)
-- SubGHz: Fix **CAME TWEE** emulation sending extra cycles on button hold
 - SubGHz: Fix **Nero Radio** 56-bit static encoder timings (`4800` baud `208/416 us`, `6 ms` gap, `6` repeats)
 - SubGHz: Restore configured Read frequency and modulation when returning from signal info screen
 - SubGHz: Show signal number before received time in Read list (`1. 15:00:01`)
 - SubGHz: Switch between Read list signals with Up/Down in signal info screen
 - SubGHz: Add **Holtek HT6P20B** 28-bit static protocol (also covers PPA Static) with custom buttons and Add Manually support
-- SubGHz: Show serial and button (`Sn:Btn`) instead of raw key for dynamic protocols and **CAME TWEE** in Read list (with `..` cutoff, `Received at` timestamp, and CAME TWEE burst deduplication)
+- SubGHz: Show serial and button (`Sn/Btn`) instead of raw key for dynamic protocols and **CAME TWEE** in Read list (with `..` cutoff, `Received at` timestamp, and CAME TWEE burst deduplication)
+- System: Detailed file naming now follows System > Date Format (`DD_MM_YYYY`, `MM_DD_YYYY`, `YYYY_MM_DD`)
+- SubGHz: Add Manually now uses the protocol name prefix when Protocol Names is enabled
 ## Other changes
 - NFC: **RPC exit answers once emulation has saved its files (the shadow and .mfc_emulation.log), so a companion app can read them right after** (by @mishamyte | PR #1285)
 <br><br>

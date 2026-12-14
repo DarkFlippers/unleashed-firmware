@@ -7,10 +7,12 @@
 #include <assets_icons.h>
 #include <m-array.h>
 
-#define FRAME_HEIGHT 12
-#define MAX_LEN_PX   111
-#define MENU_ITEMS   4u
-#define UNLOCK_CNT   3
+#define FRAME_HEIGHT  12
+#define MAX_LEN_PX    111
+#define MENU_ITEMS    4u
+#define UNLOCK_CNT    3
+#define BTN_SLASH_W   3
+#define BTN_SLASH_GAP 1
 
 // #define SUBGHZ_RAW_THRESHOLD_MIN (-90.0f)
 
@@ -317,7 +319,16 @@ static bool subghz_view_receiver_is_trim_punct(char c) {
     return (c == ' ') || (c == '.') || (c == '-') || (c == '_');
 }
 
-static void subghz_view_receiver_fit_item_str(
+static void subghz_view_receiver_draw_btn_slash(Canvas* canvas, int32_t x, int32_t baseline_y) {
+    // 3x7 steep '/' aligned with FontSecondary uppercase digits (rows baseline_y-7 .. baseline_y-1)
+    canvas_draw_line(canvas, x, baseline_y - 2, x, baseline_y - 1);
+    canvas_draw_line(canvas, x + 1, baseline_y - 5, x + 1, baseline_y - 3);
+    canvas_draw_line(canvas, x + 2, baseline_y - 7, x + 2, baseline_y - 6);
+}
+
+// Returns pointer into raw for the optional button suffix when it fits alongside a narrow slash,
+// or NULL when only `out` should be drawn as plain text.
+static const char* subghz_view_receiver_fit_item_str(
     Canvas* canvas,
     const char* raw,
     FuriString* out,
@@ -326,24 +337,28 @@ static void subghz_view_receiver_fit_item_str(
     if(!sep) {
         furi_string_set_str(out, raw);
         subghz_view_receiver_fit_width(canvas, out, max_width);
-        return;
+        return NULL;
     }
 
     const bool trim_name = (*sep == '\t');
     const size_t name_len = (size_t)(sep - raw);
     const char* suffix = sep + 1;
+    const char* slash = strchr(suffix, '/');
+    const size_t id_len = slash ? (size_t)(slash - suffix) : strlen(suffix);
 
-    // 1. Full protocol name + Fix/Sn[:Btn]
-    furi_string_printf(out, "%.*s %s", (int)name_len, raw, suffix);
-    if(canvas_string_width(canvas, furi_string_get_cstr(out)) <= max_width) return;
-
-    // 2. Drop optional :Btn, keep full protocol name + Fix/Sn
-    const char* colon = strchr(suffix, ':');
-    const size_t id_len = colon ? (size_t)(colon - suffix) : strlen(suffix);
-    if(colon) {
-        furi_string_printf(out, "%.*s %.*s", (int)name_len, raw, (int)id_len, suffix);
-        if(canvas_string_width(canvas, furi_string_get_cstr(out)) <= max_width) return;
+    // 1. Full protocol name + Fix/Sn (plus custom narrow '/' + Btn if present and fits)
+    furi_string_printf(out, "%.*s %.*s", (int)name_len, raw, (int)id_len, suffix);
+    const size_t base_width = canvas_string_width(canvas, furi_string_get_cstr(out));
+    if(slash && (slash[1] != '\0')) {
+        const char* btn = slash + 1;
+        const size_t btn_width = canvas_string_width(canvas, btn);
+        if(base_width + BTN_SLASH_GAP + BTN_SLASH_W + BTN_SLASH_GAP + btn_width <= max_width) {
+            return btn;
+        }
     }
+
+    // 2. Drop optional /Btn, keep full protocol name + Fix/Sn
+    if(base_width <= max_width) return NULL;
 
     // 3. Trim protocol name with ".." so the full Fix/Sn stays visible (unless full name kept)
     if(trim_name) {
@@ -354,13 +369,14 @@ static void subghz_view_receiver_fit_item_str(
                 nlen--;
             }
             furi_string_printf(out, "%.*s.. %.*s", (int)nlen, raw, (int)id_len, suffix);
-            if(canvas_string_width(canvas, furi_string_get_cstr(out)) <= max_width) return;
+            if(canvas_string_width(canvas, furi_string_get_cstr(out)) <= max_width) return NULL;
         }
     }
 
     // Keep full protocol name and trim the end of Fix/Sn with ".."
     furi_string_printf(out, "%.*s %.*s", (int)name_len, raw, (int)id_len, suffix);
     subghz_view_receiver_fit_width(canvas, out, max_width);
+    return NULL;
 }
 
 void subghz_view_receiver_draw(Canvas* canvas, SubGhzViewReceiverModel* model) {
@@ -409,14 +425,23 @@ void subghz_view_receiver_draw(Canvas* canvas, SubGhzViewReceiverModel* model) {
             } else {
                 canvas_set_color(canvas, ColorBlack);
             }
+            const char* btn = NULL;
             if(draw_time) {
                 subghz_view_receiver_fit_width(canvas, str_buff, max_width);
             } else {
-                subghz_view_receiver_fit_item_str(
+                btn = subghz_view_receiver_fit_item_str(
                     canvas, furi_string_get_cstr(item_menu->item_str), str_buff, max_width);
             }
+            const int32_t text_y = 9 + i * FRAME_HEIGHT;
             canvas_draw_icon(canvas, 4, 2 + i * FRAME_HEIGHT, ReceiverItemIcons[item_menu->type]);
-            canvas_draw_str(canvas, 15, 9 + i * FRAME_HEIGHT, furi_string_get_cstr(str_buff));
+            canvas_draw_str(canvas, 15, text_y, furi_string_get_cstr(str_buff));
+            if(btn) {
+                const int32_t slash_x =
+                    15 + canvas_string_width(canvas, furi_string_get_cstr(str_buff)) +
+                    BTN_SLASH_GAP;
+                subghz_view_receiver_draw_btn_slash(canvas, slash_x, text_y);
+                canvas_draw_str(canvas, slash_x + BTN_SLASH_W + BTN_SLASH_GAP, text_y, btn);
+            }
             furi_string_reset(str_buff);
         }
         if(scrollbar) {

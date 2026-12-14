@@ -26,26 +26,39 @@ void subghz_scene_save_name_on_enter(void* context) {
     DateTime* datetime = subghz->save_datetime_set ? &subghz->save_datetime : NULL;
     subghz->save_datetime_set = false;
     if(!subghz_path_is_file(subghz->file_path)) {
-        SubGhzProtocolDecoderBase* decoder_result = subghz_txrx_get_decoder(subghz->txrx);
+        const bool from_add_manually =
+            scene_manager_get_scene_state(subghz->scene_manager, SubGhzSceneSaveName) !=
+            SubGhzCustomEventManagerNoSet;
+        bool named_with_protocol = false;
 
-        bool skip_dec_is_present = false;
-        if(decoder_result != 0x0) {
-            if(decoder_result != NULL) {
-                if(strlen(decoder_result->protocol->name) != 0 &&
-                   subghz->last_settings->protocol_file_names) {
-                    if(!scene_manager_has_previous_scene(
-                           subghz->scene_manager, SubGhzSceneSetType)) {
-                        name_generator_make_auto_datetime(
-                            file_name_buf,
-                            SUBGHZ_MAX_LEN_NAME,
-                            decoder_result->protocol->name,
-                            datetime);
-                        skip_dec_is_present = true;
-                    }
+        if(subghz->last_settings->protocol_file_names) {
+            if(from_add_manually) {
+                FlipperFormat* fff_data = subghz_txrx_get_fff_data(subghz->txrx);
+                FuriString* proto_name = furi_string_alloc();
+                if(flipper_format_rewind(fff_data) &&
+                   flipper_format_read_string(fff_data, "Protocol", proto_name) &&
+                   !furi_string_empty(proto_name)) {
+                    name_generator_make_auto_datetime(
+                        file_name_buf,
+                        SUBGHZ_MAX_LEN_NAME,
+                        furi_string_get_cstr(proto_name),
+                        datetime);
+                    named_with_protocol = true;
+                }
+                furi_string_free(proto_name);
+            } else {
+                SubGhzProtocolDecoderBase* decoder_result = subghz_txrx_get_decoder(subghz->txrx);
+                if(decoder_result && (strlen(decoder_result->protocol->name) != 0)) {
+                    name_generator_make_auto_datetime(
+                        file_name_buf,
+                        SUBGHZ_MAX_LEN_NAME,
+                        decoder_result->protocol->name,
+                        datetime);
+                    named_with_protocol = true;
                 }
             }
         }
-        if(!skip_dec_is_present) {
+        if(!named_with_protocol) {
             name_generator_make_auto_datetime(file_name_buf, SUBGHZ_MAX_LEN_NAME, NULL, datetime);
         }
         furi_string_set(file_name, file_name_buf);
