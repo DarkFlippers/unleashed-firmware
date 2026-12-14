@@ -36,8 +36,14 @@
 - SubGHz: Show serial and button (`Sn/Btn`) instead of raw key for dynamic protocols and **CAME TWEE** in Read list (with `..` cutoff, `Received at` timestamp, and CAME TWEE burst deduplication)
 - System: Detailed file naming now follows System > Date Format (`DD_MM_YYYY`, `MM_DD_YYYY`, `YYYY_MM_DD`)
 - SubGHz: Add Manually now uses the protocol name prefix when Protocol Names is enabled
+- BadUSB: `DUCKY_LANG` now supports case-insensitive short layout aliases (`us`, `uk`, `de`, `fr`, `es`, `it`, `jp`, etc.), errors on invalid/missing layouts instead of falling back to `en-US`, and no longer rejects non-ASCII `STRING` lines
 ## Other changes
 - NFC: **RPC exit answers once emulation has saved its files (the shadow and .mfc_emulation.log), so a companion app can read them right after** (by @mishamyte | PR #1285)
+- OFW: NFC: emit genuine-NXP CL1 SAK `0x24` for 7-byte UID DESFire tag emulation
+- OFW: NFC CLI: stop pending `raw -k` poller before `field` takes the HAL, preventing a reboot
+- OFW: CLI: reset cursor position after submitting a whitespace-only line
+- OFW: FuriHal: RTC: keep the running second on boot instead of resetting it
+- OFW: FatFs: store `seconds / 2` in `get_fattime()` to fix SD card file modification timestamps
 <br><br>
 
 ----

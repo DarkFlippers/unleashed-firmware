@@ -153,6 +153,9 @@ static bool cli_shell_line_input_cr(CliKeyCombo combo, void* context) {
     FuriString* command = cli_shell_line_get_selected(line);
     furi_string_trim(command);
     if(furi_string_empty(command)) {
+        // the line was empty or whitespace only: move the cursor back to the
+        // start, otherwise the next keystroke is inserted past the end
+        line->line_position = 0;
         cli_shell_line_prompt(line);
         return true;
     }

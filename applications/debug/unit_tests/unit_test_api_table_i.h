@@ -11,6 +11,7 @@
 #include <lfrfid/tools/hitags.h>
 #include <rpc/rpc_i.h>
 #include <flipper.pb.h>
+#include <toolbox/cli/shell/cli_shell_line.h>
 
 static constexpr auto unit_tests_api_table = sort(create_array_t<sym_entry>(
     API_METHOD(resource_manifest_reader_alloc, ResourceManifestReader*, (Storage*)),
@@ -46,4 +47,9 @@ static constexpr auto unit_tests_api_table = sort(create_array_t<sym_entry>(
         xQueueGenericSend,
         BaseType_t,
         (QueueHandle_t, const void* const, TickType_t, const BaseType_t)),
+    API_METHOD(cli_shell_line_alloc, CliShellLine*, (CliShell*)),
+    API_METHOD(cli_shell_line_free, void, (CliShellLine*)),
+    API_METHOD(cli_shell_line_get_editing, FuriString*, (CliShellLine*)),
+    API_METHOD(cli_shell_line_get_line_position, size_t, (CliShellLine*)),
+    API_VARIABLE(cli_shell_line_key_combo_set, CliShellKeyComboSet),
     API_VARIABLE(PB_Main_msg, PB_Main_msg_t)));

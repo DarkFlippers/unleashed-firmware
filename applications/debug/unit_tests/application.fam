@@ -254,6 +254,14 @@ App(
     requires=["unit_tests"],
 )
 
+App(
+    appid="test_cli_shell",
+    sources=["tests/common/*.c", "tests/cli_shell/*.c"],
+    apptype=FlipperAppType.PLUGIN,
+    entry_point="get_api",
+    requires=["unit_tests"],
+)
+
 
 App(
     appid="test_notification",

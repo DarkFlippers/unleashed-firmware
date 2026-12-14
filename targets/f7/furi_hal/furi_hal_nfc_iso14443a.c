@@ -323,6 +323,9 @@ FuriHalNfcError furi_hal_nfc_iso14443a_listener_set_col_res_data(
     pt_memory[11] = atqa[1];
     if(uid_len == 4) {
         pt_memory[12] = sak & ~0x04;
+    } else if(uid_len == 7 && uid[0] == 0x04 && atqa[0] == 0x44 && atqa[1] == 0x03 && sak == 0x20) {
+        // Genuine NXP DESFire emits CL1 SAK 0x24
+        pt_memory[12] = 0x24;
     } else {
         pt_memory[12] = 0x04;
     }
