@@ -358,10 +358,8 @@ static bool
     return true;
 }
 
-static void nero_radio_upload_set_nibble(
-    LevelDuration* upload,
-    size_t bit_offset,
-    uint8_t nibble) {
+static void
+    nero_radio_upload_set_nibble(LevelDuration* upload, size_t bit_offset, uint8_t nibble) {
     const uint32_t te_short = NERO_RADIO_DYN_TE;
     const uint32_t te_long = NERO_RADIO_DYN_TE * 2;
     size_t idx = (49 * 2 + 2) + bit_offset * 2;
@@ -397,9 +395,9 @@ static LevelDuration subghz_protocol_encoder_nero_radio_yield(void* context) {
                 instance->hold_frame = 0;
                 instance->hold_cnt++;
                 nero_radio_upload_set_nibble(instance->encoder.upload, 32, instance->hold_cnt);
-                uint8_t crc_lo = instance->hold_base_crc_lo ^
-                                 (uint8_t)subghz_protocol_blocks_reverse_key(
-                                     instance->hold_cnt, 4);
+                uint8_t crc_lo =
+                    instance->hold_base_crc_lo ^
+                    (uint8_t)subghz_protocol_blocks_reverse_key(instance->hold_cnt, 4);
                 nero_radio_upload_set_nibble(instance->encoder.upload, 44, crc_lo);
                 ret.duration += NERO_RADIO_HOLD_STEP_GAP_EXTRA_US;
             }
@@ -441,8 +439,7 @@ static bool
     if((uint16_t)(data56 & 0xFFFF) == subghz_protocol_nero_radio_crc16(data56)) {
         uint64_t tx56 = data56 & ~(0xFULL << 20);
         tx56 = (tx56 & ~0xFFFFULL) | subghz_protocol_nero_radio_crc16(tx56);
-        tx_data = (tx56 << trail_shift) |
-                  (instance->generic.data & ((1ULL << trail_shift) - 1));
+        tx_data = (tx56 << trail_shift) | (instance->generic.data & ((1ULL << trail_shift) - 1));
         instance->hold_enabled = true;
         instance->hold_cnt = 0;
         instance->hold_frame = 0;
@@ -541,16 +538,15 @@ SubGhzProtocolStatus
                 uint64_t data56 = instance->generic.data >> trail_shift;
                 data56 = (data56 & ~(0xFFULL << 24)) | ((uint64_t)btn << 24);
                 data56 = (data56 & ~0xFFFFULL) | subghz_protocol_nero_radio_crc16(data56);
-                instance->generic.data =
-                    (data56 << trail_shift) |
-                    (instance->generic.data & ((1ULL << trail_shift) - 1));
+                instance->generic.data = (data56 << trail_shift) |
+                                         (instance->generic.data & ((1ULL << trail_shift) - 1));
                 instance->generic.btn = btn;
 
                 if(flipper_format_rewind(flipper_format)) {
                     uint8_t key_data[sizeof(uint64_t)] = {0};
                     for(size_t i = 0; i < sizeof(uint64_t); i++) {
-                        key_data[sizeof(uint64_t) - i - 1] =
-                            (instance->generic.data >> (i * 8)) & 0xFF;
+                        key_data[sizeof(uint64_t) - i - 1] = (instance->generic.data >> (i * 8)) &
+                                                             0xFF;
                     }
                     flipper_format_update_hex(flipper_format, "Key", key_data, sizeof(uint64_t));
                 }
