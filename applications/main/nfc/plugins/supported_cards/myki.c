@@ -60,7 +60,7 @@ static bool myki_parse(const NfcDevice* device, FuriString* parsed_data) {
             break;
 
         const MfDesfireFileData* file_data = mf_desfire_get_file_data(app, &myki_file_id);
-        if(file_data == NULL) break;
+        if(file_data == NULL || simple_array_get_count(file_data->data) < sizeof(MykiFile)) break;
 
         const MykiFile* myki_file = simple_array_cget_data(file_data->data);
 
