@@ -1016,15 +1016,17 @@ void subghz_scene_set_type_fill_generation_infos(GenInfo* infos_dest, SetType ty
             .ppa.btn = 0x01,
             .ppa.cnt = 0x01};
         break;
-    case SetTypePPAStatic:
+    case SetTypeHoltekHT6P20B:
         gen_info = (GenInfo){
             .type = GenData,
             .mod = "AM650",
             .freq = 433920000,
-            .data.name = SUBGHZ_PROTOCOL_PPA_NAME,
-            .data.key = ((key & SUBGHZ_PROTOCOL_PPA_SERIAL_MASK) << 6) | 0x15,
+            .data.name = SUBGHZ_PROTOCOL_HOLTEK_HT6P20B_NAME,
+            .data.key = ((key & SUBGHZ_PROTOCOL_HOLTEK_HT6P20B_SERIAL_MASK) << 6) | 0x15,
             .data.bits = 28,
-            .data.te = 0};
+            .data.te = 500,
+            .data.te_min = 270,
+            .data.te_max = 700};
         break;
     default:
         furi_crash("Not implemented");

@@ -68,6 +68,7 @@ const SubGhzProtocol* const subghz_protocol_registry_items[] = {
     &subghz_protocol_proteco,
     &subghz_protocol_belkorn,
     &subghz_protocol_ppa,
+    &subghz_protocol_holtek_ht6p20b,
 };
 
 const SubGhzProtocolRegistry subghz_protocol_registry = {

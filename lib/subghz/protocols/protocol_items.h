@@ -68,3 +68,4 @@
 #include "proteco.h"
 #include "belkorn.h"
 #include "ppa.h"
+#include "holtek_ht6p20b.h"

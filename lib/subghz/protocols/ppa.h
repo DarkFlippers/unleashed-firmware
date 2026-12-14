@@ -71,11 +71,3 @@ SubGhzProtocolStatus
  * @param output Resulting description
  */
 void subghz_protocol_decoder_ppa_get_string(void* context, FuriString* output);
-
-/**
- * Type of the signal just decoded: 28-bit fixed frames report static, 56-bit paired
- * slow+fast bursts report dynamic.
- * @param context Pointer to a SubGhzProtocolDecoderPPA instance
- * @return Type of this signal
- */
-SubGhzProtocolType subghz_protocol_decoder_ppa_get_type(void* context);

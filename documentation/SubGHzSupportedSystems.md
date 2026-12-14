@@ -56,7 +56,7 @@ That list is only for default SubGHz app, apps like *Weather Station* have their
 - Nice O-Code `433.92MHz` `AM650` (52, 72, 112 bits, Dynamic) - (Nice FloR-S keyed by a 16 bit installer code; use `Nice O-Code` app, it recovers the key from 4+ captures. see [SubGHzRemoteProg.md](/documentation/SubGHzRemoteProg.md#nice-o-code) for the certificate, enrolment paths and receiver LED codes)
 - Nice One `433.92MHz` `AM650` (72 bits, Dynamic)
 - Nord ICE `433.92MHz` `AM650` (33 bits, Static)
-- PPA `433.92MHz` `AM650` (28-bit static / 56-bit dynamic) - Add Manually: **PPA**
+- PPA `433.92MHz` `AM650` (56 bits, Dynamic; 28-bit static remotes use **Holtek HT6P20B**) - Add Manually: **PPA**
 - Prastel `433.92MHz, 868MHz` `AM650` (25 bits, Static)
 - Prastel `433.92MHz, 868MHz` `AM650` (42 bits, Dynamic) - (CAME line coding; the 42 bit frame is a scrambled serial + counter, not a fixed code) (4 buttons, custom button map unverified)
 - Proteco MOVER `433.92MHz` `AM650` (24 bits, Static) (TX3) - Add Manually: **Proteco 433MHz**
@@ -93,6 +93,7 @@ That list is only for default SubGHz app, apps like *Weather Station* have their
 - Hay21 `433.92MHz` `AM650` (21 bits, Dynamic)
 - Holtek `AM650` (40 bits, Static)
 - Holtek HT12X `AM650` (12 bits, Static)
+- Holtek HT6P20B `315MHz, 433.92MHz` `AM650` (28 bits, Static; also covers PPA Static) - Add Manually: **Holtek HT6P20B**
 - KeyFinder `433.92MHz` `AM650` (24 bits, Static)
 - KeyFinder2 `433.92MHz` `AM650` (11 bits, Static) (second fob variant, frame is btn(3) + 10011 + btn(3), the button code sent twice and no serial, frames run back to back with no gap; button colour is shown but comes from one fob only)
 - Princeton (PT2262, PT****) `315MHz, 433.92MHz, Any other frequency` `AM650` (24 bits, Static)

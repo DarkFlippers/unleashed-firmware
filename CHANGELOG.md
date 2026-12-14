@@ -3,7 +3,7 @@
 - Apps: Build tag (**13dec2026**) - **Check out more Apps updates and fixes by following** [this link](https://github.com/xMasterX/all-the-plugins/commits/dev)
 - GUI: Add reusable `WheelInput` big-digit numeric picker module to firmware API
 - SubGHz: Add manual frequency entry in Read Config (Debug) and frequency/modulation editing in Signal Settings
-- SubGHz: Add **PPA** and **PPA Static** protocols with Add Manually support (28-bit static / 56-bit dynamic)
+- SubGHz: Add **PPA** protocol with Add Manually support (56-bit dynamic)
 - SubGHz: Add Manually: add **KL: Pecinin**, **KL: Rosh** and **KL: Rossi** (moved to Gate Openers in the supported systems list)
 - SubGHz: Add Manually: **Security+2.0** no longer reports success when the key could not be created
 - SubGHz: Add Manually: key generators no longer crash if the protocol transmitter can't be created, and no longer leave a freed transmitter behind (by @kwaadrat | PR #1251 | Fixes #1160)
@@ -33,6 +33,7 @@
 - SubGHz: Restore configured Read frequency and modulation when returning from signal info screen
 - SubGHz: Show signal number before received time in Read list (`1. 15:00:01`)
 - SubGHz: Switch between Read list signals with Up/Down in signal info screen
+- SubGHz: Add **Holtek HT6P20B** 28-bit static protocol (also covers PPA Static) with custom buttons and Add Manually support
 ## Other changes
 - NFC: **RPC exit answers once emulation has saved its files (the shadow and .mfc_emulation.log), so a companion app can read them right after** (by @mishamyte | PR #1285)
 <br><br>
