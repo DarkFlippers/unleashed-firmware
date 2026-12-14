@@ -14,7 +14,7 @@
 
 // #define SUBGHZ_RAW_THRESHOLD_MIN (-90.0f)
 
-#define FLIP_TIMEOUT (500)
+#define FLIP_TIMEOUT (650)
 
 // Counter sits right aligned, never left of where the old "NN/NN" one started
 #define HISTORY_STAT_X_2DIGIT 105
@@ -253,7 +253,7 @@ void subghz_view_receiver_set_radio_device_type(
 
 static void subghz_view_receiver_draw_frame(Canvas* canvas, uint16_t idx, bool scrollbar) {
     canvas_set_color(canvas, ColorBlack);
-    canvas_draw_box(canvas, 0, 0 + idx * FRAME_HEIGHT, scrollbar ? 122 : 127, FRAME_HEIGHT);
+    canvas_draw_box(canvas, 0, 0 + idx * FRAME_HEIGHT, scrollbar ? 123 : 127, FRAME_HEIGHT);
 
     canvas_set_color(canvas, ColorWhite);
     canvas_draw_dot(canvas, 0, 0 + idx * FRAME_HEIGHT);
@@ -261,8 +261,8 @@ static void subghz_view_receiver_draw_frame(Canvas* canvas, uint16_t idx, bool s
     canvas_draw_dot(canvas, 0, (0 + idx * FRAME_HEIGHT) + 1);
 
     canvas_draw_dot(canvas, 0, (0 + idx * FRAME_HEIGHT) + 11);
-    canvas_draw_dot(canvas, scrollbar ? 121 : 126, 0 + idx * FRAME_HEIGHT);
-    canvas_draw_dot(canvas, scrollbar ? 121 : 126, (0 + idx * FRAME_HEIGHT) + 11);
+    canvas_draw_dot(canvas, scrollbar ? 122 : 126, 0 + idx * FRAME_HEIGHT);
+    canvas_draw_dot(canvas, scrollbar ? 122 : 126, (0 + idx * FRAME_HEIGHT) + 11);
 }
 
 static void subghz_view_rssi_draw(Canvas* canvas, SubGhzViewReceiverModel* model) {
@@ -299,6 +299,70 @@ static void
     }
 }
 
+static void subghz_view_receiver_fit_width(Canvas* canvas, FuriString* str, size_t max_width) {
+    if(canvas_string_width(canvas, furi_string_get_cstr(str)) <= max_width) return;
+
+    size_t len = furi_string_size(str);
+    while(len > 0) {
+        len--;
+        furi_string_left(str, len);
+        furi_string_cat_str(str, "..");
+        if(canvas_string_width(canvas, furi_string_get_cstr(str)) <= max_width) return;
+        furi_string_left(str, len);
+    }
+    furi_string_set_str(str, "..");
+}
+
+static bool subghz_view_receiver_is_trim_punct(char c) {
+    return (c == ' ') || (c == '.') || (c == '-') || (c == '_');
+}
+
+static void subghz_view_receiver_fit_item_str(
+    Canvas* canvas,
+    const char* raw,
+    FuriString* out,
+    size_t max_width) {
+    const char* sep = strpbrk(raw, "\t\v");
+    if(!sep) {
+        furi_string_set_str(out, raw);
+        subghz_view_receiver_fit_width(canvas, out, max_width);
+        return;
+    }
+
+    const bool trim_name = (*sep == '\t');
+    const size_t name_len = (size_t)(sep - raw);
+    const char* suffix = sep + 1;
+
+    // 1. Full protocol name + Fix/Sn[:Btn]
+    furi_string_printf(out, "%.*s %s", (int)name_len, raw, suffix);
+    if(canvas_string_width(canvas, furi_string_get_cstr(out)) <= max_width) return;
+
+    // 2. Drop optional :Btn, keep full protocol name + Fix/Sn
+    const char* colon = strchr(suffix, ':');
+    const size_t id_len = colon ? (size_t)(colon - suffix) : strlen(suffix);
+    if(colon) {
+        furi_string_printf(out, "%.*s %.*s", (int)name_len, raw, (int)id_len, suffix);
+        if(canvas_string_width(canvas, furi_string_get_cstr(out)) <= max_width) return;
+    }
+
+    // 3. Trim protocol name with ".." so the full Fix/Sn stays visible (unless full name kept)
+    if(trim_name) {
+        size_t nlen = name_len;
+        while(nlen > 2) {
+            nlen--;
+            while((nlen > 2) && subghz_view_receiver_is_trim_punct(raw[nlen - 1])) {
+                nlen--;
+            }
+            furi_string_printf(out, "%.*s.. %.*s", (int)nlen, raw, (int)id_len, suffix);
+            if(canvas_string_width(canvas, furi_string_get_cstr(out)) <= max_width) return;
+        }
+    }
+
+    // Keep full protocol name and trim the end of Fix/Sn with ".."
+    furi_string_printf(out, "%.*s %.*s", (int)name_len, raw, (int)id_len, suffix);
+    subghz_view_receiver_fit_width(canvas, out, max_width);
+}
+
 void subghz_view_receiver_draw(Canvas* canvas, SubGhzViewReceiverModel* model) {
     canvas_clear(canvas);
     canvas_set_color(canvas, ColorBlack);
@@ -328,21 +392,29 @@ void subghz_view_receiver_draw(Canvas* canvas, SubGhzViewReceiverModel* model) {
             if(item_menu->type == 0) {
                 break;
             }
-            furi_string_set(str_buff, item_menu->item_str);
+            const size_t max_width = scrollbar ? MAX_LEN_PX - 4 : MAX_LEN_PX;
+            bool draw_time = false;
             if(model->idx == idx) {
                 subghz_view_receiver_draw_frame(canvas, i, scrollbar);
                 if(model->show_time) {
                     // Show signal number and time of signal one moment
                     furi_string_printf(
                         str_buff,
-                        "%u. %s",
+                        "%u. %s %s",
                         (unsigned int)(idx + 1),
+                        (idx < 99) ? "Received at" : "Received",
                         furi_string_get_cstr(item_menu->time));
+                    draw_time = true;
                 }
             } else {
                 canvas_set_color(canvas, ColorBlack);
             }
-            elements_string_fit_width(canvas, str_buff, scrollbar ? MAX_LEN_PX - 7 : MAX_LEN_PX);
+            if(draw_time) {
+                subghz_view_receiver_fit_width(canvas, str_buff, max_width);
+            } else {
+                subghz_view_receiver_fit_item_str(
+                    canvas, furi_string_get_cstr(item_menu->item_str), str_buff, max_width);
+            }
             canvas_draw_icon(canvas, 4, 2 + i * FRAME_HEIGHT, ReceiverItemIcons[item_menu->type]);
             canvas_draw_str(canvas, 15, 9 + i * FRAME_HEIGHT, furi_string_get_cstr(str_buff));
             furi_string_reset(str_buff);

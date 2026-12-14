@@ -34,6 +34,7 @@
 - SubGHz: Show signal number before received time in Read list (`1. 15:00:01`)
 - SubGHz: Switch between Read list signals with Up/Down in signal info screen
 - SubGHz: Add **Holtek HT6P20B** 28-bit static protocol (also covers PPA Static) with custom buttons and Add Manually support
+- SubGHz: Show serial and button (`Sn:Btn`) instead of raw key for dynamic protocols and **CAME TWEE** in Read list (with `..` cutoff, `Received at` timestamp, and CAME TWEE burst deduplication)
 ## Other changes
 - NFC: **RPC exit answers once emulation has saved its files (the shadow and .mfc_emulation.log), so a companion app can read them right after** (by @mishamyte | PR #1285)
 <br><br>

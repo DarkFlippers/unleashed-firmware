@@ -91,6 +91,8 @@ typedef enum {
     CameTweeDecoderStepDecoderData,
 } CameTweeDecoderStep;
 
+static uint8_t subghz_protocol_decoder_came_twee_get_hash_data(void* context);
+
 const SubGhzProtocolDecoder subghz_protocol_came_twee_decoder = {
     .alloc = subghz_protocol_decoder_came_twee_alloc,
     .free = subghz_protocol_decoder_common_free,
@@ -98,7 +100,7 @@ const SubGhzProtocolDecoder subghz_protocol_came_twee_decoder = {
     .feed = subghz_protocol_decoder_came_twee_feed,
     .reset = subghz_protocol_decoder_came_twee_reset,
 
-    .get_hash_data = subghz_protocol_decoder_common_get_hash_data,
+    .get_hash_data = subghz_protocol_decoder_came_twee_get_hash_data,
     .serialize = subghz_protocol_decoder_common_serialize,
     .deserialize = subghz_protocol_decoder_came_twee_deserialize,
     .get_string = subghz_protocol_decoder_came_twee_get_string,
@@ -436,6 +438,15 @@ void subghz_protocol_decoder_came_twee_feed(void* context, bool level, uint32_t 
     }
 }
 
+/* The parcel counter counts down 0xE..0x0 while held, changing every raw frame in one
+ * burst. Decode first and hash the invariant decrypted serial so one press logs once. */
+static uint8_t subghz_protocol_decoder_came_twee_get_hash_data(void* context) {
+    furi_assert(context);
+    SubGhzProtocolDecoderCameTwee* instance = context;
+    subghz_protocol_came_twee_remote_controller(&instance->generic);
+    return subghz_protocol_decoder_common_get_hash_data_serial(context);
+}
+
 SubGhzProtocolStatus
     subghz_protocol_decoder_came_twee_deserialize(void* context, FlipperFormat* flipper_format) {
     furi_assert(context);
@@ -463,12 +474,13 @@ void subghz_protocol_decoder_came_twee_get_string(void* context, FuriString* out
         output,
         "%s %db\r\n"
         "Key:0x%lX%08lX\r\n"
-        "Btn:%X\r\n"
+        "Sn:%03lX Btn:%X\r\n"
         "DIP:" DIP_PATTERN "\r\n",
         instance->generic.protocol_name,
         instance->generic.data_count_bit,
         code_found_hi,
         code_found_lo,
+        instance->generic.cnt,
         instance->generic.btn,
         CNT_TO_DIP(instance->generic.cnt));
 }

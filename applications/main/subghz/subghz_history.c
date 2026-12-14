@@ -1,6 +1,9 @@
 #include "subghz_history.h"
 #include <lib/subghz/receiver.h>
+#include <lib/subghz/blocks/custom_btn.h>
+#include <lib/subghz/protocols/alutech_at_4n.h>
 #include <lib/subghz/protocols/came.h>
+#include <lib/subghz/protocols/came_twee.h>
 #include <lib/subghz/protocols/faac_slh.h>
 #include <lib/subghz/protocols/keeloq.h>
 #include <lib/subghz/protocols/nice_flor_s.h>
@@ -232,7 +235,7 @@ void subghz_history_get_text_item_menu(SubGhzHistory* instance, FuriString* outp
 void subghz_history_get_time_item_menu(SubGhzHistory* instance, FuriString* output, uint16_t idx) {
     SubGhzHistoryItem* item = SubGhzHistoryItemArray_get(instance->history->data, idx);
     DateTime* t = &item->datetime;
-    furi_string_printf(output, "%.2d:%.2d:%.2d ", t->hour, t->minute, t->second);
+    furi_string_printf(output, "%.2d:%.2d:%.2d", t->hour, t->minute, t->second);
 }
 
 /* Several decoders carry more than one remote family, and each names the one it just decoded
@@ -274,6 +277,100 @@ static void subghz_history_name_variant(
         furi_string_set_str(
             name, subghz_protocol_nice_flor_s_get_variant_name((uint16_t)bits, o_code));
     }
+}
+
+static bool subghz_history_is_hex(char c) {
+    return (c >= '0' && c <= '9') || (c >= 'A' && c <= 'F') || (c >= 'a' && c <= 'f');
+}
+
+// Find "<key>[0x]<HEX>" bounded by whitespace/EOL (skips words like "Btn:left" or "Cnt:????")
+static bool subghz_history_find_hex(
+    const char* text,
+    const char* key,
+    const char** start_out,
+    size_t* len_out) {
+    const size_t klen = strlen(key);
+    const char* p = text;
+    while((p = strstr(p, key)) != NULL) {
+        if((p == text) || (p[-1] == ' ') || (p[-1] == '\n') || (p[-1] == '\r')) {
+            const char* v = p + klen;
+            if((v[0] == '0') && ((v[1] == 'x') || (v[1] == 'X'))) v += 2;
+            const char* end = v;
+            while(subghz_history_is_hex(*end)) {
+                end++;
+            }
+            if((end > v) &&
+               ((*end == '\0') || (*end == ' ') || (*end == '\r') || (*end == '\n'))) {
+                *start_out = v;
+                *len_out = (size_t)(end - v);
+                return true;
+            }
+        }
+        p += klen;
+    }
+    return false;
+}
+
+static bool subghz_history_all_zeros(const char* s, size_t len) {
+    for(size_t i = 0; i < len; i++) {
+        if(s[i] != '0') return false;
+    }
+    return true;
+}
+
+static bool subghz_history_format_dynamic_item(
+    SubGhzProtocolDecoderBase* decoder_base,
+    FuriString* scratch,
+    const char* display_name,
+    FuriString* out_item) {
+    furi_string_reset(scratch);
+    if(!subghz_protocol_decoder_base_get_string(decoder_base, scratch)) return false;
+    subghz_custom_btns_reset();
+
+    const char* text = furi_string_get_cstr(scratch);
+    const char* id = NULL;
+    size_t id_len = 0;
+    bool from_fix = false;
+
+    if(!subghz_history_find_hex(text, "Sn:", &id, &id_len) &&
+       !subghz_history_find_hex(text, "Serial:", &id, &id_len) &&
+       !subghz_history_find_hex(text, "Id:", &id, &id_len)) {
+        if(!subghz_history_find_hex(text, "Fix:", &id, &id_len)) return false;
+        from_fix = true;
+    }
+
+    const char* proto = decoder_base->protocol->name;
+    // KeeLoq's Fix is 4-bit btn + 28-bit serial; strip the button nibble to show actual Sn
+    if(from_fix && (id_len == 8) && !strcmp(proto, SUBGHZ_PROTOCOL_KEELOQ_NAME)) {
+        id++;
+        id_len--;
+    }
+
+    const char* btn = NULL;
+    size_t btn_len = 0;
+    if(!subghz_history_find_hex(text, "Btn:", &btn, &btn_len)) {
+        subghz_history_find_hex(text, "SwID:", &btn, &btn_len);
+    }
+
+    // Missing rainbow table/keystore causes decoders to zero both Sn and Btn; fall back to Key
+    if(subghz_history_all_zeros(id, id_len) && (!btn || subghz_history_all_zeros(btn, btn_len))) {
+        return false;
+    }
+
+    while(btn && (btn_len > 1) && (*btn == '0')) {
+        btn++;
+        btn_len--;
+    }
+
+    // \t lets receiver trim protocol name to keep Sn whole; \v keeps full name (Alutech AT-4N)
+    const char sep = (!strcmp(proto, SUBGHZ_PROTOCOL_ALUTECH_AT_4N_NAME)) ? '\v' : '\t';
+    if(btn) {
+        furi_string_printf(
+            out_item, "%s%c%.*s:%.*s", display_name, sep, (int)id_len, id, (int)btn_len, btn);
+    } else {
+        furi_string_printf(out_item, "%s%c%.*s", display_name, sep, (int)id_len, id);
+    }
+    return true;
 }
 
 bool subghz_history_add_to_history(
@@ -357,7 +454,13 @@ bool subghz_history_add_to_history(
         }
         subghz_history_name_variant(
             instance->tmp_string, item->flipper_string, decoder_base, text);
-        if(data != 0) {
+        const bool show_sn = (item->type == SubGhzProtocolTypeDynamic) ||
+                             !strcmp(decoder_base->protocol->name, SUBGHZ_PROTOCOL_CAME_TWEE_NAME);
+        if(show_sn &&
+           subghz_history_format_dynamic_item(
+               decoder_base, text, furi_string_get_cstr(instance->tmp_string), item->item_str)) {
+            // Formatted as protocol name + Sn[:Btn]
+        } else if(data != 0) {
             if(!(uint32_t)(data >> 32)) {
                 furi_string_printf(
                     item->item_str,
