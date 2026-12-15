@@ -41,6 +41,7 @@ The file stores a single RFID key of the type defined by the `Key type` paramete
 | HIDProx     | Generic HIDProx   |
 | HIDExt      | Generic HIDExt    |
 | Pyramid     | Farpointe Pyramid |
+| PyramidExt  | Farpointe Pyramid, formats other than 26 bit |
 | Viking      | Viking            |
 | Jablotron   | Jablotron         |
 | Paradox     | Paradox           |
