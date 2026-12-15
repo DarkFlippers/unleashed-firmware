@@ -143,6 +143,7 @@ struct Sim800App {
     Sim800SaveTarget save_target;
     bool call_incoming;
     bool number_saved;
+    bool direct_entry; //!< launched directly into a .phone entry from Archive/Favorites
     bool preset_is_new;
     uint32_t pending_baud; // rate the Set module baud screen is moving to
     // popup_set_text keeps the pointer it is handed, so popup strings cannot live on a stack
@@ -187,7 +188,7 @@ void sim800_app_apply_audio(Sim800App* app);
 bool sim800_sms_plugin_load(Sim800App* app);
 void sim800_sms_plugin_unload(Sim800App* app);
 
-/** Ask where the message body comes from, or go straight to the keyboard if nothing is saved. */
+/** Ask whether to type a new message or pick a saved SMS preset. */
 void sim800_sms_compose(Sim800App* app);
 
 /** Ask where the number comes from, or go straight to the keyboard if the phonebook is empty. */

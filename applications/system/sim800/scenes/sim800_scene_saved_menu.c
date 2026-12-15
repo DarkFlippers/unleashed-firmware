@@ -32,6 +32,11 @@ void sim800_scene_saved_menu_on_enter(void* context) {
     sim800_entry_view_set_entry(
         app->entry_view, furi_string_get_cstr(app->entry_name), furi_string_get_cstr(app->number));
     sim800_entry_view_set_redial(app->entry_view, app->redial);
+    sim800_entry_view_set_editable(app->entry_view, !app->direct_entry);
+    sim800_entry_view_set_rssi(app->entry_view, app->net_rssi);
+    if(furi_string_size(app->net_operator) > 0) {
+        sim800_entry_view_set_operator(app->entry_view, furi_string_get_cstr(app->net_operator));
+    }
 
     view_dispatcher_switch_to_view(app->view_dispatcher, Sim800ViewEntry);
     sim800_task_start(app, sim800_saved_menu_task);
@@ -61,7 +66,9 @@ bool sim800_scene_saved_menu_on_event(void* context, SceneManagerEvent event) {
         return true;
 
     case Sim800CustomEventButtonRight:
-        scene_manager_next_scene(app->scene_manager, Sim800SceneEntryEdit);
+        if(!app->direct_entry) {
+            scene_manager_next_scene(app->scene_manager, Sim800SceneEntryEdit);
+        }
         return true;
 
     default:
