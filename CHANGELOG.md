@@ -45,6 +45,7 @@
 - OFW: CLI: reset cursor position after submitting a whitespace-only line
 - OFW: FuriHal: RTC: keep the running second on boot instead of resetting it
 - OFW: FatFs: store `seconds / 2` in `get_fattime()` to fix SD card file modification timestamps
+- OFW: LFRFID: add `PyramidExt` protocol for non-26-bit Pyramid cards
 <br><br>
 
 ----
