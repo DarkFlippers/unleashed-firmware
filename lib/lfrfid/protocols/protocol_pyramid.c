@@ -32,7 +32,7 @@ typedef struct {
     ProtocolPyramidDecoder decoder;
     ProtocolPyramidEncoder encoder;
     uint8_t encoded_data[PYRAMID_ENCODED_DATA_SIZE];
-    uint8_t data[PYRAMID_DECODED_DATA_SIZE];
+    uint8_t data[PYRAMID_DATA_SIZE];
 } ProtocolPyramid;
 
 ProtocolPyramid* protocol_pyramid_alloc(void) {
@@ -280,4 +280,96 @@ const ProtocolBase protocol_pyramid = {
     .render_data = (ProtocolRenderData)protocol_pyramid_render_data,
     .render_brief_data = (ProtocolRenderData)protocol_pyramid_render_data,
     .write_data = (ProtocolWriteData)protocol_pyramid_write_data,
+};
+
+// Extended variant: keeps the 13 data bytes as they are on the card, for formats other than 26 bit
+
+static bool protocol_pyramid_ext_can_be_decoded(const uint8_t* data) {
+    // 16 bit preamble, here and at the start of the next frame
+    if(bit_lib_get_bits_16(data, 0, 16) != 1 || bit_lib_get_bits_16(data, 128, 16) != 1) {
+        return false;
+    }
+
+    return bit_lib_crc8(&data[2], PYRAMID_DATA_SIZE, 0x31, 0x00, true, true, 0x00) == data[15];
+}
+
+bool protocol_pyramid_ext_decoder_feed(ProtocolPyramid* protocol, bool level, uint32_t duration) {
+    bool value;
+    uint32_t count;
+    bool result = false;
+
+    fsk_demod_feed(protocol->decoder.fsk_demod, level, duration, &value, &count);
+    for(size_t i = 0; i < count; i++) {
+        bit_lib_push_bit(protocol->encoded_data, PYRAMID_ENCODED_DATA_SIZE, value);
+        if(protocol_pyramid_ext_can_be_decoded(protocol->encoded_data)) {
+            memcpy(protocol->data, &protocol->encoded_data[2], PYRAMID_DATA_SIZE);
+            result = true;
+        }
+    }
+
+    return result;
+}
+
+bool protocol_pyramid_ext_encoder_start(ProtocolPyramid* protocol) {
+    protocol->encoder.encoded_index = 0;
+    protocol->encoder.pulse = 0;
+
+    memset(protocol->encoded_data, 0, sizeof(protocol->encoded_data));
+    protocol->encoded_data[1] = 1;
+    memcpy(&protocol->encoded_data[2], protocol->data, PYRAMID_DATA_SIZE);
+    protocol->encoded_data[15] =
+        bit_lib_crc8(protocol->data, PYRAMID_DATA_SIZE, 0x31, 0x00, true, true, 0x00);
+
+    return true;
+}
+
+bool protocol_pyramid_ext_write_data(ProtocolPyramid* protocol, void* data) {
+    LFRFIDWriteRequest* request = (LFRFIDWriteRequest*)data;
+    bool result = false;
+
+    protocol_pyramid_ext_encoder_start(protocol);
+
+    if(request->write_type == LFRFIDWriteTypeT5577) {
+        request->t5577.block[0] = LFRFID_T5577_MODULATION_FSK2a | LFRFID_T5577_BITRATE_RF_50 |
+                                  (4 << LFRFID_T5577_MAXBLOCK_SHIFT);
+        request->t5577.block[1] = bit_lib_get_bits_32(protocol->encoded_data, 0, 32);
+        request->t5577.block[2] = bit_lib_get_bits_32(protocol->encoded_data, 32, 32);
+        request->t5577.block[3] = bit_lib_get_bits_32(protocol->encoded_data, 64, 32);
+        request->t5577.block[4] = bit_lib_get_bits_32(protocol->encoded_data, 96, 32);
+        request->t5577.blocks_to_write = 5;
+        result = true;
+    }
+    return result;
+}
+
+void protocol_pyramid_ext_render_data(ProtocolPyramid* protocol, FuriString* result) {
+    furi_string_set(result, "Data:");
+    for(size_t i = 0; i < PYRAMID_DATA_SIZE; i++) {
+        if(i == 0 || i == 7) furi_string_cat(result, "\n");
+        furi_string_cat_printf(result, "%02X", protocol->data[i]);
+    }
+}
+
+const ProtocolBase protocol_pyramid_ext = {
+    .name = "PyramidExt",
+    .manufacturer = "Farpointe",
+    .data_size = PYRAMID_DATA_SIZE,
+    .features = LFRFIDFeatureASK,
+    .validate_count = 3,
+    .alloc = (ProtocolAlloc)protocol_pyramid_alloc,
+    .free = (ProtocolFree)protocol_pyramid_free,
+    .get_data = (ProtocolGetData)protocol_pyramid_get_data,
+    .decoder =
+        {
+            .start = (ProtocolDecoderStart)protocol_pyramid_decoder_start,
+            .feed = (ProtocolDecoderFeed)protocol_pyramid_ext_decoder_feed,
+        },
+    .encoder =
+        {
+            .start = (ProtocolEncoderStart)protocol_pyramid_ext_encoder_start,
+            .yield = (ProtocolEncoderYield)protocol_pyramid_encoder_yield,
+        },
+    .render_data = (ProtocolRenderData)protocol_pyramid_ext_render_data,
+    .render_brief_data = (ProtocolRenderData)protocol_pyramid_ext_render_data,
+    .write_data = (ProtocolWriteData)protocol_pyramid_ext_write_data,
 };
