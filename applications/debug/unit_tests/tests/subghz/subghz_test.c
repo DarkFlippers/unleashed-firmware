@@ -940,6 +940,57 @@ MU_TEST(subghz_encoder_marantec24_test) {
         "Test encoder " SUBGHZ_PROTOCOL_MARANTEC24_NAME " error\r\n");
 }
 
+static SubGhzProtocolStatus
+    subghz_bin_raw_encoder_load(SubGhzTransmitter* transmitter, uint8_t byte, uint32_t bit_count) {
+    size_t byte_count = (bit_count + 7) / 8;
+    uint8_t* data = malloc(byte_count);
+    memset(data, byte, byte_count);
+    uint32_t te = 400;
+
+    FlipperFormat* flipper_format = flipper_format_string_alloc();
+    flipper_format_write_header_cstr(flipper_format, "Flipper SubGhz Key File", 1);
+    flipper_format_write_string_cstr(flipper_format, "Protocol", SUBGHZ_PROTOCOL_BIN_RAW_NAME);
+    flipper_format_write_uint32(flipper_format, "Bit", &bit_count, 1);
+    flipper_format_write_uint32(flipper_format, "TE", &te, 1);
+    flipper_format_write_uint32(flipper_format, "Bit_RAW", &bit_count, 1);
+    flipper_format_write_hex(flipper_format, "Data_RAW", data, byte_count);
+    flipper_format_rewind(flipper_format);
+
+    SubGhzProtocolStatus status = subghz_transmitter_deserialize(transmitter, flipper_format);
+    flipper_format_free(flipper_format);
+    free(data);
+    return status;
+}
+
+MU_TEST(subghz_encoder_bin_raw_upload_size_test) {
+    SubGhzTransmitter* transmitter =
+        subghz_transmitter_alloc_init(environment_handler, SUBGHZ_PROTOCOL_BIN_RAW_NAME);
+
+    // Load a short signal first, then a longer one into the same transmitter
+    SubGhzProtocolStatus short_status = subghz_bin_raw_encoder_load(transmitter, 0xF0, 16 * 8);
+    SubGhzProtocolStatus long_status = subghz_bin_raw_encoder_load(transmitter, 0x55, 256 * 8);
+    // 0xAA changes level at every bit: one upload entry per bit, the buffer holds 2560
+    SubGhzProtocolStatus full_status = subghz_bin_raw_encoder_load(transmitter, 0xAA, 2560);
+    SubGhzProtocolStatus overflow_status = subghz_bin_raw_encoder_load(transmitter, 0xAA, 2561);
+    SubGhzProtocolStatus dense_status = subghz_bin_raw_encoder_load(transmitter, 0x5A, 512 * 8);
+
+    subghz_transmitter_free(transmitter);
+
+    mu_assert(short_status == SubGhzProtocolStatusOk, "BinRAW: short signal not loaded\r\n");
+    mu_assert(
+        long_status == SubGhzProtocolStatusOk,
+        "BinRAW: longer signal not loaded after a short one\r\n");
+    mu_assert(
+        full_status == SubGhzProtocolStatusOk,
+        "BinRAW: signal that fills the upload buffer not loaded\r\n");
+    mu_assert(
+        overflow_status != SubGhzProtocolStatusOk,
+        "BinRAW: signal one entry larger than the upload buffer loaded\r\n");
+    mu_assert(
+        dense_status != SubGhzProtocolStatusOk,
+        "BinRAW: signal larger than the upload buffer loaded\r\n");
+}
+
 MU_TEST(subghz_encoder_elplast_test) {
     mu_assert(
         subghz_encoder_test(EXT_PATH("unit_tests/subghz/elplast.sub")),
@@ -955,6 +1006,7 @@ MU_TEST_SUITE(subghz) {
     MU_RUN_TEST(subghz_keystore_test);
 
     MU_RUN_TEST(subghz_hal_async_tx_test);
+    MU_RUN_TEST(subghz_encoder_bin_raw_upload_size_test);
 
     MU_RUN_TEST(subghz_decoder_came_atomo_test);
     MU_RUN_TEST(subghz_decoder_came_test);
