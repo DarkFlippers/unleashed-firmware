@@ -229,8 +229,8 @@ void subghz_protocol_decoder_dickert_mahs_feed(void* context, bool level, uint32
                 bool is_header =
                     (DURATION_DIFF(duration, subghz_protocol_dickert_mahs_const.te_short * 112) <
                      subghz_protocol_dickert_mahs_const.te_delta * 35);
-                instance->decoder.parser_step =
-                    is_header ? DickertMAHSDecoderStepInitial : DickertMAHSDecoderStepReset;
+                instance->decoder.parser_step = is_header ? DickertMAHSDecoderStepInitial :
+                                                            DickertMAHSDecoderStepReset;
 
                 if(instance->decoder.decode_count_bit ==
                    subghz_protocol_dickert_mahs_const.min_count_bit_for_found) {
