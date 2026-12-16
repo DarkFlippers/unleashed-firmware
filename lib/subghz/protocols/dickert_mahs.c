@@ -11,12 +11,14 @@
 #include <furi_hal.h>
 #include <furi_hal_rtc.h>
 
-#define TAG "SubGhzProtocolDicketMAHS"
+#define TAG "SubGhzProtocolDickertMAHS"
+
+#define DICKERT_MAHS_UPLOAD_SIZE 128
 
 static const SubGhzBlockConst subghz_protocol_dickert_mahs_const = {
     .te_short = 400,
     .te_long = 800,
-    .te_delta = 100,
+    .te_delta = 150,
     .min_count_bit_for_found = 36,
 };
 
@@ -77,79 +79,76 @@ const SubGhzProtocol subghz_protocol_dickert_mahs = {
     .encoder = &subghz_protocol_dickert_mahs_encoder,
 };
 
-static void subghz_protocol_encoder_dickert_mahs_parse_buffer(
+static void subghz_protocol_dickert_mahs_parse_buffer(
     SubGhzProtocolDecoderDickertMAHS* instance,
     FuriString* output) {
-    // We assume we have only decodes < 64 bit!
     uint64_t data = instance->generic.data;
-    uint8_t bits[36] = {};
+    char user_dips[11];
+    char fact_dips[9];
 
-    // Convert uint64_t into bit array
-    for(int i = 35; i >= 0; i--) {
-        if(data & 1) {
-            bits[i] = 1;
-        }
-        data >>= 1;
-    }
-
-    // Decode symbols
-    FuriString* code = furi_string_alloc();
-    for(size_t i = 0; i < 35; i += 2) {
-        uint8_t dip = (bits[i] << 1) + bits[i + 1];
-        //  PLUS  = 3, // 0b11
-        //  ZERO  = 1, // 0b01
-        //  MINUS = 0, // 0x00
+    // Decode 18 tristate symbols (36 bits): 10 user dips + 8 factory dips
+    // PLUS = 0b11, ZERO = 0b01, MINUS = 0b00
+    for(size_t i = 0; i < 18; i++) {
+        uint8_t dip = (data >> (34 - (i * 2))) & 0x03;
+        char symbol = '?';
         if(dip == 0x01) {
-            furi_string_cat(code, "0");
+            symbol = '0';
         } else if(dip == 0x00) {
-            furi_string_cat(code, "-");
+            symbol = '-';
         } else if(dip == 0x03) {
-            furi_string_cat(code, "+");
+            symbol = '+';
+        }
+        if(i < 10) {
+            user_dips[i] = symbol;
         } else {
-            furi_string_cat(code, "?");
+            fact_dips[i - 10] = symbol;
         }
     }
+    user_dips[10] = '\0';
+    fact_dips[8] = '\0';
 
-    FuriString* user_dips = furi_string_alloc();
-    FuriString* fact_dips = furi_string_alloc();
-    furi_string_set_n(user_dips, code, 0, 10);
-    furi_string_set_n(fact_dips, code, 10, 8);
+    uint32_t code_found_hi = data >> 32;
+    uint32_t code_found_lo = data & 0x00000000FFFFFFFF;
 
     furi_string_cat_printf(
         output,
         "%s\r\n"
-        "User-Dips:\t%s\r\n"
-        "Fac-Code:\t%s\r\n",
+        "Key:0x%lX%08lX  %dbit\r\n"
+        "User-Dips: %s\r\n"
+        "Fac-Code: %s\r\n",
         instance->generic.protocol_name,
-        furi_string_get_cstr(user_dips),
-        furi_string_get_cstr(fact_dips));
-    furi_string_free(user_dips);
-    furi_string_free(fact_dips);
-    furi_string_free(code);
+        code_found_hi,
+        code_found_lo,
+        instance->generic.data_count_bit,
+        user_dips,
+        fact_dips);
 }
 
 void* subghz_protocol_encoder_dickert_mahs_alloc(SubGhzEnvironment* environment) {
     UNUSED(environment);
     return subghz_protocol_encoder_common_alloc(
-        sizeof(SubGhzProtocolEncoderDickertMAHS), &subghz_protocol_dickert_mahs, 3, 128);
+        sizeof(SubGhzProtocolEncoderDickertMAHS),
+        &subghz_protocol_dickert_mahs,
+        3,
+        DICKERT_MAHS_UPLOAD_SIZE);
 }
 
 /**
  * Generating an upload from data.
- * @param instance Pointer to a SubGhzProtocolEncoderDickertMAHS instance
+ * @param context Pointer to a SubGhzProtocolEncoderDickertMAHS instance
  * @return true On success
  */
-static bool
-    subghz_protocol_encoder_dickert_mahs_get_upload(SubGhzProtocolEncoderDickertMAHS* instance) {
-    furi_assert(instance);
+static bool subghz_protocol_encoder_dickert_mahs_get_upload(void* context) {
+    furi_assert(context);
+    SubGhzProtocolEncoderDickertMAHS* instance = context;
     size_t index = 0;
     size_t size_upload = (instance->generic.data_count_bit * 2) + 2;
-    if(size_upload > instance->encoder.size_upload) {
+    if(size_upload > DICKERT_MAHS_UPLOAD_SIZE) {
         FURI_LOG_E(TAG, "Size upload exceeds allocated encoder buffer.");
         return false;
-    } else {
-        instance->encoder.size_upload = size_upload;
     }
+    instance->encoder.front = 0;
+    instance->encoder.size_upload = size_upload;
 
     instance->encoder.upload[index++] =
         level_duration_make(false, (uint32_t)subghz_protocol_dickert_mahs_const.te_short * 112);
@@ -179,34 +178,11 @@ static bool
 
 SubGhzProtocolStatus
     subghz_protocol_encoder_dickert_mahs_deserialize(void* context, FlipperFormat* flipper_format) {
-    furi_assert(context);
-    SubGhzProtocolEncoderDickertMAHS* instance = context;
-    SubGhzProtocolStatus ret = SubGhzProtocolStatusError;
-    do {
-        ret = subghz_block_generic_deserialize(&instance->generic, flipper_format);
-        if(ret != SubGhzProtocolStatusOk) {
-            break;
-        }
-
-        // Allow for longer keys (<) instead of !=
-        if((instance->generic.data_count_bit <
-            subghz_protocol_dickert_mahs_const.min_count_bit_for_found)) {
-            FURI_LOG_E(TAG, "Wrong number of bits in key");
-            ret = SubGhzProtocolStatusErrorValueBitCount;
-            break;
-        }
-        // Optional value
-        flipper_format_read_uint32(
-            flipper_format, "Repeat", (uint32_t*)&instance->encoder.repeat, 1);
-
-        if(!subghz_protocol_encoder_dickert_mahs_get_upload(instance)) {
-            ret = SubGhzProtocolStatusErrorEncoderGetUpload;
-            break;
-        }
-        instance->encoder.is_running = true;
-    } while(false);
-
-    return ret;
+    return subghz_protocol_encoder_common_deserialize(
+        context,
+        flipper_format,
+        subghz_protocol_dickert_mahs_const.min_count_bit_for_found,
+        subghz_protocol_encoder_dickert_mahs_get_upload);
 }
 
 void* subghz_protocol_decoder_dickert_mahs_alloc(SubGhzEnvironment* environment) {
@@ -223,25 +199,10 @@ void subghz_protocol_decoder_dickert_mahs_feed(void* context, bool level, uint32
 
     switch(instance->decoder.parser_step) {
     case DickertMAHSDecoderStepReset:
-        // Check if done
-        if(instance->decoder.decode_count_bit >=
-           subghz_protocol_dickert_mahs_const.min_count_bit_for_found) {
-            instance->generic.serial = 0x0;
-            instance->generic.btn = 0x0;
-
-            instance->generic.data = instance->decoder.decode_data;
-            instance->generic.data_count_bit = instance->decoder.decode_count_bit;
-
-            if(instance->base.callback)
-                instance->base.callback(&instance->base, instance->base.context);
-
-            instance->decoder.decode_data = 0;
-            instance->decoder.decode_count_bit = 0;
-        }
-
-        if((!level) && (DURATION_DIFF(duration, subghz_protocol_dickert_mahs_const.te_long * 50) <
-                        subghz_protocol_dickert_mahs_const.te_delta * 70)) {
-            //Found header DICKERT_MAHS 44k us
+        if((!level) &&
+           (DURATION_DIFF(duration, subghz_protocol_dickert_mahs_const.te_short * 112) <
+            subghz_protocol_dickert_mahs_const.te_delta * 35)) {
+            //Found header DICKERT_MAHS ~44.8ms
             instance->decoder.parser_step = DickertMAHSDecoderStepInitial;
         }
         break;
@@ -255,19 +216,48 @@ void subghz_protocol_decoder_dickert_mahs_feed(void* context, bool level, uint32
             instance->decoder.parser_step = DickertMAHSDecoderStepRecording;
             instance->decoder.decode_data = 0;
             instance->decoder.decode_count_bit = 0;
+            instance->tmp_cnt = 0;
         } else {
             instance->decoder.parser_step = DickertMAHSDecoderStepReset;
         }
         break;
     case DickertMAHSDecoderStepRecording:
         if((!level && instance->tmp_cnt == 0) || (level && instance->tmp_cnt == 1)) {
-            instance->tmp[instance->tmp_cnt] = duration;
+            // End of frame on a long low pause
+            if(!level && (instance->tmp_cnt == 0) &&
+               (duration > (uint32_t)subghz_protocol_dickert_mahs_const.te_long * 10)) {
+                bool is_header =
+                    (DURATION_DIFF(duration, subghz_protocol_dickert_mahs_const.te_short * 112) <
+                     subghz_protocol_dickert_mahs_const.te_delta * 35);
+                instance->decoder.parser_step =
+                    is_header ? DickertMAHSDecoderStepInitial : DickertMAHSDecoderStepReset;
 
+                if(instance->decoder.decode_count_bit ==
+                   subghz_protocol_dickert_mahs_const.min_count_bit_for_found) {
+                    instance->generic.serial = 0x0;
+                    instance->generic.btn = 0x0;
+
+                    instance->generic.data = instance->decoder.decode_data;
+                    instance->generic.data_count_bit = instance->decoder.decode_count_bit;
+
+                    if(instance->base.callback)
+                        instance->base.callback(&instance->base, instance->base.context);
+                }
+
+                instance->decoder.decode_data = 0;
+                instance->decoder.decode_count_bit = 0;
+                break;
+            }
+
+            instance->tmp[instance->tmp_cnt] = duration;
             instance->tmp_cnt++;
 
             if(instance->tmp_cnt == 2) {
-                if(DURATION_DIFF(instance->tmp[0] + instance->tmp[1], 1200) <
-                   subghz_protocol_dickert_mahs_const.te_delta) {
+                instance->tmp_cnt = 0;
+                if((instance->decoder.decode_count_bit <
+                    subghz_protocol_dickert_mahs_const.min_count_bit_for_found) &&
+                   (DURATION_DIFF(instance->tmp[0] + instance->tmp[1], 1200) <
+                    subghz_protocol_dickert_mahs_const.te_delta)) {
                     if(DURATION_DIFF(instance->tmp[0], subghz_protocol_dickert_mahs_const.te_long) <
                        subghz_protocol_dickert_mahs_const.te_delta) {
                         subghz_protocol_blocks_add_bit(&instance->decoder, 1);
@@ -276,11 +266,10 @@ void subghz_protocol_decoder_dickert_mahs_feed(void* context, bool level, uint32
                             instance->tmp[0], subghz_protocol_dickert_mahs_const.te_short) <
                         subghz_protocol_dickert_mahs_const.te_delta) {
                         subghz_protocol_blocks_add_bit(&instance->decoder, 0);
+                    } else {
+                        instance->decoder.parser_step = DickertMAHSDecoderStepReset;
                     }
-
-                    instance->tmp_cnt = 0;
                 } else {
-                    instance->tmp_cnt = 0;
                     instance->decoder.parser_step = DickertMAHSDecoderStepReset;
                 }
             }
@@ -297,25 +286,13 @@ SubGhzProtocolStatus
     subghz_protocol_decoder_dickert_mahs_deserialize(void* context, FlipperFormat* flipper_format) {
     furi_assert(context);
     SubGhzProtocolDecoderDickertMAHS* instance = context;
-    SubGhzProtocolStatus ret = SubGhzProtocolStatusError;
-    do {
-        ret = subghz_block_generic_deserialize(&instance->generic, flipper_format);
-        if(ret != SubGhzProtocolStatusOk) {
-            break;
-        }
-
-        // Allow for longer keys (<) instead of !=
-        if((instance->generic.data_count_bit <
-            subghz_protocol_dickert_mahs_const.min_count_bit_for_found)) {
-            FURI_LOG_E(TAG, "Wrong number of bits in key");
-            ret = SubGhzProtocolStatusErrorValueBitCount;
-            break;
-        }
-    } while(false);
-    return ret;
+    return subghz_block_generic_deserialize_check_count_bit(
+        &instance->generic,
+        flipper_format,
+        subghz_protocol_dickert_mahs_const.min_count_bit_for_found);
 }
 
 void subghz_protocol_decoder_dickert_mahs_get_string(void* context, FuriString* output) {
     furi_assert(context);
-    subghz_protocol_encoder_dickert_mahs_parse_buffer(context, output);
+    subghz_protocol_dickert_mahs_parse_buffer(context, output);
 }
