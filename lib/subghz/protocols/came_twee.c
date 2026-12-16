@@ -78,6 +78,7 @@ struct SubGhzProtocolEncoderCameTwee {
 
     SubGhzProtocolBlockEncoder encoder;
     SubGhzBlockGeneric generic;
+    bool stop_on_release;
 };
 SUBGHZ_ASSERT_ENCODER_GENERIC_LAYOUT(SubGhzProtocolEncoderCameTwee);
 
@@ -101,13 +102,15 @@ const SubGhzProtocolDecoder subghz_protocol_came_twee_decoder = {
     .get_string = subghz_protocol_decoder_came_twee_get_string,
 };
 
+static LevelDuration subghz_protocol_encoder_came_twee_yield(void* context);
+
 const SubGhzProtocolEncoder subghz_protocol_came_twee_encoder = {
     .alloc = subghz_protocol_encoder_came_twee_alloc,
     .free = subghz_protocol_encoder_common_free,
 
     .deserialize = subghz_protocol_encoder_came_twee_deserialize,
     .stop = subghz_protocol_encoder_came_twee_stop,
-    .yield = subghz_protocol_encoder_common_yield,
+    .yield = subghz_protocol_encoder_came_twee_yield,
 };
 
 const SubGhzProtocol subghz_protocol_came_twee = {
@@ -192,6 +195,34 @@ static void subghz_protocol_encoder_came_twee_get_upload(SubGhzProtocolEncoderCa
     instance->encoder.size_upload = index;
 }
 
+static LevelDuration subghz_protocol_encoder_came_twee_yield(void* context) {
+    SubGhzProtocolEncoderCameTwee* instance = context;
+
+    // Original CAME TWEE remotes loop 0xE..0x0 while held and cut off immediately on
+    // release instead of finishing the whole 15-parcel (~1.58 s) pack. Keep full-pack
+    // transmission when endless_tx was never active (CLI / one-shot TX).
+    if(subghz_block_generic_global.endless_tx) {
+        instance->stop_on_release = true;
+    } else if(instance->stop_on_release) {
+        instance->encoder.is_running = false;
+        return level_duration_reset();
+    }
+
+    if(instance->encoder.repeat == 0 || !instance->encoder.is_running) {
+        instance->encoder.is_running = false;
+        return level_duration_reset();
+    }
+
+    LevelDuration ret = instance->encoder.upload[instance->encoder.front];
+
+    if(++instance->encoder.front == instance->encoder.size_upload) {
+        if(!subghz_block_generic_global.endless_tx) instance->encoder.repeat--;
+        instance->encoder.front = 0;
+    }
+
+    return ret;
+}
+
 /** 
  * Analysis of received data
  * @param instance Pointer to a SubGhzBlockGeneric* instance
@@ -271,6 +302,7 @@ SubGhzProtocolStatus
         subghz_protocol_came_twee_remote_controller(&instance->generic);
         subghz_protocol_encoder_came_twee_get_upload(instance);
         instance->encoder.front = 0; // reset position before start
+        instance->stop_on_release = subghz_block_generic_global.endless_tx;
         instance->encoder.is_running = true;
     } while(false);
 
@@ -281,6 +313,7 @@ void subghz_protocol_encoder_came_twee_stop(void* context) {
     SubGhzProtocolEncoderCameTwee* instance = context;
     instance->encoder.is_running = false;
     instance->encoder.front = 0; // reset position
+    instance->stop_on_release = false;
 }
 
 void* subghz_protocol_decoder_came_twee_alloc(SubGhzEnvironment* environment) {
