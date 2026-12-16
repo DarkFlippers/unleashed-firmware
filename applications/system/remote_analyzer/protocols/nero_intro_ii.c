@@ -8,7 +8,6 @@ typedef struct {
 
     SubGhzBlockGeneric generic;
     NeroIntroIICode code;
-    uint8_t corrections;
 } RaProtocolDecoderNeroIntroII;
 
 static void* ra_protocol_decoder_nero_intro_ii_alloc(SubGhzEnvironment* environment) {
@@ -38,26 +37,32 @@ static void ra_protocol_decoder_nero_intro_ii_feed(void* context, bool level, ui
 
     if(!nero_intro_ii_code_feed(&instance->code, level, duration, &frame)) return;
 
-    instance->generic.data = 0;
-    instance->generic.data_2 = 0;
+    uint8_t packet[NERO_INTRO_II_BYTES] = {0};
     for(unsigned i = 0; i < NERO_INTRO_II_BITS; i++) {
-        const bool bit = (frame.symbols[i / 7] >> (6 - (i % 7))) & 1;
-        if(i < 64) {
-            instance->generic.data = (instance->generic.data << 1) | bit;
-        } else {
-            instance->generic.data_2 = (instance->generic.data_2 << 1) | bit;
+        if((frame.symbols[i / 6] >> (i % 6)) & 1u) {
+            packet[i / 8] |= (uint8_t)(1u << (i % 8));
         }
     }
+
+    uint64_t key = 0;
+    for(unsigned i = 0; i < 8; i++) {
+        key = (key << 8) | packet[i];
+    }
+    uint32_t tail = ((uint32_t)packet[8] << 16) | ((uint32_t)packet[9] << 8) | packet[10];
+
+    instance->generic.data = key;
+    instance->generic.data_2 = tail;
     instance->generic.data_count_bit = NERO_INTRO_II_BITS;
-    instance->corrections = frame.corrections;
 
     /* The app resets every decoder from its receive callback, and the idle just consumed can
-     * already hold the next frame's first sync chip - carry that tail across the callback. */
+     * already hold the next frame's first sync chip - carry that tail and slicer bias across. */
     const uint64_t sync = instance->code.sync;
     const uint8_t sync_count = instance->code.sync_count;
+    const int8_t bias = instance->code.bias;
     if(instance->base.callback) instance->base.callback(&instance->base, instance->base.context);
     instance->code.sync = sync;
     instance->code.sync_count = sync_count;
+    instance->code.bias = bias;
 }
 
 static void ra_protocol_decoder_nero_intro_ii_get_string(void* context, FuriString* output) {
@@ -68,15 +73,13 @@ static void ra_protocol_decoder_nero_intro_ii_get_string(void* context, FuriStri
         output,
         "%s %db\r\n"
         "Key:%08lX%08lX\r\n"
-        "Data:%03lX%08lX\r\n"
-        "Line code, edits:%u",
+        "Data:%06lX\r\n"
+        "Rolling, fields unknown",
         instance->generic.protocol_name,
         instance->generic.data_count_bit,
         (uint32_t)(instance->generic.data >> 32),
         (uint32_t)instance->generic.data,
-        (uint32_t)(instance->generic.data_2 >> 32),
-        (uint32_t)instance->generic.data_2,
-        instance->corrections);
+        (uint32_t)(instance->generic.data_2 & 0xFFFFFFu));
 }
 
 static const SubGhzProtocolDecoder ra_protocol_nero_intro_ii_decoder = {
