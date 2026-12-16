@@ -16,6 +16,7 @@ typedef struct {
     char operator_name[28];
     uint8_t rssi;
     bool redial;
+    bool editable;
 } Sim800EntryViewModel;
 
 static void sim800_entry_draw_bars(Canvas* canvas, uint8_t rssi, int32_t x, int32_t base) {
@@ -51,12 +52,12 @@ static void sim800_entry_view_draw(Canvas* canvas, void* ctx) {
 
     canvas_draw_line(canvas, 8, 31, 119, 31);
 
-    canvas_draw_str(canvas, 4, 42, m->operator_name);
-    sim800_entry_draw_bars(canvas, m->rssi, 110, 42);
+    canvas_draw_str(canvas, 4, 44, m->operator_name);
+    sim800_entry_draw_bars(canvas, m->rssi, 110, 44);
 
     elements_button_left(canvas, "SMS");
     elements_button_center(canvas, m->redial ? "Re-dial" : "Call");
-    elements_button_right(canvas, "Edit");
+    if(m->editable) elements_button_right(canvas, "Edit");
 }
 
 static bool sim800_entry_view_input(InputEvent* event, void* ctx) {
@@ -69,7 +70,12 @@ static bool sim800_entry_view_input(InputEvent* event, void* ctx) {
     } else if(event->key == InputKeyLeft) {
         instance->callback(Sim800EntryButtonSms, instance->context);
     } else if(event->key == InputKeyRight) {
-        instance->callback(Sim800EntryButtonEdit, instance->context);
+        bool editable = false;
+        with_view_model(
+            instance->view, Sim800EntryViewModel * model, { editable = model->editable; }, false);
+        if(editable) {
+            instance->callback(Sim800EntryButtonEdit, instance->context);
+        }
     } else {
         return false;
     }
@@ -95,6 +101,7 @@ Sim800EntryView* sim800_entry_view_alloc(void) {
         {
             model->rssi = 99;
             model->redial = false;
+            model->editable = true;
             model->name[0] = '\0';
             model->number[0] = '\0';
             strlcpy(model->operator_name, "--", sizeof(model->operator_name));
@@ -154,4 +161,10 @@ void sim800_entry_view_set_redial(Sim800EntryView* instance, bool redial) {
     furi_assert(instance);
     with_view_model(
         instance->view, Sim800EntryViewModel * model, { model->redial = redial; }, true);
+}
+
+void sim800_entry_view_set_editable(Sim800EntryView* instance, bool editable) {
+    furi_assert(instance);
+    with_view_model(
+        instance->view, Sim800EntryViewModel * model, { model->editable = editable; }, true);
 }
