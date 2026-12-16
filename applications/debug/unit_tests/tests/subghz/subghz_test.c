@@ -4,9 +4,11 @@
 #include <lib/subghz/receiver.h>
 #include <lib/subghz/transmitter.h>
 #include <lib/subghz/subghz_keystore.h>
+#include <lib/subghz/subghz_keystore_i.h>
 #include <lib/subghz/subghz_file_encoder_worker.h>
 #include <lib/subghz/protocols/protocol_items.h>
 #include <flipper_format/flipper_format_i.h>
+#include <toolbox/stream/stream.h>
 #include <lib/subghz/devices/devices.h>
 #include <lib/subghz/devices/cc1101_int/cc1101_int_interconnect.h>
 #include <lib/subghz/devices/cc1101_configs.h>
@@ -1042,6 +1044,67 @@ MU_TEST(subghz_encoder_elplast_test) {
         "Test encoder " SUBGHZ_PROTOCOL_ELPLAST_NAME " error\r\n");
 }
 
+static FlipperFormat* subghz_keeloq_key_file_alloc(const char* manufacture) {
+    FlipperFormat* flipper_format = flipper_format_string_alloc();
+    Stream* stream = flipper_format_get_raw_stream(flipper_format);
+    stream_write_cstring(
+        stream,
+        "Filetype: Flipper SubGhz Key File\n"
+        "Version: 1\n"
+        "Frequency: 433920000\n"
+        "Preset: FuriHalSubGhzPresetOok650Async\n"
+        "Protocol: " SUBGHZ_PROTOCOL_KEELOQ_NAME "\n"
+        "Bit: 64\n"
+        "Key: C0 00 00 01 12 34 56 78\n"
+        "Manufacture: ");
+    stream_write_cstring(stream, manufacture);
+    stream_write_cstring(stream, "\n");
+    flipper_format_rewind(flipper_format);
+    return flipper_format;
+}
+
+MU_TEST(subghz_keeloq_manufacture_name_lifetime_test) {
+    // The keystore belongs to the environment and must not keep a pointer into a freed instance
+    SubGhzKeystore* keystore = subghz_environment_get_keystore(environment_handler);
+
+    const SubGhzProtocol* keeloq = subghz_protocol_registry_get_by_name(
+        &subghz_protocol_registry, SUBGHZ_PROTOCOL_KEELOQ_NAME);
+    mu_assert(keeloq, "KeeLoq: protocol not found\r\n");
+    FlipperFormat* flipper_format = subghz_keeloq_key_file_alloc("DoorHan");
+    void* decoder = keeloq->decoder->alloc(environment_handler);
+    bool decoder_ok = keeloq->decoder->deserialize(decoder, flipper_format) ==
+                      SubGhzProtocolStatusOk;
+    const char* decoder_name = keystore->mfname;
+    bool decoder_name_ok = strcmp(decoder_name, "DoorHan") == 0;
+    keeloq->decoder->free(decoder);
+    bool decoder_name_released = keystore->mfname != decoder_name;
+    flipper_format_free(flipper_format);
+
+    mu_assert(decoder_ok, "KeeLoq: decoder deserialize error\r\n");
+    mu_assert(decoder_name_ok, "KeeLoq: manufacture name not taken from the file\r\n");
+    mu_assert(
+        decoder_name_released,
+        "KeeLoq: keystore keeps the manufacture name of a freed decoder\r\n");
+
+    // The encoder keeps the name from the file only for "Unknown"
+    flipper_format = subghz_keeloq_key_file_alloc("Unknown");
+    SubGhzTransmitter* transmitter =
+        subghz_transmitter_alloc_init(environment_handler, SUBGHZ_PROTOCOL_KEELOQ_NAME);
+    bool encoder_ok = subghz_transmitter_deserialize(transmitter, flipper_format) ==
+                      SubGhzProtocolStatusOk;
+    const char* encoder_name = keystore->mfname;
+    bool encoder_name_ok = strcmp(encoder_name, "Unknown") == 0;
+    subghz_transmitter_free(transmitter);
+    bool encoder_name_released = keystore->mfname != encoder_name;
+    flipper_format_free(flipper_format);
+
+    mu_assert(encoder_ok, "KeeLoq: encoder deserialize error\r\n");
+    mu_assert(encoder_name_ok, "KeeLoq: manufacture name not taken from the file\r\n");
+    mu_assert(
+        encoder_name_released,
+        "KeeLoq: keystore keeps the manufacture name of a freed transmitter\r\n");
+}
+
 MU_TEST(subghz_random_test) {
     mu_assert(subghz_decode_random_test(TEST_RANDOM_DIR_NAME), "Random test error\r\n");
 }
@@ -1164,6 +1227,7 @@ MU_TEST_SUITE(subghz) {
     MU_RUN_TEST(subghz_encoder_legrand_test);
     MU_RUN_TEST(subghz_encoder_elplast_test);
 
+    MU_RUN_TEST(subghz_keeloq_manufacture_name_lifetime_test);
     MU_RUN_TEST(subghz_random_test);
     subghz_test_deinit();
 }
