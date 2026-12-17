@@ -89,6 +89,7 @@ typedef enum {
     SetTypeCameAtomo,
     SetTypeCAMESpace,
     SetTypeCAMETwee,
+    SetTypeCAMETwinFM,
     SetTypeCardinS449FM,
     SetTypeCenturion,
     SetTypeClemsa_Mutancode,

@@ -31,6 +31,7 @@ static const char* submenu_names[SetTypeMAX] = {
     [SetTypeCameAtomo] = "CAME Atomo",
     [SetTypeCAMESpace] = "KL: CAME Space",
     [SetTypeCAMETwee] = "CAME TWEE",
+    [SetTypeCAMETwinFM] = "CAME TWIN FM",
     [SetTypeCardinS449FM] = "KL: Cardin S449",
     [SetTypeCenturion] = "KL: Centurion",
     [SetTypeClemsa_Mutancode] = "KL: Clm.Mutancode",
