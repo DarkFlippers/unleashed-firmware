@@ -63,6 +63,7 @@ static const uint32_t came_twee_ch_bank_tw4ee[] = {
 
 static uint32_t came_twee_orig_serial = 0;
 static bool came_twee_orig_valid = false;
+static bool came_twee_temp_active = false;
 
 /** 
  * Rainbow table Came Twee (parcels 0x0..0xF).
@@ -335,14 +336,22 @@ static void subghz_protocol_came_twee_remote_controller(SubGhzBlockGeneric* inst
     instance->btn = (data >> CAME_TWEE_BTN_SHIFT) & CAME_TWEE_BTN_MASK;
     data = (uint16_t)subghz_protocol_blocks_reverse_key(data >> 18, 16);
     instance->cnt = data >> 6;
+}
 
-    // Store btn + 1 so button 0x0 is distinguishable from an unset original (0),
-    // and track the full original serial so custom button restore is always exact.
+static inline uint8_t subghz_protocol_came_twee_orig_btn_tag(uint8_t btn) {
+    // 0 means "unset" in custom_btn; map 0x0 -> 0x10 and keep 0x1..0xF as-is for UI display.
+    return (btn == 0U) ? 0x10U : btn;
+}
+
+static void subghz_protocol_came_twee_sync_orig(uint32_t serial, uint8_t btn) {
+    // Latch the saved signal on fresh load (after subghz_custom_btns_reset) or whenever idle
+    // on OK without an active arrow override, never from background RX hash callbacks.
     if((subghz_custom_btn_get_original() == 0) || !came_twee_orig_valid ||
-       ((instance->serial & ~CAME_TWEE_CH_MASK) != (came_twee_orig_serial & ~CAME_TWEE_CH_MASK))) {
-        came_twee_orig_serial = instance->serial;
+       (!came_twee_temp_active && (subghz_custom_btn_get() == SUBGHZ_CUSTOM_BTN_OK))) {
+        came_twee_orig_serial = serial;
         came_twee_orig_valid = true;
-        subghz_custom_btn_set_original((uint8_t)(instance->btn + 1U));
+        came_twee_temp_active = false;
+        subghz_custom_btn_set_original(subghz_protocol_came_twee_orig_btn_tag(btn));
     }
     subghz_custom_btn_set_max(
         subghz_protocol_came_twee_get_max_btns(came_twee_orig_serial & CAME_TWEE_CH_MASK));
@@ -353,7 +362,7 @@ static uint8_t subghz_protocol_came_twee_get_generic_btn(uint8_t orig_btn, uint8
         return orig_btn;
     }
 
-    static const uint8_t candidates_default[] = {0x0U, 0x5U, 0xEU, 0xFU, 0xDU};
+    static const uint8_t candidates_default[] = {0x0U, 0x5U, 0xAU, 0xFU, 0xDU};
     static const uint8_t candidates_adf[] = {0xAU, 0xDU, 0xFU, 0x0U, 0x5U};
 
     const uint8_t* list = candidates_default;
@@ -446,18 +455,31 @@ SubGhzProtocolStatus
         const bool btn_changed = subghz_block_generic_global_button_override_get(&override_btn);
         if(btn_changed) {
             override_btn &= CAME_TWEE_BTN_MASK;
-            target_serial = subghz_protocol_came_twee_apply_override_btn(
-                instance->generic.serial, override_btn);
+            const uint32_t base_serial = (came_twee_orig_valid && came_twee_temp_active) ?
+                                             came_twee_orig_serial :
+                                             instance->generic.serial;
+            target_serial =
+                subghz_protocol_came_twee_apply_override_btn(base_serial, override_btn);
             came_twee_orig_serial = target_serial;
             came_twee_orig_valid = true;
-            subghz_custom_btn_set_original((uint8_t)(override_btn + 1U));
+            came_twee_temp_active = false;
+            subghz_custom_btn_set_original(subghz_protocol_came_twee_orig_btn_tag(override_btn));
             subghz_custom_btn_set_max(
                 subghz_protocol_came_twee_get_max_btns(target_serial & CAME_TWEE_CH_MASK));
             FURI_LOG_D(TAG, "Button changed to 0x%X", override_btn);
         } else {
-            const uint32_t orig_low18 = came_twee_orig_serial & CAME_TWEE_CH_MASK;
-            const uint32_t target_low18 = subghz_protocol_came_twee_get_custom_low18(orig_low18);
-            target_serial = (instance->generic.serial & ~CAME_TWEE_CH_MASK) | target_low18;
+            subghz_protocol_came_twee_sync_orig(instance->generic.serial, instance->generic.btn);
+            const uint8_t custom_btn_id = subghz_custom_btn_get();
+            if(custom_btn_id == SUBGHZ_CUSTOM_BTN_OK) {
+                target_serial = came_twee_orig_serial;
+                came_twee_temp_active = false;
+            } else {
+                const uint32_t orig_low18 = came_twee_orig_serial & CAME_TWEE_CH_MASK;
+                const uint32_t target_low18 =
+                    subghz_protocol_came_twee_get_custom_low18(orig_low18);
+                target_serial = (came_twee_orig_serial & ~CAME_TWEE_CH_MASK) | target_low18;
+                came_twee_temp_active = true;
+            }
         }
 
         if(btn_changed || (target_serial != instance->generic.serial)) {
@@ -655,6 +677,7 @@ void subghz_protocol_decoder_came_twee_get_string(void* context, FuriString* out
     furi_assert(context);
     SubGhzProtocolDecoderCameTwee* instance = context;
     subghz_protocol_came_twee_remote_controller(&instance->generic);
+    subghz_protocol_came_twee_sync_orig(instance->generic.serial, instance->generic.btn);
     uint32_t code_found_hi = instance->generic.data >> 32;
     uint32_t code_found_lo = instance->generic.data & 0x00000000ffffffff;
 
