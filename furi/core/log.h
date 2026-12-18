@@ -88,6 +88,18 @@ void furi_log_puts(const char* data);
 void furi_log_print_format(FuriLogLevel level, const char* tag, const char* format, ...)
     _ATTRIBUTE((__format__(__printf__, 3, 4)));
 
+/** Print an error log record: furi_log_print_format without the level argument */
+void furi_log_print_error(const char* tag, const char* format, ...)
+    _ATTRIBUTE((__format__(__printf__, 2, 3)));
+
+/** Print a warning log record: furi_log_print_format without the level argument */
+void furi_log_print_warn(const char* tag, const char* format, ...)
+    _ATTRIBUTE((__format__(__printf__, 2, 3)));
+
+/** Print an info log record: furi_log_print_format without the level argument */
+void furi_log_print_info(const char* tag, const char* format, ...)
+    _ATTRIBUTE((__format__(__printf__, 2, 3)));
+
 /** Print log record
  * 
  * @param level 
@@ -133,12 +145,20 @@ bool furi_log_level_from_string(const char* str, FuriLogLevel* level);
  * @param      format  The format
  * @param      ...     VA Args
  */
+#ifdef FAP_VERSION
+// FAPs and plugins skip the per-level imports, so they still load on older firmware
 #define FURI_LOG_E(tag, format, ...) \
     furi_log_print_format(FuriLogLevelError, tag, format, ##__VA_ARGS__)
 #define FURI_LOG_W(tag, format, ...) \
     furi_log_print_format(FuriLogLevelWarn, tag, format, ##__VA_ARGS__)
 #define FURI_LOG_I(tag, format, ...) \
     furi_log_print_format(FuriLogLevelInfo, tag, format, ##__VA_ARGS__)
+#else
+// One function per level spares every call site the level argument
+#define FURI_LOG_E(tag, format, ...) furi_log_print_error(tag, format, ##__VA_ARGS__)
+#define FURI_LOG_W(tag, format, ...) furi_log_print_warn(tag, format, ##__VA_ARGS__)
+#define FURI_LOG_I(tag, format, ...) furi_log_print_info(tag, format, ##__VA_ARGS__)
+#endif
 #define FURI_LOG_D(tag, format, ...) \
     furi_log_print_format(FuriLogLevelDebug, tag, format, ##__VA_ARGS__)
 #define FURI_LOG_T(tag, format, ...) \
