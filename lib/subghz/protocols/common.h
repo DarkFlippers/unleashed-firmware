@@ -6,7 +6,7 @@
 
 #include "../blocks/decoder.h"
 #include "../blocks/encoder.h"
-#include "../blocks/generic.h"
+#include "../blocks/generic_i.h"
 
 #ifdef __cplusplus
 extern "C" {

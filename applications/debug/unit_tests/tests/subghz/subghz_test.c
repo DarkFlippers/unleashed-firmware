@@ -6,6 +6,7 @@
 #include <lib/subghz/subghz_keystore.h>
 #include <lib/subghz/subghz_keystore_i.h>
 #include <lib/subghz/subghz_file_encoder_worker.h>
+#include <lib/subghz/blocks/generic_i.h>
 #include <lib/subghz/protocols/protocol_items.h>
 #include <flipper_format/flipper_format_i.h>
 #include <toolbox/stream/stream.h>
@@ -427,6 +428,48 @@ MU_TEST(subghz_hal_async_tx_test) {
     mu_assert(
         subghz_hal_async_tx_test_run(SubGhzHalAsyncTxTestTypeResetEnd),
         "Test furi_hal_async_tx reset end");
+}
+
+// Pins the .sub byte order of 64-bit fields: every saved file depends on it
+MU_TEST(subghz_generic_hex_u64_test) {
+    const uint64_t key = 0x0123456789ABCDEFULL;
+    const uint8_t key_bytes[] = {0x01, 0x23, 0x45, 0x67, 0x89, 0xAB, 0xCD, 0xEF};
+    SubGhzRadioPreset preset = {.name = furi_string_alloc_set("AM650"), .frequency = 433920000};
+    SubGhzBlockGeneric generic = {.protocol_name = "Princeton", .data = key, .data_count_bit = 24};
+    FlipperFormat* ff = flipper_format_string_alloc();
+
+    mu_assert_int_eq(
+        SubGhzProtocolStatusOk, subghz_block_generic_serialize(&generic, ff, &preset));
+    uint8_t written[sizeof(key_bytes)] = {0};
+    mu_assert(flipper_format_rewind(ff), "Rewind failed");
+    mu_assert(flipper_format_read_hex(ff, "Key", written, sizeof(written)), "Key missing");
+    mu_assert_mem_eq(key_bytes, written, sizeof(key_bytes));
+
+    SubGhzBlockGeneric loaded = {0};
+    mu_assert_int_eq(SubGhzProtocolStatusOk, subghz_block_generic_deserialize(&loaded, ff));
+    mu_assert(loaded.data == key, "Key read back differs");
+
+    const uint64_t other = 0xFEDCBA9876543210ULL;
+    const uint8_t other_bytes[] = {0xFE, 0xDC, 0xBA, 0x98, 0x76, 0x54, 0x32, 0x10};
+    mu_assert(flipper_format_rewind(ff), "Rewind failed");
+    mu_assert(subghz_block_generic_update_hex_u64(ff, "Key", other), "Update failed");
+    mu_assert(flipper_format_rewind(ff), "Rewind failed");
+    mu_assert(flipper_format_read_hex(ff, "Key", written, sizeof(written)), "Key missing");
+    mu_assert_mem_eq(other_bytes, written, sizeof(other_bytes));
+
+    mu_assert(flipper_format_rewind(ff), "Rewind failed");
+    mu_assert(subghz_block_generic_insert_or_update_hex_u64(ff, "Data", key), "Insert failed");
+    mu_assert(flipper_format_rewind(ff), "Rewind failed");
+    mu_assert(flipper_format_read_hex(ff, "Data", written, sizeof(written)), "Data missing");
+    mu_assert_mem_eq(key_bytes, written, sizeof(key_bytes));
+
+    uint64_t value = other;
+    mu_assert(flipper_format_rewind(ff), "Rewind failed");
+    mu_assert(!subghz_block_generic_read_hex_u64(ff, "Missing", &value), "Missing key read");
+    mu_assert(value == other, "Failed read changed the value");
+
+    flipper_format_free(ff);
+    furi_string_free(preset.name);
 }
 
 //test decoders
@@ -1182,6 +1225,7 @@ MU_TEST_SUITE(subghz) {
     MU_RUN_TEST(subghz_device_registry_test);
     MU_RUN_TEST(subghz_device_begin_internal_test);
     MU_RUN_TEST(subghz_keystore_test);
+    MU_RUN_TEST(subghz_generic_hex_u64_test);
 
     MU_RUN_TEST(subghz_hal_async_tx_test);
     MU_RUN_TEST(subghz_encoder_bin_raw_upload_size_test);

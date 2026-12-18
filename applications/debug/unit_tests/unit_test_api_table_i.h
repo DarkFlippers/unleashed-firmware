@@ -9,6 +9,7 @@
 #include <task.h>
 
 #include <lfrfid/tools/hitags.h>
+#include <subghz/blocks/generic_i.h>
 #include <rpc/rpc_i.h>
 #include <flipper.pb.h>
 #include <toolbox/cli/shell/cli_shell_line.h>
@@ -31,6 +32,12 @@ static constexpr auto unit_tests_api_table = sort(create_array_t<sym_entry>(
     API_METHOD(texkom_update_crc, void, (TexkomData*)),
     API_METHOD(texkom_make_blank, bool, (TexkomData*, TexkomType)),
     API_METHOD(hitags_selftest, const char*, ()),
+    API_METHOD(subghz_block_generic_update_hex_u64, bool, (FlipperFormat*, const char*, uint64_t)),
+    API_METHOD(
+        subghz_block_generic_insert_or_update_hex_u64,
+        bool,
+        (FlipperFormat*, const char*, uint64_t)),
+    API_METHOD(subghz_block_generic_read_hex_u64, bool, (FlipperFormat*, const char*, uint64_t*)),
     API_METHOD(rpc_system_storage_get_error, PB_CommandStatus, (FS_Error)),
     API_METHOD(xQueueSemaphoreTake, BaseType_t, (QueueHandle_t, TickType_t)),
     API_METHOD(

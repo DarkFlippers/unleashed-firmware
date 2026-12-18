@@ -1,5 +1,5 @@
 ## Main changes
-- Current API: 88.37
+- Current API: 88.38
 - Apps: Build tag (**14dec2026**) - **Check out more Apps updates and fixes by following** [this link](https://github.com/xMasterX/all-the-plugins/commits/dev)
 - GUI: Add reusable `WheelInput` big-digit numeric picker module to firmware API
 - SubGHz: Add manual frequency entry in Read Config (Debug) and frequency/modulation editing in Signal Settings
@@ -41,6 +41,7 @@
 - SIM800: When launched from Favorites/Archive, hide Edit and exit immediately on Back; always show text/preset choice for SMS, and lower entry signal bars by 2px
 - SubGHz: Fix **Dickert MAHS** key/bit display, enforce 36-bit frames (fixing send error and false positives), and improve receive timing tolerance
 - SubGHz: **CAME TWEE**: improve decoding and TX behavior, show channel code, add button editing and custom buttons
+- Furi, SubGHz: **Free 11 KB of flash with no feature removed: shorter `furi_check` and log calls, shared Sub-GHz 64-bit field helpers** (by @mishamyte | PR #1294)
 ## Other changes
 - NFC: **RPC exit answers once emulation has saved its files (the shadow and .mfc_emulation.log), so a companion app can read them right after** (by @mishamyte | PR #1285)
 - OFW: NFC: emit genuine-NXP CL1 SAK `0x24` for 7-byte UID DESFire tag emulation
