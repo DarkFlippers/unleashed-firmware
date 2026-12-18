@@ -22,18 +22,25 @@ typedef struct {
 } HidMouseJigglerModel;
 
 const int intervals[6] = {500, 2000, 5000, 10000, 30000, 60000};
-const uint32_t auto_stop_minutes[8] = {0, 15, 30, 60, 120, 240, 480, 720};
+static const uint32_t auto_stop_minutes[] = {0, 15, 30, 60, 120, 240, 480, 720};
 
 static void format_duration_minutes(FuriString* out, uint32_t minutes) {
     if(minutes == 0) {
-        furi_string_set(out, "Off");
+        furi_string_cat(out, "Off");
     } else if(minutes < 60) {
-        furi_string_printf(out, "%lum", (unsigned long)minutes);
+        furi_string_cat_printf(out, "%lum", minutes);
     } else if(minutes % 60 == 0) {
-        furi_string_printf(out, "%luh", (unsigned long)(minutes / 60));
+        furi_string_cat_printf(out, "%luh", minutes / 60);
     } else {
-        furi_string_printf(out, "%luh%02lum", (unsigned long)(minutes / 60), (unsigned long)(minutes % 60));
+        furi_string_cat_printf(out, "%luh%02lum", minutes / 60, minutes % 60);
     }
+}
+
+// Returns 0 when auto-stop is Off too, so check the setting first.
+static uint32_t hid_mouse_jiggler_ticks_left(const HidMouseJigglerModel* model) {
+    uint32_t total = furi_ms_to_ticks(auto_stop_minutes[model->timer_idx] * 60000U);
+    uint32_t elapsed = furi_get_tick() - model->start_tick;
+    return elapsed < total ? total - elapsed : 0;
 }
 
 static void hid_mouse_jiggler_draw_callback(Canvas* canvas, void* context) {
@@ -63,26 +70,16 @@ static void hid_mouse_jiggler_draw_callback(Canvas* canvas, void* context) {
     furi_string_free(interval_str);
 
     // Auto-stop timer
-    canvas_set_font(canvas, FontSecondary);
     FuriString* timer_str = furi_string_alloc();
     if(model->running && auto_stop_minutes[model->timer_idx] > 0) {
-        uint32_t total_ms = auto_stop_minutes[model->timer_idx] * 60000U;
-        uint32_t elapsed_ms = (furi_get_tick() - model->start_tick) * 1000U / furi_kernel_get_tick_frequency();
-        uint32_t remaining_ms = (elapsed_ms < total_ms) ? (total_ms - elapsed_ms) : 0;
-        uint32_t remaining_min = (remaining_ms + 59999U) / 60000U;
-        if(remaining_min == 0) {
-            furi_string_set(timer_str, "Left:<1m");
-        } else {
-            FuriString* dur = furi_string_alloc();
-            format_duration_minutes(dur, remaining_min);
-            furi_string_printf(timer_str, "Left:%s", furi_string_get_cstr(dur));
-            furi_string_free(dur);
-        }
+        uint32_t remaining_min =
+            ROUND_UP_TO(hid_mouse_jiggler_ticks_left(model), furi_ms_to_ticks(60000U));
+        furi_string_set(timer_str, "Left:");
+        // 0 (which would print "Off") only until the tick that stops it
+        format_duration_minutes(timer_str, MAX(remaining_min, 1U));
     } else {
-        FuriString* dur = furi_string_alloc();
-        format_duration_minutes(dur, auto_stop_minutes[model->timer_idx]);
-        furi_string_printf(timer_str, "Timer:%s", furi_string_get_cstr(dur));
-        furi_string_free(dur);
+        furi_string_set(timer_str, "Timer:");
+        format_duration_minutes(timer_str, auto_stop_minutes[model->timer_idx]);
     }
     elements_multiline_text(canvas, AlignLeft, 36, furi_string_get_cstr(timer_str));
     furi_string_free(timer_str);
@@ -127,21 +124,20 @@ static void hid_mouse_jiggler_timer_callback(void* context) {
     furi_assert(context);
     HidMouseJiggler* hid_mouse_jiggler = context;
     bool move = false;
-    bool expired = false;
+    bool countdown = false;
     uint8_t counter = 0;
 
     with_view_model(
         hid_mouse_jiggler->view,
         HidMouseJigglerModel * model,
         {
-            if(model->running && auto_stop_minutes[model->timer_idx] > 0) {
-                uint32_t duration_ticks =
-                    furi_ms_to_ticks(auto_stop_minutes[model->timer_idx] * 60000U);
-                if((furi_get_tick() - model->start_tick) >= duration_ticks) {
-                    model->running = false;
-                    expired = true;
-                }
+            countdown = model->running && auto_stop_minutes[model->timer_idx] > 0;
+            if(countdown && hid_mouse_jiggler_ticks_left(model) == 0) {
+                model->running = false;
+                // Stop under the lock: an OK press then queues its restart after this stop.
+                furi_timer_stop(hid_mouse_jiggler->timer);
             }
+
             // Count only ticks that actually send, or an odd number of skipped ticks leaves
             // the next move going the same way as the last.
             if(model->running && hid_model_connected(model)) {
@@ -149,11 +145,9 @@ static void hid_mouse_jiggler_timer_callback(void* context) {
                 move = true;
             }
         },
-        true);
+        countdown);
 
-    if(expired) {
-        furi_timer_stop(hid_mouse_jiggler->timer);
-    } else if(move) {
+    if(move) {
         hid_hal_mouse_move(
             hid_mouse_jiggler->hid, (counter % 2 == 0) ? MOUSE_MOVE_SHORT : -MOUSE_MOVE_SHORT, 0);
     }
