@@ -6,8 +6,10 @@
 
 #define TAG "Menu"
 
-// Rate at which MenuModel::scroll_counter advances, i.e. how fast styles scroll a long label
+// Rate at which MenuModel::scroll_counter advances, i.e. how fast a long label scrolls
 #define MENU_SCROLL_INTERVAL_MS (333)
+// Room for a label in the built-in list, right of the icon
+#define MENU_LABEL_WIDTH        (98)
 
 // Plugin ABI - see MENU_STYLE_PLUGIN_API_VERSION in menu.h. Every field here is pointer-width, so
 // sizeof alone cannot see a reorder; these pin the offsets a style actually reads. Fix the assert
@@ -18,7 +20,7 @@ static_assert(
 static_assert(
     offsetof(MenuModel, items) == 0 && offsetof(MenuModel, count) == 4 &&
         offsetof(MenuModel, position) == 8 && offsetof(MenuModel, scroll_counter) == 12 &&
-        offsetof(MenuModel, offset) == 16 && sizeof(MenuModel) == 24,
+        offsetof(MenuModel, offset) == 16 && offsetof(MenuModel, style) == 20,
     "MenuModel layout is plugin ABI - appending is compatible, moving a field is not");
 static_assert(
     offsetof(MenuStyle, draw) == 0 && sizeof(MenuStyle) == 8,
@@ -34,6 +36,7 @@ static void menu_draw_callback(Canvas* canvas, void* _model) {
 
     canvas_clear(canvas);
 
+    model->label_scrolls = false;
     if(model->position >= model->count) {
         canvas_draw_str(canvas, 2, 32, "Empty");
         elements_scrollbar(canvas, 0, 0);
@@ -43,16 +46,23 @@ static void menu_draw_callback(Canvas* canvas, void* _model) {
         for(size_t i = 0; i < 3; i++) {
             const MenuItem* item =
                 &model->items[(model->position + model->count + i - 1) % model->count];
-            canvas_set_font(canvas, i == 1 ? FontPrimary : FontSecondary);
+            const bool selected = (i == 1);
+            canvas_set_font(canvas, selected ? FontPrimary : FontSecondary);
             canvas_draw_icon_animation(canvas, 4, 3 + 22 * i, item->icon);
+            if(canvas_string_width(canvas, item->label) <= MENU_LABEL_WIDTH) {
+                canvas_draw_str(canvas, 22, 14 + 22 * i, item->label);
+                continue;
+            }
+            model->label_scrolls |= selected;
             elements_scrollable_text_line_str(
                 canvas,
                 22,
                 14 + 22 * i,
-                98,
+                MENU_LABEL_WIDTH,
                 item->label,
-                (i == 1 && model->scroll_counter > 1) ? model->scroll_counter - 1 : 0,
-                i != 1,
+                // Hold the start of the label still for one step
+                (selected && model->scroll_counter > 1) ? model->scroll_counter - 1 : 0,
+                !selected,
                 false);
         }
         elements_frame(canvas, 0, 21, 128 - 5, 21);
@@ -152,8 +162,7 @@ static void menu_scroll_timer_callback(void* context) {
         menu->view,
         MenuModel * model,
         {
-            if(model->style || (model->position < model->count &&
-                                strlen(model->items[model->position].label) > 12)) {
+            if(model->style || model->label_scrolls) {
                 model->scroll_counter++;
                 redraw = true;
             }

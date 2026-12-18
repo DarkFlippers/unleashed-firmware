@@ -58,12 +58,14 @@ typedef struct {
     size_t count; /**< Number of items */
     size_t position; /**< Selected item, < count whenever a style callback runs */
     size_t scroll_counter; /**< 333 ms steps since the selection last changed, the menu was
-                                entered or the style was set; only advances while a style is
-                                active, and drives label scrolling */
+                                entered or the style was set; advances while a style is active
+                                or label_scrolls is set, and drives label scrolling */
     size_t offset; /**< Style scratch, shared by draw() and navigate(). Cleared when the style
                         changes or the menu is reset, but not when items are added - check it
                         against count before use */
     const MenuStyle* style; /**< Active style, NULL for the built-in list */
+    bool label_scrolls; /**< Built-in list: the selected label is wider than its row, as of the
+                             last draw */
 } MenuModel;
 
 /** Menu style: how a menu draws itself and how the D-pad moves through it
