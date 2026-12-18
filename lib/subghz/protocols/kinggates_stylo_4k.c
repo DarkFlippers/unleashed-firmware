@@ -317,14 +317,9 @@ SubGhzProtocolStatus subghz_protocol_encoder_kinggates_stylo_4k_deserialize(
             break;
         }
 
-        uint8_t key_data[sizeof(uint64_t)] = {0};
-        if(!flipper_format_read_hex(flipper_format, "Data", key_data, sizeof(uint64_t))) {
+        if(!subghz_block_generic_read_hex_u64(flipper_format, "Data", &instance->generic.data_2)) {
             FURI_LOG_E(TAG, "Missing Data");
             break;
-        }
-
-        for(uint8_t i = 0; i < sizeof(uint64_t); i++) {
-            instance->generic.data_2 = instance->generic.data_2 << 8 | key_data[i];
         }
 
         subghz_protocol_kinggates_stylo_4k_remote_controller(
@@ -337,18 +332,12 @@ SubGhzProtocolStatus subghz_protocol_encoder_kinggates_stylo_4k_deserialize(
             break;
         }
 
-        for(size_t i = 0; i < sizeof(uint64_t); i++) {
-            key_data[sizeof(uint64_t) - i - 1] = (instance->generic.data >> i * 8) & 0xFF;
-        }
-        if(!flipper_format_update_hex(flipper_format, "Key", key_data, sizeof(uint64_t))) {
+        if(!subghz_block_generic_update_hex_u64(flipper_format, "Key", instance->generic.data)) {
             FURI_LOG_E(TAG, "Unable to update Key");
             break;
         }
 
-        for(size_t i = 0; i < sizeof(uint64_t); i++) {
-            key_data[sizeof(uint64_t) - i - 1] = (instance->generic.data_2 >> i * 8) & 0xFF;
-        }
-        if(!flipper_format_update_hex(flipper_format, "Data", key_data, sizeof(uint64_t))) {
+        if(!subghz_block_generic_update_hex_u64(flipper_format, "Data", instance->generic.data_2)) {
             FURI_LOG_E(TAG, "Unable to update Data");
             break;
         }
@@ -548,15 +537,10 @@ SubGhzProtocolStatus subghz_protocol_decoder_kinggates_stylo_4k_deserialize(
             ret = SubGhzProtocolStatusErrorParserOthers;
             break;
         }
-        uint8_t key_data[sizeof(uint64_t)] = {0};
-        if(!flipper_format_read_hex(flipper_format, "Data", key_data, sizeof(uint64_t))) {
+        if(!subghz_block_generic_read_hex_u64(flipper_format, "Data", &instance->generic.data_2)) {
             FURI_LOG_E(TAG, "Missing Data");
             ret = SubGhzProtocolStatusErrorParserOthers;
             break;
-        }
-
-        for(uint8_t i = 0; i < sizeof(uint64_t); i++) {
-            instance->generic.data_2 = instance->generic.data_2 << 8 | key_data[i];
         }
     } while(false);
     return ret;

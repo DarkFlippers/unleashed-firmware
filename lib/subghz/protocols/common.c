@@ -71,18 +71,13 @@ SubGhzProtocolStatus subghz_protocol_common_append_data_2(
     SubGhzProtocolStatus status,
     SubGhzBlockGeneric* generic,
     FlipperFormat* flipper_format) {
-    uint8_t key_data[sizeof(uint64_t)] = {0};
-    for(size_t i = 0; i < sizeof(uint64_t); i++) {
-        key_data[sizeof(uint64_t) - i - 1] = (generic->data_2 >> (i * 8)) & 0xFF;
-    }
-
     if(!flipper_format_rewind(flipper_format)) {
         FURI_LOG_E(generic->protocol_name, "Rewind error");
         status = SubGhzProtocolStatusErrorParserOthers;
     }
 
     if((status == SubGhzProtocolStatusOk) &&
-       !flipper_format_insert_or_update_hex(flipper_format, "Data", key_data, sizeof(uint64_t))) {
+       !subghz_block_generic_insert_or_update_hex_u64(flipper_format, "Data", generic->data_2)) {
         FURI_LOG_E(generic->protocol_name, "Unable to add Data");
         status = SubGhzProtocolStatusErrorParserOthers;
     }

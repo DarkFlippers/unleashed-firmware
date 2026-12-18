@@ -939,15 +939,11 @@ SubGhzProtocolStatus
             ret = SubGhzProtocolStatusErrorValueBitCount;
             break;
         }
-        uint8_t key_data[sizeof(uint64_t)] = {0};
-        if(!flipper_format_read_hex(
-               flipper_format, "Secplus_packet_1", key_data, sizeof(uint64_t))) {
+        if(!subghz_block_generic_read_hex_u64(
+               flipper_format, "Secplus_packet_1", &instance->secplus_packet_1)) {
             FURI_LOG_E(TAG, "Secplus_packet_1");
             ret = SubGhzProtocolStatusErrorParserOthers;
             break;
-        }
-        for(uint8_t i = 0; i < sizeof(uint64_t); i++) {
-            instance->secplus_packet_1 = instance->secplus_packet_1 << 8 | key_data[i];
         }
 
         if(instance->generic.data_count_bit == SECPLUS_V2_86_COUNT_BIT) {
@@ -1008,20 +1004,14 @@ SubGhzProtocolStatus
         }
 
         //update data
-        for(size_t i = 0; i < sizeof(uint64_t); i++) {
-            key_data[sizeof(uint64_t) - i - 1] = (instance->generic.data >> (i * 8)) & 0xFF;
-        }
-        if(!flipper_format_update_hex(flipper_format, "Key", key_data, sizeof(uint64_t))) {
+        if(!subghz_block_generic_update_hex_u64(flipper_format, "Key", instance->generic.data)) {
             FURI_LOG_E(TAG, "Unable to add Key");
             ret = SubGhzProtocolStatusErrorParserKey;
             break;
         }
 
-        for(size_t i = 0; i < sizeof(uint64_t); i++) {
-            key_data[sizeof(uint64_t) - i - 1] = (instance->secplus_packet_1 >> (i * 8)) & 0xFF;
-        }
-        if(!flipper_format_update_hex(
-               flipper_format, "Secplus_packet_1", key_data, sizeof(uint64_t))) {
+        if(!subghz_block_generic_update_hex_u64(
+               flipper_format, "Secplus_packet_1", instance->secplus_packet_1)) {
             FURI_LOG_E(TAG, "Unable to add Secplus_packet_1");
             ret = SubGhzProtocolStatusErrorParserOthers;
             break;
@@ -1059,13 +1049,9 @@ bool subghz_protocol_secplus_v2_create_data(
     SubGhzProtocolStatus res =
         subghz_block_generic_serialize(&instance->generic, flipper_format, preset);
 
-    uint8_t key_data[sizeof(uint64_t)] = {0};
-    for(size_t i = 0; i < sizeof(uint64_t); i++) {
-        key_data[sizeof(uint64_t) - i - 1] = (instance->secplus_packet_1 >> (i * 8)) & 0xFF;
-    }
-
     if((res == SubGhzProtocolStatusOk) &&
-       !flipper_format_write_hex(flipper_format, "Secplus_packet_1", key_data, sizeof(uint64_t))) {
+       !subghz_block_generic_write_hex_u64(
+           flipper_format, "Secplus_packet_1", instance->secplus_packet_1)) {
         FURI_LOG_E(TAG, "Unable to add Secplus_packet_1");
         res = SubGhzProtocolStatusErrorParserOthers;
     }
@@ -1283,13 +1269,9 @@ SubGhzProtocolStatus subghz_protocol_decoder_secplus_v2_serialize(
     SubGhzProtocolStatus ret =
         subghz_block_generic_serialize(&instance->generic, flipper_format, preset);
 
-    uint8_t key_data[sizeof(uint64_t)] = {0};
-    for(size_t i = 0; i < sizeof(uint64_t); i++) {
-        key_data[sizeof(uint64_t) - i - 1] = (instance->secplus_packet_1 >> (i * 8)) & 0xFF;
-    }
-
     if((ret == SubGhzProtocolStatusOk) &&
-       !flipper_format_write_hex(flipper_format, "Secplus_packet_1", key_data, sizeof(uint64_t))) {
+       !subghz_block_generic_write_hex_u64(
+           flipper_format, "Secplus_packet_1", instance->secplus_packet_1)) {
         FURI_LOG_E(TAG, "Unable to add Secplus_packet_1");
         ret = SubGhzProtocolStatusErrorParserOthers;
     }
@@ -1338,15 +1320,11 @@ SubGhzProtocolStatus
             ret = SubGhzProtocolStatusErrorParserOthers;
             break;
         }
-        uint8_t key_data[sizeof(uint64_t)] = {0};
-        if(!flipper_format_read_hex(
-               flipper_format, "Secplus_packet_1", key_data, sizeof(uint64_t))) {
+        if(!subghz_block_generic_read_hex_u64(
+               flipper_format, "Secplus_packet_1", &instance->secplus_packet_1)) {
             FURI_LOG_E(TAG, "Missing Secplus_packet_1");
             ret = SubGhzProtocolStatusErrorParserOthers;
             break;
-        }
-        for(uint8_t i = 0; i < sizeof(uint64_t); i++) {
-            instance->secplus_packet_1 = instance->secplus_packet_1 << 8 | key_data[i];
         }
     } while(false);
 
