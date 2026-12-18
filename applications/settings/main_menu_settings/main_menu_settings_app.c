@@ -23,11 +23,12 @@
 #define MOVE_OFFSET      5U
 #define ADD_ROW_IDX      2U // The Style and Ext Icon rows come first, then Add, then the apps
 #define FIRST_APP_IDX    3U
-#define SCROLL_INTERVAL  333 // The main menu's pace
-#define SCROLL_DELAY     2 // Steps a long name stays still before it scrolls
+#define SCROLL_INTERVAL  333 // MENU_SCROLL_INTERVAL_MS in gui/modules/menu.c, which is private
+#define SCROLL_DELAY     2 // Extra steps a long name stays still before it moves
 #define HOLD_DELAY_MS    180U // No progress bar for a short press
 #define HOLD_DURATION_MS 680U
 #define HOLD_TICK_MS     30U
+#define BADGE_WIDTH      18U // The EXT or N/A badge right of a pinned app's name
 
 // A .fap icon in its manifest: 10x10 XBM, 2 bytes a row
 #define FAP_ICON_SIZE  (10U)
@@ -58,10 +59,6 @@ typedef enum {
 } MainMenuSettingsView;
 
 typedef enum {
-    MainMenuSettingsEventAddExternal,
-} MainMenuSettingsEvent;
-
-typedef enum {
     MainMenuEntryMenuStyle,
     MainMenuEntryIconMode,
     MainMenuEntryAddExternal,
@@ -74,17 +71,18 @@ typedef struct {
     FuriString* name;
 } MainMenuStyleEntry;
 
+// The Style, Ext Icon and Add rows use only kind and name
 typedef struct {
     MainMenuEntryKind kind;
-    const char* name;
+    const char* name; // Builtin: static. External: owned_name
     char* owned_name;
     char* path;
-    const Icon* icon;
-    uint8_t* fap_icon; // External: the decoded manifest icon after an uncompressed frame header
-    uint8_t* cached_icon; // External that cannot be read: the layout file's icon, saved back as is
+    const Icon* icon; // Builtin, and External without fap_icon
+    uint8_t* fap_icon; // External: the 10x10 manifest icon, after an uncompressed frame header
+    uint8_t* cached_icon; // Missing External: the 14x14 icon the layout file cached, saved back
     bool missing; // External that cannot be read, kept so that a save does not drop it
-    bool hidden;
-    bool locked;
+    bool hidden; // Builtin
+    bool locked; // Builtin: Settings
 } MainMenuEntry;
 
 typedef struct {
@@ -94,6 +92,7 @@ typedef struct {
     size_t list_offset;
     size_t move_origin_idx;
     size_t scroll_counter;
+    bool name_scrolls; // The selected name is wider than its row, as of the last draw
     bool moving;
     bool holding_ok;
     uint32_t hold_start_tick;
@@ -102,7 +101,6 @@ typedef struct {
     bool layout_changed;
     MainMenuStyleEntry* styles;
     size_t styles_count;
-    size_t style_idx; // 0 = Default or a style not in the list, else styles[style_idx - 1]
     bool styles_loaded; // The scan got to the end, so a style not in the list really is missing
     char menu_style[MENU_STYLE_SIZE];
 } MainMenuSettingsModel;
@@ -124,6 +122,7 @@ typedef struct {
     MainMenuSettingsApp* app;
     MainMenuSettingsModel* model;
     Storage* storage;
+    uint8_t icon_mode; // Known before any pinned app: a save writes it first
 } MainMenuSettingsLoad;
 
 static void main_menu_entry_clear(MainMenuEntry* entry) {
@@ -135,7 +134,12 @@ static void main_menu_entry_clear(MainMenuEntry* entry) {
 }
 
 static size_t main_menu_settings_capacity(void) {
-    return FIRST_APP_IDX + MAX(loader_menu_config_slot_count(), LOADER_MENU_CONFIG_MAX_ITEMS);
+    return FIRST_APP_IDX + loader_menu_config_slot_count() + LOADER_MENU_CONFIG_MAX_PINNED;
+}
+
+// Every built-in is listed, hidden ones too
+static size_t main_menu_settings_pinned_count(const MainMenuSettingsModel* model) {
+    return model->count - FIRST_APP_IDX - loader_menu_config_slot_count();
 }
 
 static MainMenuEntry* main_menu_settings_append(MainMenuSettingsModel* model) {
@@ -152,6 +156,10 @@ static size_t
         }
     }
     return model->count;
+}
+
+static MainMenuIconMode main_menu_icon_mode_from_digit(uint8_t digit) {
+    return digit < MainMenuIconModeCount ? digit : MainMenuIconModeZoom;
 }
 
 static const Icon* main_menu_settings_icon_for_name(const char* name) {
@@ -171,9 +179,8 @@ static const Icon* main_menu_settings_icon_for_name(const char* name) {
 }
 
 // compress_decode reports a broken icon, where compress_icon_decode would crash on it
-static uint8_t* main_menu_settings_decode_icon(Compress* compress, uint8_t* raw) {
-    // Header, the icon, and the slack heatshrink's poller wants
-    uint8_t* icon = malloc(1 + FAP_ICON_BYTES + 4);
+static uint8_t* main_menu_settings_decode_icon(Compress* compress, const uint8_t* raw) {
+    uint8_t* icon = malloc(1 + FAP_ICON_BYTES);
     const size_t packed = raw[2] | (raw[3] << 8);
     size_t decoded = 0;
     bool ok = false;
@@ -181,7 +188,9 @@ static uint8_t* main_menu_settings_decode_icon(Compress* compress, uint8_t* raw)
         memcpy(&icon[1], &raw[1], FAP_ICON_BYTES);
         ok = true;
     } else if(raw[0] == 1 && packed <= FAP_MANIFEST_MAX_ICON_SIZE - 4) {
-        ok = compress_decode(compress, raw, 4 + packed, &icon[1], FAP_ICON_BYTES + 4, &decoded) &&
+        // compress_decode takes the size from the header, not from data_in_size: keep it in raw
+        ok = compress_decode(
+                 compress, (uint8_t*)raw, 4 + packed, &icon[1], FAP_ICON_BYTES, &decoded) &&
              decoded == FAP_ICON_BYTES;
     }
     if(!ok) {
@@ -193,23 +202,24 @@ static uint8_t* main_menu_settings_decode_icon(Compress* compress, uint8_t* raw)
 }
 
 // An API mismatch still leaves a valid manifest, and the loader runs such an app after asking
-static bool
+static FlipperApplicationPreloadStatus
     main_menu_settings_read_fap(MainMenuSettingsApp* app, Storage* storage, MainMenuEntry* entry) {
     FlipperApplication* fap = flipper_application_alloc(storage, firmware_api_interface);
-    const FlipperApplicationPreloadStatus status =
+    FlipperApplicationPreloadStatus status =
         flipper_application_preload_manifest(fap, entry->path);
-    const bool read = status == FlipperApplicationPreloadStatusSuccess ||
-                      status == FlipperApplicationPreloadStatusApiTooOld ||
-                      status == FlipperApplicationPreloadStatusApiTooNew;
-    if(read) {
+    if(status == FlipperApplicationPreloadStatusApiTooOld ||
+       status == FlipperApplicationPreloadStatusApiTooNew) {
+        status = FlipperApplicationPreloadStatusSuccess;
+    }
+    if(status == FlipperApplicationPreloadStatusSuccess) {
         const FlipperApplicationManifest* manifest = flipper_application_get_manifest(fap);
         char name[FAP_MANIFEST_MAX_APP_NAME_LENGTH + 1] = {0};
         memcpy(name, manifest->name, FAP_MANIFEST_MAX_APP_NAME_LENGTH);
         if(name[0]) entry->owned_name = strdup(name);
         if(manifest->has_icon) {
-            uint8_t raw[FAP_MANIFEST_MAX_ICON_SIZE];
-            memcpy(raw, manifest->icon, sizeof(raw));
-            entry->fap_icon = main_menu_settings_decode_icon(app->compress, raw);
+            entry->fap_icon =
+                main_menu_settings_decode_icon(app->compress, (const uint8_t*)manifest->icon);
+            if(!entry->fap_icon) FURI_LOG_W(TAG, "Icon of %s does not decode", entry->path);
         }
     } else {
         FURI_LOG_W(
@@ -219,11 +229,11 @@ static bool
             flipper_application_preload_status_to_string(status));
     }
     flipper_application_free(fap);
-    return read;
+    return status;
 }
 
 // A .fap that cannot be read keeps the name and icon the layout file cached for it
-static void main_menu_settings_make_pinned(
+static FlipperApplicationPreloadStatus main_menu_settings_make_pinned(
     MainMenuSettingsApp* app,
     Storage* storage,
     const char* path,
@@ -231,7 +241,9 @@ static void main_menu_settings_make_pinned(
     const uint8_t* cached_icon,
     MainMenuEntry* entry) {
     *entry = (MainMenuEntry){.kind = MainMenuEntryExternal, .path = strdup(path)};
-    if(!main_menu_settings_read_fap(app, storage, entry)) {
+    const FlipperApplicationPreloadStatus status =
+        main_menu_settings_read_fap(app, storage, entry);
+    if(status != FlipperApplicationPreloadStatusSuccess) {
         entry->missing = true;
         if(cached_name[0]) entry->owned_name = strdup(cached_name);
         if(cached_icon) {
@@ -247,6 +259,68 @@ static void main_menu_settings_make_pinned(
     }
     entry->name = entry->owned_name;
     if(!entry->fap_icon) entry->icon = &I_unknown_10px;
+    return status;
+}
+
+static bool main_menu_icon_pixel(const uint8_t* xbm, uint8_t x, uint8_t y) {
+    return xbm[y * 2U + x / 8U] & (1U << (x % 8U));
+}
+
+// Whether pixel (x, y) of the 14x14 menu icon is set
+static bool
+    main_menu_icon_sample(const uint8_t* src, uint8_t x, uint8_t y, MainMenuIconMode mode) {
+    const uint8_t size = LOADER_MENU_CONFIG_ICON_SIZE;
+    if(mode == MainMenuIconModeZoom) {
+        // The source pixel under the menu pixel's centre
+        return main_menu_icon_pixel(
+            src,
+            (x * FAP_ICON_SIZE + FAP_ICON_SIZE / 2) / size,
+            (y * FAP_ICON_SIZE + FAP_ICON_SIZE / 2) / size);
+    }
+    if(mode == MainMenuIconModeSmooth) {
+        // On a grid of 1/140ths a source pixel spans 14 units and a menu pixel 10
+        const uint8_t x0 = x * FAP_ICON_SIZE;
+        const uint8_t y0 = y * FAP_ICON_SIZE;
+        uint8_t area = 0;
+        for(uint8_t sy = y0 / size; sy <= (y0 + FAP_ICON_SIZE - 1) / size; sy++) {
+            const uint8_t h = MIN(y0 + FAP_ICON_SIZE, (sy + 1U) * size) - MAX(y0, sy * size);
+            for(uint8_t sx = x0 / size; sx <= (x0 + FAP_ICON_SIZE - 1) / size; sx++) {
+                if(main_menu_icon_pixel(src, sx, sy)) {
+                    area += h * (MIN(x0 + FAP_ICON_SIZE, (sx + 1U) * size) - MAX(x0, sx * size));
+                }
+            }
+        }
+        return area >= FAP_ICON_SIZE * FAP_ICON_SIZE / 2;
+    }
+    // Unscaled and centred: outside the icon the subtraction wraps past FAP_ICON_SIZE
+    const uint8_t sx = x - (size - FAP_ICON_SIZE) / 2;
+    const uint8_t sy = y - (size - FAP_ICON_SIZE) / 2;
+    if(sx < FAP_ICON_SIZE && sy < FAP_ICON_SIZE) return main_menu_icon_pixel(src, sx, sy);
+    // The outer ring, with the corners left clear so that the frame looks rounded
+    return mode == MainMenuIconModeFrame && ((x % (size - 1) == 0) != (y % (size - 1) == 0));
+}
+
+// Renders here, so that the main menu reads a finished 14x14 icon and never parses an ELF
+static void
+    main_menu_settings_render_icon(const uint8_t* src, uint8_t* dst, MainMenuIconMode mode) {
+    memset(dst, 0, LOADER_MENU_CONFIG_ICON_BYTES);
+    for(uint8_t y = 0; y < LOADER_MENU_CONFIG_ICON_SIZE; y++) {
+        for(uint8_t x = 0; x < LOADER_MENU_CONFIG_ICON_SIZE; x++) {
+            if(main_menu_icon_sample(src, x, y, mode)) dst[y * 2U + x / 8U] |= 1U << (x % 8U);
+        }
+    }
+}
+
+// The layout file caches a pinned app's name and rendered icon for the main menu
+static bool main_menu_settings_cache_stale(
+    const MainMenuEntry* entry,
+    const LoaderMenuConfigItem* item,
+    MainMenuIconMode mode) {
+    if(strcmp(entry->name, item->name) != 0) return true;
+    if(!entry->fap_icon || !item->icon) return !entry->fap_icon != !item->icon;
+    uint8_t rendered[LOADER_MENU_CONFIG_ICON_BYTES];
+    main_menu_settings_render_icon(&entry->fap_icon[1], rendered, mode);
+    return memcmp(rendered, item->icon, sizeof(rendered)) != 0;
 }
 
 static void main_menu_settings_add_config_item(const LoaderMenuConfigItem* item, void* context) {
@@ -255,6 +329,11 @@ static void main_menu_settings_add_config_item(const LoaderMenuConfigItem* item,
     if(item->path) {
         main_menu_settings_make_pinned(
             load->app, load->storage, item->path, item->name, item->icon, entry);
+        // An app updated with a new name or icon: the save on the way out refreshes the cache
+        if(!entry->missing && main_menu_settings_cache_stale(
+                                  entry, item, main_menu_icon_mode_from_digit(load->icon_mode))) {
+            load->model->layout_changed = true;
+        }
     } else {
         *entry = (MainMenuEntry){
             .kind = MainMenuEntryBuiltin,
@@ -277,89 +356,22 @@ static bool main_menu_settings_load(MainMenuSettingsApp* app, MainMenuSettingsMo
 
     Storage* storage = furi_record_open(RECORD_STORAGE);
     MainMenuSettingsLoad load = {.app = app, .model = model, .storage = storage};
-    uint8_t icon_mode = 0;
-    const bool read =
-        loader_menu_config_load(storage, main_menu_settings_add_config_item, &load, &icon_mode);
+    const bool read = loader_menu_config_load(
+        storage, main_menu_settings_add_config_item, &load, &load.icon_mode);
     furi_record_close(RECORD_STORAGE);
 
-    model->icon_mode = icon_mode < MainMenuIconModeCount ? icon_mode : MainMenuIconModeZoom;
+    model->icon_mode = main_menu_icon_mode_from_digit(load.icon_mode);
     return read;
 }
 
-static bool main_menu_icon_pixel(const uint8_t* xbm, uint8_t x, uint8_t y) {
-    return xbm[y * 2U + x / 8U] & (1U << (x % 8U));
-}
-
-static void main_menu_icon_set_pixel(uint8_t* xbm, uint8_t x, uint8_t y) {
-    xbm[y * 2U + x / 8U] |= 1U << (x % 8U);
-}
-
-// Renders here, so that the main menu reads a finished 14x14 icon and never parses an ELF
 static void
-    main_menu_settings_render_icon(const uint8_t* src, uint8_t* dst, MainMenuIconMode mode) {
-    const uint8_t size = LOADER_MENU_CONFIG_ICON_SIZE;
-    memset(dst, 0, LOADER_MENU_CONFIG_ICON_BYTES);
-    if(mode == MainMenuIconModeSmooth) {
-        // On a grid of 1/140ths a source pixel spans 14 units and a menu pixel 10
-        for(uint8_t dy = 0; dy < size; dy++) {
-            const uint8_t y0 = dy * FAP_ICON_SIZE;
-            for(uint8_t dx = 0; dx < size; dx++) {
-                const uint8_t x0 = dx * FAP_ICON_SIZE;
-                uint8_t area = 0;
-                for(uint8_t sy = y0 / size; sy <= (y0 + FAP_ICON_SIZE - 1) / size; sy++) {
-                    const uint8_t h =
-                        MIN(y0 + FAP_ICON_SIZE, (sy + 1U) * size) - MAX(y0, sy * size);
-                    for(uint8_t sx = x0 / size; sx <= (x0 + FAP_ICON_SIZE - 1) / size; sx++) {
-                        if(main_menu_icon_pixel(src, sx, sy)) {
-                            area += h * (MIN(x0 + FAP_ICON_SIZE, (sx + 1U) * size) -
-                                         MAX(x0, sx * size));
-                        }
-                    }
-                }
-                if(area >= FAP_ICON_SIZE * FAP_ICON_SIZE / 2)
-                    main_menu_icon_set_pixel(dst, dx, dy);
-            }
-        }
-    } else if(mode == MainMenuIconModeZoom) {
-        // Samples the source under each menu pixel's centre
-        for(uint8_t dy = 0; dy < size; dy++) {
-            for(uint8_t dx = 0; dx < size; dx++) {
-                if(main_menu_icon_pixel(
-                       src,
-                       (dx * FAP_ICON_SIZE + FAP_ICON_SIZE / 2) / size,
-                       (dy * FAP_ICON_SIZE + FAP_ICON_SIZE / 2) / size)) {
-                    main_menu_icon_set_pixel(dst, dx, dy);
-                }
-            }
-        }
-    } else {
-        const uint8_t margin = (size - FAP_ICON_SIZE) / 2;
-        for(uint8_t sy = 0; sy < FAP_ICON_SIZE; sy++) {
-            for(uint8_t sx = 0; sx < FAP_ICON_SIZE; sx++) {
-                if(main_menu_icon_pixel(src, sx, sy)) {
-                    main_menu_icon_set_pixel(dst, sx + margin, sy + margin);
-                }
-            }
-        }
-        if(mode == MainMenuIconModeFrame) {
-            // Corners left clear, as a rounded frame
-            for(uint8_t i = 1; i < size - 1; i++) {
-                main_menu_icon_set_pixel(dst, i, 0);
-                main_menu_icon_set_pixel(dst, i, size - 1);
-                main_menu_icon_set_pixel(dst, 0, i);
-                main_menu_icon_set_pixel(dst, size - 1, i);
-            }
-        }
-    }
-}
-
-static void main_menu_settings_write_layout(const MainMenuSettingsModel* model, FuriString* out) {
-    furi_string_printf(out, "!icon=%u\n", (unsigned)model->icon_mode);
+    main_menu_settings_write_layout(const MainMenuSettingsModel* model, FuriString* layout) {
+    loader_menu_config_begin(layout, model->icon_mode);
     uint8_t rendered[LOADER_MENU_CONFIG_ICON_BYTES];
     for(size_t i = FIRST_APP_IDX; i < model->count; i++) {
         const MainMenuEntry* item = &model->items[i];
         if(item->kind == MainMenuEntryBuiltin) {
-            furi_string_cat_printf(out, "%c%s\n", item->hidden ? '-' : '+', item->name);
+            loader_menu_config_add_builtin(layout, item->name, item->hidden);
             continue;
         }
         const uint8_t* icon = item->cached_icon;
@@ -367,38 +379,9 @@ static void main_menu_settings_write_layout(const MainMenuSettingsModel* model, 
             main_menu_settings_render_icon(&item->fap_icon[1], rendered, model->icon_mode);
             icon = rendered;
         }
-        furi_string_cat_printf(out, "@%s|", item->path);
-        for(size_t b = 0; icon && b < LOADER_MENU_CONFIG_ICON_BYTES; b++) {
-            furi_string_cat_printf(out, "%02X", icon[b]);
-        }
-        // The name runs to the end of the line
-        furi_string_cat_printf(out, "|%.*s\n", (int)strcspn(item->name, "\r\n"), item->name);
+        loader_menu_config_add_pinned(layout, item->path, icon, item->name);
     }
-}
-
-static bool main_menu_settings_save_layout(FuriString* layout) {
-    Storage* storage = furi_record_open(RECORD_STORAGE);
-    File* file = storage_file_alloc(storage);
-
-    // A failed write leaves the old file; rename replaces it only with a complete one
-    bool saved = false;
-    if(storage_file_open(file, LOADER_MENU_CONFIG_TEMP_PATH, FSAM_WRITE, FSOM_CREATE_ALWAYS)) {
-        const size_t size = furi_string_size(layout);
-        saved = storage_file_write(file, furi_string_get_cstr(layout), size) == size;
-        // FatFS writes a file this small out only when it is closed
-        saved = storage_file_close(file) && saved;
-    }
-    if(saved) {
-        saved = storage_common_rename(
-                    storage, LOADER_MENU_CONFIG_TEMP_PATH, LOADER_MENU_CONFIG_PATH) == FSE_OK;
-    } else {
-        storage_common_remove(storage, LOADER_MENU_CONFIG_TEMP_PATH);
-    }
-    if(!saved) FURI_LOG_E(TAG, "Cannot save %s", LOADER_MENU_CONFIG_PATH);
-
-    storage_file_free(file);
-    furi_record_close(RECORD_STORAGE);
-    return saved;
+    loader_menu_config_finish(layout);
 }
 
 static void main_menu_settings_save_style(const char* style) {
@@ -411,17 +394,21 @@ static void main_menu_settings_save_style(const char* style) {
     furi_record_close(RECORD_DESKTOP);
 }
 
-static void main_menu_settings_show_message(
+static DialogMessageButton main_menu_settings_dialog(
     MainMenuSettingsApp* app,
     const char* header,
-    const char* text) {
+    const char* text,
+    const char* left,
+    const char* center,
+    const char* right) {
     notification_message(app->notifications, &sequence_error);
     DialogMessage* message = dialog_message_alloc();
     dialog_message_set_header(message, header, 64, 0, AlignCenter, AlignTop);
-    dialog_message_set_text(message, text, 64, 32, AlignCenter, AlignCenter);
-    dialog_message_set_buttons(message, NULL, "OK", NULL);
-    dialog_message_show(app->dialogs, message);
+    dialog_message_set_text(message, text, 64, 30, AlignCenter, AlignCenter);
+    dialog_message_set_buttons(message, left, center, right);
+    const DialogMessageButton button = dialog_message_show(app->dialogs, message);
     dialog_message_free(message);
+    return button;
 }
 
 // Once, on the way out: the menu reads the layout only when it is shown again
@@ -444,10 +431,17 @@ static void main_menu_settings_save(MainMenuSettingsApp* app) {
         main_menu_settings_save_style(style);
     }
     if(layout) {
-        if(!main_menu_settings_save_layout(layout)) {
-            main_menu_settings_show_message(
-                app, "Not Saved", "Cannot write the menu\nlayout to the SD card.");
+        Storage* storage = furi_record_open(RECORD_STORAGE);
+        while(!loader_menu_config_save(storage, layout) &&
+              main_menu_settings_dialog(
+                  app,
+                  "Not Saved",
+                  "Cannot write the menu\nlayout to the SD card.",
+                  "Discard",
+                  NULL,
+                  "Retry") == DialogMessageButtonRight) {
         }
+        furi_record_close(RECORD_STORAGE);
         furi_string_free(layout);
     }
 }
@@ -529,13 +523,14 @@ static void main_menu_settings_styles_load(MainMenuSettingsModel* model) {
     furi_string_free(name);
     furi_string_free(file_name);
     furi_record_close(RECORD_STORAGE);
+}
 
+// 0 for Default or a style not in the list, else its place in styles plus one
+static size_t main_menu_settings_style_idx(const MainMenuSettingsModel* model) {
     for(size_t i = 0; i < model->styles_count; i++) {
-        if(furi_string_equal_str(model->styles[i].file, model->menu_style)) {
-            model->style_idx = i + 1;
-            break;
-        }
+        if(furi_string_equal_str(model->styles[i].file, model->menu_style)) return i + 1;
     }
+    return 0;
 }
 
 static void main_menu_settings_update_offset(MainMenuSettingsModel* model) {
@@ -576,10 +571,7 @@ static void main_menu_settings_move_entry(MainMenuSettingsModel* model, size_t f
 
 static void main_menu_settings_remove_entry(MainMenuSettingsModel* model, size_t idx) {
     main_menu_entry_clear(&model->items[idx]);
-    memmove(
-        &model->items[idx],
-        &model->items[idx + 1],
-        (model->count - idx - 1) * sizeof(MainMenuEntry));
+    main_menu_settings_move_entry(model, idx, model->count - 1);
     model->count--;
     main_menu_settings_select(model, MIN(model->item_idx, model->count - 1));
 }
@@ -593,18 +585,15 @@ static void main_menu_settings_end_move(MainMenuSettingsModel* model) {
 static void main_menu_settings_step_value(MainMenuSettingsModel* model, bool forward) {
     const MainMenuEntryKind kind = model->items[model->item_idx].kind;
     if(kind == MainMenuEntryMenuStyle) {
-        // A failed scan lists nothing, and stepping would drop the configured style for Default
+        // After a failed scan the configured style may be unlisted, and stepping would drop it
         if(!model->styles_loaded) return;
         const size_t total = model->styles_count + 1; // Plus Default
-        model->style_idx = (model->style_idx + (forward ? 1 : total - 1)) % total;
-        if(model->style_idx) {
-            strlcpy(
-                model->menu_style,
-                furi_string_get_cstr(model->styles[model->style_idx - 1].file),
-                sizeof(model->menu_style));
-        } else {
-            model->menu_style[0] = '\0';
-        }
+        const size_t idx =
+            (main_menu_settings_style_idx(model) + (forward ? 1 : total - 1)) % total;
+        strlcpy(
+            model->menu_style,
+            idx ? furi_string_get_cstr(model->styles[idx - 1].file) : "",
+            sizeof(model->menu_style));
     } else if(kind == MainMenuEntryIconMode) {
         model->icon_mode =
             (model->icon_mode + (forward ? 1 : MainMenuIconModeCount - 1)) % MainMenuIconModeCount;
@@ -613,7 +602,8 @@ static void main_menu_settings_step_value(MainMenuSettingsModel* model, bool for
 }
 
 static const char* main_menu_settings_style_name(const MainMenuSettingsModel* model) {
-    if(model->style_idx) return furi_string_get_cstr(model->styles[model->style_idx - 1].name);
+    const size_t idx = main_menu_settings_style_idx(model);
+    if(idx) return furi_string_get_cstr(model->styles[idx - 1].name);
     if(!model->menu_style[0]) return "Default";
     // Missing only if the scan finished; after a failed one neither deleted nor built-in is known
     return model->styles_loaded ? "Missing" : "Unknown";
@@ -719,6 +709,99 @@ static void main_menu_settings_draw_checkbox(Canvas* canvas, uint8_t x, uint8_t 
     }
 }
 
+// A value between Left and Right arrows, at the right of the row
+static void main_menu_settings_draw_value(
+    Canvas* canvas,
+    uint8_t right_edge,
+    uint8_t icon_y,
+    uint8_t text_y,
+    const char* value) {
+    const uint8_t value_w = canvas_string_width(canvas, value);
+    canvas_draw_icon(canvas, right_edge - 3, icon_y + 2, &I_ButtonRightSmall_3x5);
+    canvas_draw_str_aligned(canvas, right_edge - 5, text_y, AlignRight, AlignBottom, value);
+    canvas_draw_icon(canvas, right_edge - 10 - value_w, icon_y + 2, &I_ButtonLeftSmall_3x5);
+}
+
+static void main_menu_settings_draw_row(
+    Canvas* canvas,
+    MainMenuSettingsModel* model,
+    size_t idx,
+    uint8_t row_y,
+    bool scrollbar) {
+    const MainMenuEntry* item = &model->items[idx];
+    const bool selected = (idx == model->item_idx);
+    const uint8_t right_edge = scrollbar ? 120 : 125;
+    const uint8_t x = 2 + ((model->moving && selected) ? MOVE_OFFSET : 0);
+    const uint8_t icon_y = row_y + 1;
+    const uint8_t text_y = row_y + 9;
+
+    if(selected) {
+        main_menu_settings_draw_frame(
+            canvas, row_y, scrollbar, model->moving, model->hold_progress);
+    } else {
+        canvas_set_color(canvas, ColorBlack);
+    }
+
+    if(item->kind == MainMenuEntryMenuStyle) {
+        main_menu_settings_draw_style_icon(canvas, x, icon_y);
+    } else if(item->kind == MainMenuEntryIconMode) {
+        main_menu_settings_draw_scale_icon(canvas, x, icon_y);
+    } else if(item->kind == MainMenuEntryAddExternal) {
+        main_menu_settings_draw_plus_icon(canvas, x, icon_y);
+    } else if(item->fap_icon) {
+        canvas_draw_bitmap(canvas, x, icon_y, FAP_ICON_SIZE, FAP_ICON_SIZE, item->fap_icon);
+    } else {
+        canvas_draw_icon(canvas, x, icon_y, item->icon);
+    }
+
+    uint8_t label_x = x + 13;
+    if(idx >= FIRST_APP_IDX) {
+        char pos_str[16];
+        snprintf(pos_str, sizeof(pos_str), "%zu. ", idx - FIRST_APP_IDX + 1);
+        canvas_draw_str(canvas, label_x, text_y, pos_str);
+        label_x += canvas_string_width(canvas, pos_str);
+    }
+
+    switch(item->kind) {
+    case MainMenuEntryExternal: {
+        const uint8_t label_w =
+            (right_edge > BADGE_WIDTH + label_x) ? (right_edge - BADGE_WIDTH - label_x) : 0;
+        size_t scroll = 0;
+        if(selected) {
+            model->name_scrolls = canvas_string_width(canvas, item->name) > label_w;
+            if(model->scroll_counter >= SCROLL_DELAY)
+                scroll = model->scroll_counter - SCROLL_DELAY;
+        }
+        elements_scrollable_text_line_str(
+            canvas, label_x, text_y, label_w, item->name, scroll, !selected, false);
+        canvas_draw_str_aligned(
+            canvas, right_edge, text_y, AlignRight, AlignBottom, item->missing ? "N/A" : "EXT");
+    } break;
+    case MainMenuEntryBuiltin:
+        canvas_draw_str(canvas, label_x, text_y, item->name);
+        if(item->locked) {
+            canvas_draw_icon(canvas, right_edge - 7, icon_y + 1, &I_Lock_7x8);
+        } else {
+            main_menu_settings_draw_checkbox(canvas, right_edge - 7, icon_y + 1, !item->hidden);
+        }
+        break;
+    case MainMenuEntryAddExternal:
+        canvas_draw_str(canvas, label_x, text_y, item->name);
+        canvas_draw_icon(canvas, right_edge - 5, icon_y + 1, &I_ButtonRight_4x7);
+        break;
+    case MainMenuEntryMenuStyle:
+        canvas_draw_str(canvas, label_x, text_y, item->name);
+        main_menu_settings_draw_value(
+            canvas, right_edge, icon_y, text_y, main_menu_settings_style_name(model));
+        break;
+    case MainMenuEntryIconMode:
+        canvas_draw_str(canvas, label_x, text_y, item->name);
+        main_menu_settings_draw_value(
+            canvas, right_edge, icon_y, text_y, main_menu_icon_mode_names[model->icon_mode]);
+        break;
+    }
+}
+
 static void main_menu_settings_draw_callback(Canvas* canvas, void* _model) {
     MainMenuSettingsModel* model = _model;
     canvas_clear(canvas);
@@ -726,94 +809,20 @@ static void main_menu_settings_draw_callback(Canvas* canvas, void* _model) {
     main_menu_settings_draw_header(canvas, model);
 
     const bool scrollbar = model->count > VISIBLE_ITEMS;
-    const uint8_t right_edge = scrollbar ? 120 : 125;
     // A dotted line parts the Style and Ext Icon rows from the rest while it is on screen
     const bool has_sep = model->list_offset < ADD_ROW_IDX;
 
+    model->name_scrolls = false;
     for(size_t i = 0; i < VISIBLE_ITEMS && model->list_offset + i < model->count; i++) {
         const size_t idx = model->list_offset + i;
-        const MainMenuEntry* item = &model->items[idx];
-        const bool selected = (idx == model->item_idx);
-        const uint8_t x = 2 + ((model->moving && selected) ? MOVE_OFFSET : 0);
         const uint8_t row_y = 14 + i * FRAME_HEIGHT + (has_sep ? (idx >= ADD_ROW_IDX ? 2 : 0) : 1);
-
         if(has_sep && idx == ADD_ROW_IDX) {
             canvas_set_color(canvas, ColorBlack);
-            for(uint8_t sx = 2; sx <= right_edge; sx += 2) {
+            for(uint8_t sx = 2; sx <= (scrollbar ? 120 : 125); sx += 2) {
                 canvas_draw_dot(canvas, sx, row_y - 2);
             }
         }
-
-        size_t scroll_counter = 0;
-        if(selected) {
-            main_menu_settings_draw_frame(
-                canvas, row_y, scrollbar, model->moving, model->hold_progress);
-            if(item->kind == MainMenuEntryExternal && model->scroll_counter >= SCROLL_DELAY) {
-                scroll_counter = model->scroll_counter - SCROLL_DELAY;
-            }
-        } else {
-            canvas_set_color(canvas, ColorBlack);
-        }
-
-        const uint8_t icon_y = row_y + 1;
-        const uint8_t text_y = row_y + 9;
-
-        if(item->kind == MainMenuEntryMenuStyle) {
-            main_menu_settings_draw_style_icon(canvas, x, icon_y);
-        } else if(item->kind == MainMenuEntryIconMode) {
-            main_menu_settings_draw_scale_icon(canvas, x, icon_y);
-        } else if(item->kind == MainMenuEntryAddExternal) {
-            main_menu_settings_draw_plus_icon(canvas, x, icon_y);
-        } else if(item->fap_icon) {
-            canvas_draw_bitmap(canvas, x, icon_y, FAP_ICON_SIZE, FAP_ICON_SIZE, item->fap_icon);
-        } else {
-            canvas_draw_icon(canvas, x, icon_y, item->icon);
-        }
-
-        uint8_t label_x = x + 13;
-        if(idx >= FIRST_APP_IDX) {
-            char pos_str[16];
-            snprintf(pos_str, sizeof(pos_str), "%zu. ", idx - FIRST_APP_IDX + 1);
-            canvas_draw_str(canvas, label_x, text_y, pos_str);
-            label_x += canvas_string_width(canvas, pos_str);
-        }
-
-        if(item->kind == MainMenuEntryExternal) {
-            const uint8_t badge_w = 18;
-            const uint8_t max_label_w =
-                (right_edge > badge_w + label_x) ? (right_edge - badge_w - label_x) : 0;
-            elements_scrollable_text_line_str(
-                canvas, label_x, text_y, max_label_w, item->name, scroll_counter, !selected, false);
-            canvas_draw_str_aligned(
-                canvas, right_edge, text_y, AlignRight, AlignBottom, item->missing ? "N/A" : "EXT");
-        } else {
-            canvas_draw_str(canvas, label_x, text_y, item->name);
-        }
-
-        const char* value = NULL;
-        if(item->kind == MainMenuEntryMenuStyle) {
-            value = main_menu_settings_style_name(model);
-        } else if(item->kind == MainMenuEntryIconMode) {
-            value = main_menu_icon_mode_names[model->icon_mode];
-        }
-
-        if(value) {
-            const uint8_t value_w = canvas_string_width(canvas, value);
-            canvas_draw_icon(canvas, right_edge - 3, icon_y + 2, &I_ButtonRightSmall_3x5);
-            canvas_draw_str_aligned(
-                canvas, right_edge - 5, text_y, AlignRight, AlignBottom, value);
-            canvas_draw_icon(
-                canvas, right_edge - 10 - value_w, icon_y + 2, &I_ButtonLeftSmall_3x5);
-        } else if(item->kind == MainMenuEntryAddExternal) {
-            canvas_draw_icon(canvas, right_edge - 5, icon_y + 1, &I_ButtonRight_4x7);
-        } else if(item->kind == MainMenuEntryBuiltin) {
-            if(item->locked) {
-                canvas_draw_icon(canvas, right_edge - 7, icon_y + 1, &I_Lock_7x8);
-            } else {
-                main_menu_settings_draw_checkbox(
-                    canvas, right_edge - 7, icon_y + 1, !item->hidden);
-            }
-        }
+        main_menu_settings_draw_row(canvas, model, idx, row_y, scrollbar);
     }
 
     if(scrollbar) {
@@ -839,16 +848,16 @@ static void main_menu_settings_add_external(MainMenuSettingsApp* app) {
     with_view_model(
         app->view,
         MainMenuSettingsModel * model,
-        { full = model->count - FIRST_APP_IDX >= LOADER_MENU_CONFIG_MAX_ITEMS; },
+        { full = main_menu_settings_pinned_count(model) >= LOADER_MENU_CONFIG_MAX_PINNED; },
         false);
     if(full) {
-        char text[80];
+        char text[64];
         snprintf(
             text,
             sizeof(text),
-            "The menu holds %u items,\nhidden ones included.\nRemove an app first.",
-            (unsigned)LOADER_MENU_CONFIG_MAX_ITEMS);
-        main_menu_settings_show_message(app, "Menu Full", text);
+            "The menu holds %u added\napps. Remove one first.",
+            (unsigned)LOADER_MENU_CONFIG_MAX_PINNED);
+        main_menu_settings_dialog(app, "Menu Full", text, NULL, "OK", NULL);
         return;
     }
 
@@ -859,71 +868,61 @@ static void main_menu_settings_add_external(MainMenuSettingsApp* app) {
     options.item_loader_callback = main_menu_settings_fap_item_callback;
     options.item_loader_context = app;
 
+    bool add = false;
     if(dialog_file_browser_show(app->dialogs, path, path, &options)) {
-        bool pinned = false;
         with_view_model(
             app->view,
             MainMenuSettingsModel * model,
             {
                 const size_t existing =
                     main_menu_settings_find_pinned(model, furi_string_get_cstr(path));
-                if(existing < model->count) {
-                    main_menu_settings_select(model, existing);
-                    pinned = true;
-                }
+                add = existing == model->count;
+                // Already in the menu: select it
+                if(!add) main_menu_settings_select(model, existing);
             },
             true);
-
-        // Already in the menu, and now selected
-        if(pinned) {
-            furi_string_free(path);
-            return;
-        }
-
-        MainMenuEntry entry;
-        Storage* storage = furi_record_open(RECORD_STORAGE);
-        main_menu_settings_make_pinned(app, storage, furi_string_get_cstr(path), "", NULL, &entry);
-        furi_record_close(RECORD_STORAGE);
-
-        if(entry.missing) {
-            main_menu_entry_clear(&entry);
-            main_menu_settings_show_message(
-                app, "Cannot Add", "This app cannot be read.\nIt may be damaged.");
-        } else {
-            with_view_model(
-                app->view,
-                MainMenuSettingsModel * model,
-                {
-                    main_menu_settings_append(model);
-                    memmove(
-                        &model->items[FIRST_APP_IDX + 1],
-                        &model->items[FIRST_APP_IDX],
-                        (model->count - FIRST_APP_IDX - 1) * sizeof(MainMenuEntry));
-                    model->items[FIRST_APP_IDX] = entry;
-                    model->layout_changed = true;
-                    main_menu_settings_select(model, FIRST_APP_IDX);
-                },
-                true);
-        }
+    }
+    if(!add) {
+        furi_string_free(path);
+        return;
     }
 
+    MainMenuEntry entry;
+    Storage* storage = furi_record_open(RECORD_STORAGE);
+    const FlipperApplicationPreloadStatus status =
+        main_menu_settings_make_pinned(app, storage, furi_string_get_cstr(path), "", NULL, &entry);
+    furi_record_close(RECORD_STORAGE);
     furi_string_free(path);
-}
 
-static void main_menu_settings_cancel_hold(MainMenuSettingsApp* app) {
-    bool holding = false;
+    if(status != FlipperApplicationPreloadStatusSuccess) {
+        main_menu_entry_clear(&entry);
+        char text[64];
+        snprintf(
+            text,
+            sizeof(text),
+            "This app cannot be read:\n%s",
+            flipper_application_preload_status_to_string(status));
+        main_menu_settings_dialog(app, "Cannot Add", text, NULL, "OK", NULL);
+        return;
+    }
     with_view_model(
         app->view,
         MainMenuSettingsModel * model,
         {
-            holding = model->holding_ok;
-            model->holding_ok = false;
-            model->hold_progress = 0;
+            *main_menu_settings_append(model) = entry;
+            main_menu_settings_move_entry(model, model->count - 1, FIRST_APP_IDX);
+            model->layout_changed = true;
+            main_menu_settings_select(model, FIRST_APP_IDX);
         },
-        holding);
-    if(holding) {
-        furi_timer_stop(app->hold_timer);
-    }
+        true);
+}
+
+// Returns whether a hold was running, so that its timer is stopped
+static bool main_menu_settings_clear_hold(MainMenuSettingsModel* model) {
+    const bool holding = model->holding_ok;
+    model->holding_ok = false;
+    model->hold_progress = 0;
+    return holding;
 }
 
 static void main_menu_settings_hold_timer_callback(void* context) {
@@ -944,16 +943,14 @@ static void main_menu_settings_hold_timer_callback(void* context) {
             if(!model->holding_ok) {
                 stop = true;
             } else if(elapsed >= duration_ticks) {
-                // Only pinned apps and built-ins that can be hidden start a hold
                 MainMenuEntry* item = &model->items[model->item_idx];
                 if(item->kind == MainMenuEntryExternal) {
                     main_menu_settings_remove_entry(model, model->item_idx);
-                } else {
+                } else if(item->kind == MainMenuEntryBuiltin && !item->locked) {
                     item->hidden = !item->hidden;
                 }
                 model->layout_changed = true;
-                model->holding_ok = false;
-                model->hold_progress = 0;
+                main_menu_settings_clear_hold(model);
                 stop = true;
                 completed = true;
                 redraw = true;
@@ -976,103 +973,81 @@ static void main_menu_settings_hold_timer_callback(void* context) {
 
 static bool main_menu_settings_input_callback(InputEvent* event, void* context) {
     MainMenuSettingsApp* app = context;
+    const bool ok = event->key == InputKeyOk;
     const bool step = event->type == InputTypeShort || event->type == InputTypeRepeat;
     bool consumed = true;
+    bool redraw = true;
+    bool hold_ended = false;
     bool start_hold = false;
     bool locked = false;
     bool add_external = false;
 
-    if(event->key == InputKeyOk && event->type == InputTypePress) {
-        with_view_model(
-            app->view,
-            MainMenuSettingsModel * model,
-            {
-                const MainMenuEntry* item = &model->items[model->item_idx];
-                if(!model->moving && (item->kind == MainMenuEntryExternal ||
-                                      (item->kind == MainMenuEntryBuiltin && !item->locked))) {
-                    model->holding_ok = true;
-                    model->hold_start_tick = furi_get_tick();
-                    start_hold = true;
-                }
-            },
-            false);
-    } else if(event->key == InputKeyOk && event->type == InputTypeRelease) {
-        main_menu_settings_cancel_hold(app);
-    } else if(event->key == InputKeyOk && event->type == InputTypeShort) {
+    MainMenuSettingsModel* model = view_get_model(app->view);
+    const MainMenuEntry* item = &model->items[model->item_idx];
+    if(ok && event->type == InputTypePress) {
+        redraw = false;
+        if(!model->moving && (item->kind == MainMenuEntryExternal ||
+                              (item->kind == MainMenuEntryBuiltin && !item->locked))) {
+            model->holding_ok = true;
+            model->hold_start_tick = furi_get_tick();
+            start_hold = true;
+        }
+    } else if(ok && event->type == InputTypeRelease) {
+        hold_ended = main_menu_settings_clear_hold(model);
+        redraw = hold_ended;
+    } else if(ok && event->type == InputTypeShort) {
         // Short arrives before Release
-        main_menu_settings_cancel_hold(app);
-        with_view_model(
-            app->view,
-            MainMenuSettingsModel * model,
-            {
-                const MainMenuEntryKind kind = model->items[model->item_idx].kind;
-                if(kind == MainMenuEntryAddExternal) {
-                    add_external = true;
-                } else if(kind == MainMenuEntryMenuStyle || kind == MainMenuEntryIconMode) {
-                    main_menu_settings_step_value(model, true);
-                } else if(model->moving) {
-                    main_menu_settings_end_move(model);
-                } else {
-                    model->moving = true;
-                    model->move_origin_idx = model->item_idx;
-                }
-                model->scroll_counter = 0;
-            },
-            true);
-    } else if(event->key == InputKeyOk && event->type == InputTypeLong) {
-        with_view_model(
-            app->view,
-            MainMenuSettingsModel * model,
-            {
-                if(model->moving) {
-                    main_menu_settings_end_move(model);
-                } else {
-                    locked = model->items[model->item_idx].locked;
-                }
-            },
-            true);
+        hold_ended = main_menu_settings_clear_hold(model);
+        if(item->kind == MainMenuEntryAddExternal) {
+            add_external = true;
+        } else if(item->kind == MainMenuEntryMenuStyle || item->kind == MainMenuEntryIconMode) {
+            main_menu_settings_step_value(model, true);
+        } else if(model->moving) {
+            main_menu_settings_end_move(model);
+        } else {
+            model->moving = true;
+            model->move_origin_idx = model->item_idx;
+        }
+        model->scroll_counter = 0;
+    } else if(ok && event->type == InputTypeLong) {
+        if(model->moving) {
+            main_menu_settings_end_move(model);
+        } else {
+            locked = item->locked;
+        }
     } else if((event->key == InputKeyUp || event->key == InputKeyDown) && step) {
-        main_menu_settings_cancel_hold(app);
-        with_view_model(
-            app->view,
-            MainMenuSettingsModel * model,
-            {
-                // Wraps around the whole list, or around the apps while one is being moved
-                const size_t first = model->moving ? FIRST_APP_IDX : 0;
-                const size_t span = model->count - first;
-                const size_t from = model->item_idx;
-                const size_t to =
-                    first + (from - first + (event->key == InputKeyUp ? span - 1 : 1)) % span;
-                if(model->moving) main_menu_settings_move_entry(model, from, to);
-                main_menu_settings_select(model, to);
-            },
-            true);
+        hold_ended = main_menu_settings_clear_hold(model);
+        // Wraps around the whole list, or around the apps while one is being moved
+        const size_t first = model->moving ? FIRST_APP_IDX : 0;
+        const size_t span = model->count - first;
+        const size_t from = model->item_idx;
+        const size_t to =
+            first + (from - first + (event->key == InputKeyUp ? span - 1 : 1)) % span;
+        if(model->moving) main_menu_settings_move_entry(model, from, to);
+        main_menu_settings_select(model, to);
     } else if((event->key == InputKeyLeft || event->key == InputKeyRight) && step) {
-        with_view_model(
-            app->view,
-            MainMenuSettingsModel * model,
-            { main_menu_settings_step_value(model, event->key == InputKeyRight); },
-            true);
+        main_menu_settings_step_value(model, event->key == InputKeyRight);
     } else if(
         event->key == InputKeyBack &&
         (event->type == InputTypeShort || event->type == InputTypeLong)) {
-        main_menu_settings_cancel_hold(app);
-        with_view_model(
-            app->view,
-            MainMenuSettingsModel * model,
-            {
-                consumed = model->moving;
-                if(model->moving) {
-                    main_menu_settings_move_entry(model, model->item_idx, model->move_origin_idx);
-                    model->moving = false;
-                    main_menu_settings_select(model, model->move_origin_idx);
-                }
-            },
-            consumed);
+        hold_ended = main_menu_settings_clear_hold(model);
+        // Back cancels a move, else it leaves
+        consumed = model->moving;
+        redraw = consumed || hold_ended;
+        if(model->moving) {
+            main_menu_settings_move_entry(model, model->item_idx, model->move_origin_idx);
+            model->moving = false;
+            main_menu_settings_select(model, model->move_origin_idx);
+        }
     } else {
         consumed = false;
+        redraw = false;
     }
+    view_commit_model(app->view, redraw);
 
+    if(hold_ended) {
+        furi_timer_stop(app->hold_timer);
+    }
     if(start_hold) {
         furi_timer_start(app->hold_timer, furi_ms_to_ticks(HOLD_TICK_MS));
     }
@@ -1080,18 +1055,9 @@ static bool main_menu_settings_input_callback(InputEvent* event, void* context) 
         notification_message(app->notifications, &sequence_error);
     }
     if(add_external) {
-        view_dispatcher_send_custom_event(app->view_dispatcher, MainMenuSettingsEventAddExternal);
+        main_menu_settings_add_external(app);
     }
     return consumed;
-}
-
-static bool main_menu_settings_custom_event_callback(void* context, uint32_t event) {
-    MainMenuSettingsApp* app = context;
-    if(event == MainMenuSettingsEventAddExternal) {
-        main_menu_settings_add_external(app);
-        return true;
-    }
-    return false;
 }
 
 static uint32_t main_menu_settings_previous_callback(void* context) {
@@ -1106,7 +1072,7 @@ static void main_menu_settings_scroll_timer_callback(void* context) {
         app->view,
         MainMenuSettingsModel * model,
         {
-            if(model->items[model->item_idx].kind == MainMenuEntryExternal) {
+            if(model->name_scrolls) {
                 model->scroll_counter++;
                 redraw = true;
             }
@@ -1135,9 +1101,6 @@ static MainMenuSettingsApp* main_menu_settings_app_alloc(void) {
     app->compress = compress_alloc(CompressTypeHeatshrink, &compress_config_heatshrink_default);
 
     app->view_dispatcher = view_dispatcher_alloc();
-    view_dispatcher_set_event_callback_context(app->view_dispatcher, app);
-    view_dispatcher_set_custom_event_callback(
-        app->view_dispatcher, main_menu_settings_custom_event_callback);
     view_dispatcher_attach_to_gui(app->view_dispatcher, app->gui, ViewDispatcherTypeFullscreen);
     // Claim the screen before the SD reads below, a manifest per style and per pinned .fap: until
     // a view is current, the menu this was opened from shows through
@@ -1205,13 +1168,22 @@ static void main_menu_settings_app_free(MainMenuSettingsApp* app) {
 int32_t main_menu_settings_app(void* p) {
     UNUSED(p);
     MainMenuSettingsApp* app = main_menu_settings_app_alloc();
-    if(app->layout_read) {
+    bool edit = app->layout_read;
+    if(!edit) {
+        edit = main_menu_settings_dialog(
+                   app,
+                   "Layout Damaged",
+                   "Some of it cannot\nbe read. Edit the\nrest and save it?",
+                   "Exit",
+                   NULL,
+                   "Edit") == DialogMessageButtonRight;
+        // The save on the way out replaces the damaged file with a whole one
+        with_view_model(
+            app->view, MainMenuSettingsModel * model, { model->layout_changed = edit; }, false);
+    }
+    if(edit) {
         view_dispatcher_run(app->view_dispatcher);
         main_menu_settings_save(app);
-    } else {
-        // Editing a layout that could not be read would save over it
-        main_menu_settings_show_message(
-            app, "Cannot Read", "Cannot read the menu\nlayout from the SD card.");
     }
     main_menu_settings_app_free(app);
     return 0;

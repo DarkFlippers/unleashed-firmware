@@ -24,8 +24,8 @@ typedef struct LoaderMenuPinnedApp {
     Icon icon;
     const uint8_t* frame;
     uint8_t frame_data[1 + LOADER_MENU_CONFIG_ICON_BYTES]; // [0] = 0: an uncompressed frame
-    char* name;
-    char* path;
+    char* name; // Points into strings, after the path
+    char strings[]; // The path, then the name
 } LoaderMenuPinnedApp;
 
 struct LoaderMenu {
@@ -35,7 +35,9 @@ struct LoaderMenu {
     Menu* primary_menu;
     ViewDispatcher* view_dispatcher;
     LoaderMenuPinnedApp* pinned_apps;
-    bool settings_app_started; // It may have changed the layout, so rebuild on the way back
+    // It may have changed the layout, so rebuild on the way back. Main Menu settings started
+    // another way, from the CLI or over RPC, shows only when the menu is opened again
+    bool settings_app_started;
 };
 
 typedef enum {
@@ -84,17 +86,21 @@ static uint32_t loader_menu_exit(void* context) {
     return VIEW_NONE;
 }
 
+// Slots in the order loader_menu_config_slot_name() gives them
 static void loader_menu_add_builtin(LoaderMenuBuild* build, const LoaderMenuConfigItem* item) {
     const Icon* icon = &A_Plugins_14;
     MenuItemCallback callback = loader_menu_item_callback;
-    if(item->locked) {
+    const size_t external = item->slot - 1 - FLIPPER_APPS_COUNT;
+    if(item->slot == 0) {
+        // Apps keeps the default icon
+    } else if(item->slot <= FLIPPER_APPS_COUNT) {
+        icon = FLIPPER_APPS[item->slot - 1].icon;
+    } else if(external < FLIPPER_EXTERNAL_APPS_COUNT) {
+        icon = FLIPPER_EXTERNAL_APPS[external].icon;
+    } else {
         icon = &A_Settings_14;
         callback = loader_menu_switch_to_settings;
         build->settings_position = build->count;
-    } else if(item->slot > FLIPPER_APPS_COUNT) {
-        icon = FLIPPER_EXTERNAL_APPS[item->slot - 1 - FLIPPER_APPS_COUNT].icon;
-    } else if(item->slot > 0) {
-        icon = FLIPPER_APPS[item->slot - 1].icon;
     }
     menu_add_item(
         build->loader_menu->primary_menu,
@@ -107,22 +113,21 @@ static void loader_menu_add_builtin(LoaderMenuBuild* build, const LoaderMenuConf
 
 static void loader_menu_add_pinned(LoaderMenuBuild* build, const LoaderMenuConfigItem* item) {
     LoaderMenu* loader_menu = build->loader_menu;
-    LoaderMenuPinnedApp* app = calloc(1, sizeof(LoaderMenuPinnedApp));
-    app->path = strdup(item->path);
-    if(item->name[0]) {
-        app->name = strdup(item->name);
-    } else {
-        FuriString* name = furi_string_alloc();
-        path_extract_filename_no_ext(item->path, name);
-        app->name = strdup(furi_string_get_cstr(name));
-        furi_string_free(name);
-    }
+    FuriString* name = furi_string_alloc_set_str(item->name);
+    if(furi_string_empty(name)) path_extract_filename_no_ext(item->path, name);
+    const size_t path_size = strlen(item->path) + 1;
+    LoaderMenuPinnedApp* app =
+        calloc(1, sizeof(LoaderMenuPinnedApp) + path_size + furi_string_size(name) + 1);
+    memcpy(app->strings, item->path, path_size);
+    app->name = &app->strings[path_size];
+    strcpy(app->name, furi_string_get_cstr(name));
+    furi_string_free(name);
 
     const Icon* icon = &A_Plugins_14;
     if(item->icon) {
         memcpy(&app->frame_data[1], item->icon, LOADER_MENU_CONFIG_ICON_BYTES);
         app->frame = app->frame_data;
-        // Icon's fields are const, so it can only be built by copy
+        // Icon's fields are const, so it is built whole and copied in
         const Icon pinned_icon = {
             .width = LOADER_MENU_CONFIG_ICON_SIZE,
             .height = LOADER_MENU_CONFIG_ICON_SIZE,
@@ -140,7 +145,7 @@ static void loader_menu_add_pinned(LoaderMenuBuild* build, const LoaderMenuConfi
         loader_menu->primary_menu,
         app->name,
         icon,
-        (uint32_t)app->path,
+        (uint32_t)app->strings,
         loader_menu_item_callback,
         loader_menu);
 }
@@ -160,9 +165,8 @@ static void loader_menu_add_config_item(const LoaderMenuConfigItem* item, void* 
 static size_t loader_menu_build_menu(LoaderMenu* loader_menu) {
     LoaderMenuBuild build = {.loader_menu = loader_menu};
     Storage* storage = furi_record_open(RECORD_STORAGE);
-    if(!loader_menu_config_load(storage, loader_menu_add_config_item, &build, NULL)) {
-        FURI_LOG_W(TAG, "Cannot read %s, showing the default menu", LOADER_MENU_CONFIG_PATH);
-    }
+    // A damaged file is logged by the reader, and what can be read of it is still worth showing
+    loader_menu_config_load(storage, loader_menu_add_config_item, &build, NULL);
     furi_record_close(RECORD_STORAGE);
     return build.settings_position;
 }
@@ -172,8 +176,6 @@ static void loader_menu_free_pinned_apps(LoaderMenu* loader_menu) {
     loader_menu->pinned_apps = NULL;
     while(app) {
         LoaderMenuPinnedApp* next = app->next;
-        free(app->name);
-        free(app->path);
         free(app);
         app = next;
     }
