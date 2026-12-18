@@ -502,15 +502,10 @@ static SubGhzProtocolStatus subghz_protocol_nero_radio_deserialize_key(
         return ret;
     }
 
-    uint8_t key_data[sizeof(uint64_t)] = {0};
     if(!flipper_format_rewind(flipper_format) ||
-       !flipper_format_read_hex(flipper_format, "Data", key_data, sizeof(uint64_t))) {
+       !subghz_block_generic_read_hex_u64(flipper_format, "Data", &generic->data_2)) {
         FURI_LOG_E(TAG, "Missing Data");
         return SubGhzProtocolStatusErrorParserOthers;
-    }
-    generic->data_2 = 0;
-    for(uint8_t i = 0; i < sizeof(uint64_t); i++) {
-        generic->data_2 = generic->data_2 << 8 | key_data[i];
     }
     return SubGhzProtocolStatusOk;
 }
@@ -543,12 +538,8 @@ SubGhzProtocolStatus
                 instance->generic.btn = btn;
 
                 if(flipper_format_rewind(flipper_format)) {
-                    uint8_t key_data[sizeof(uint64_t)] = {0};
-                    for(size_t i = 0; i < sizeof(uint64_t); i++) {
-                        key_data[sizeof(uint64_t) - i - 1] = (instance->generic.data >> (i * 8)) &
-                                                             0xFF;
-                    }
-                    flipper_format_update_hex(flipper_format, "Key", key_data, sizeof(uint64_t));
+                    subghz_block_generic_update_hex_u64(
+                        flipper_format, "Key", instance->generic.data);
                 }
             }
         }
