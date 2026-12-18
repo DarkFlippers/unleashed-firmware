@@ -21,8 +21,8 @@
 #define FRAME_HEIGHT     12
 #define VISIBLE_ITEMS    4U
 #define MOVE_OFFSET      5U
-#define ADD_ROW_IDX      2U // The Style and Ext Icon rows come first, then Add, then the apps
-#define FIRST_APP_IDX    3U
+#define ADD_ROW_IDX      3U // Style, Ext Icon and Reset come first, then Add, then the apps
+#define FIRST_APP_IDX    4U
 #define SCROLL_INTERVAL  333 // MENU_SCROLL_INTERVAL_MS in gui/modules/menu.c, which is private
 #define SCROLL_DELAY     2 // Extra steps a long name stays still before it moves
 #define HOLD_DELAY_MS    180U // No progress bar for a short press
@@ -61,6 +61,7 @@ typedef enum {
 typedef enum {
     MainMenuEntryMenuStyle,
     MainMenuEntryIconMode,
+    MainMenuEntryReset,
     MainMenuEntryAddExternal,
     MainMenuEntryBuiltin,
     MainMenuEntryExternal,
@@ -353,6 +354,11 @@ static LoaderMenuConfigRead
         (MainMenuEntry){.kind = MainMenuEntryMenuStyle, .name = "Style"};
     model->items[model->count++] =
         (MainMenuEntry){.kind = MainMenuEntryIconMode, .name = "Ext Icon"};
+    model->items[model->count++] = (MainMenuEntry){
+        .kind = MainMenuEntryReset,
+        .name = "Reset to default",
+        .icon = &I_back_10px,
+    };
     model->items[model->count++] =
         (MainMenuEntry){.kind = MainMenuEntryAddExternal, .name = "Add external app"};
 
@@ -589,6 +595,31 @@ static void main_menu_settings_remove_entry(MainMenuSettingsModel* model, size_t
     main_menu_settings_select(model, MIN(model->item_idx, model->count - 1));
 }
 
+static void main_menu_settings_reset_default(MainMenuSettingsModel* model) {
+    for(size_t i = FIRST_APP_IDX; i < model->count; i++) {
+        main_menu_entry_clear(&model->items[i]);
+    }
+    model->count = FIRST_APP_IDX;
+
+    const size_t slots = loader_menu_config_slot_count();
+    for(size_t slot = 0; slot < slots; slot++) {
+        const Icon* app_icon;
+        const char* name = loader_menu_config_slot(slot, &app_icon);
+        *main_menu_settings_append(model) = (MainMenuEntry){
+            .kind = MainMenuEntryBuiltin,
+            .name = name,
+            .icon = main_menu_settings_icon_for_name(name),
+            .hidden = false,
+            .locked = (slot == slots - 1),
+        };
+    }
+    model->menu_style[0] = '\0';
+    model->icon_mode = MainMenuIconModeZoom;
+    model->layout_changed = true;
+    model->list_offset = 0;
+    model->scroll_counter = 0;
+}
+
 static void main_menu_settings_end_move(MainMenuSettingsModel* model) {
     model->moving = false;
     if(model->item_idx != model->move_origin_idx) model->layout_changed = true;
@@ -679,7 +710,9 @@ static void main_menu_settings_draw_header(Canvas* canvas, const MainMenuSetting
         canvas_draw_icon(canvas, 119, 2, &I_ButtonRight_4x7);
     } else {
         const char* hint;
-        if(selected->kind == MainMenuEntryAddExternal) {
+        if(selected->kind == MainMenuEntryReset) {
+            hint = "Hold:Reset";
+        } else if(selected->kind == MainMenuEntryAddExternal) {
             hint = "OK:Add";
         } else if(selected->kind == MainMenuEntryExternal) {
             hint = "Hold:Del";
@@ -796,6 +829,9 @@ static void main_menu_settings_draw_row(
         } else {
             main_menu_settings_draw_checkbox(canvas, right_edge - 7, icon_y + 1, !item->hidden);
         }
+        break;
+    case MainMenuEntryReset:
+        canvas_draw_str(canvas, label_x, text_y, item->name);
         break;
     case MainMenuEntryAddExternal:
         canvas_draw_str(canvas, label_x, text_y, item->name);
@@ -954,7 +990,9 @@ static void main_menu_settings_hold_timer_callback(void* context) {
                 stop = true;
             } else if(elapsed >= duration_ticks) {
                 MainMenuEntry* item = &model->items[model->item_idx];
-                if(item->kind == MainMenuEntryExternal) {
+                if(item->kind == MainMenuEntryReset) {
+                    main_menu_settings_reset_default(model);
+                } else if(item->kind == MainMenuEntryExternal) {
                     main_menu_settings_remove_entry(model, model->item_idx);
                 } else if(item->kind == MainMenuEntryBuiltin && !item->locked) {
                     item->hidden = !item->hidden;
@@ -995,8 +1033,9 @@ static bool main_menu_settings_input_callback(InputEvent* event, void* context) 
     const MainMenuEntry* item = &model->items[model->item_idx];
     if(ok && event->type == InputTypePress) {
         redraw = false;
-        if(!model->moving && (item->kind == MainMenuEntryExternal ||
-                              (item->kind == MainMenuEntryBuiltin && !item->locked))) {
+        if(!model->moving &&
+           (item->kind == MainMenuEntryReset || item->kind == MainMenuEntryExternal ||
+            (item->kind == MainMenuEntryBuiltin && !item->locked))) {
             model->holding_ok = true;
             model->hold_start_tick = furi_get_tick();
             start_hold = true;
@@ -1006,7 +1045,9 @@ static bool main_menu_settings_input_callback(InputEvent* event, void* context) 
     } else if(ok && event->type == InputTypeShort) {
         // Short arrives before Release
         main_menu_settings_clear_hold(model);
-        if(item->kind == MainMenuEntryAddExternal) {
+        if(item->kind == MainMenuEntryReset) {
+            // Reset requires holding OK
+        } else if(item->kind == MainMenuEntryAddExternal) {
             add_external = true;
         } else if(item->kind == MainMenuEntryMenuStyle || item->kind == MainMenuEntryIconMode) {
             main_menu_settings_step_value(model, true);
