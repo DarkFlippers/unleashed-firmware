@@ -748,10 +748,20 @@ NfcError nfc_iso14443a_listener_set_col_res_data(
     uint8_t uid_len,
     uint8_t* atqa,
     uint8_t sak) {
+    return nfc_iso14443a_listener_set_col_res_data_ex(instance, uid, uid_len, atqa, sak, 0);
+}
+
+NfcError nfc_iso14443a_listener_set_col_res_data_ex(
+    Nfc* instance,
+    uint8_t* uid,
+    uint8_t uid_len,
+    uint8_t* atqa,
+    uint8_t sak,
+    uint8_t sak_cl1) {
     furi_check(instance);
 
     FuriHalNfcError error =
-        furi_hal_nfc_iso14443a_listener_set_col_res_data(uid, uid_len, atqa, sak);
+        furi_hal_nfc_iso14443a_listener_set_col_res_data_ex(uid, uid_len, atqa, sak, sak_cl1);
     instance->comm_state = NfcCommStateIdle;
 
     // Kept for the trace, as the chip answers anticollision by itself. It sends 4 or 7 UID bytes:

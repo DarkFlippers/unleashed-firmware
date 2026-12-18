@@ -1,6 +1,7 @@
 #pragma once
 
 #include "iso14443_3a_poller.h"
+#include "iso14443_3a_i.h"
 
 #include <toolbox/bit_buffer.h>
 
@@ -12,8 +13,6 @@ extern "C" {
 
 #define ISO14443_3A_POLLER_SEL_CMD(cascade_lvl) (0x93 + 2 * (cascade_lvl))
 #define ISO14443_3A_POLLER_SEL_PAR(bytes, bits) (((bytes) << 4 & 0xf0U) | ((bits) & 0x0fU))
-// SAK cascade bit (b3): set => UID not complete, continue to the next cascade level
-#define ISO14443_3A_POLLER_SAK_CASCADE_BIT      (0x04U)
 
 typedef enum {
     Iso14443_3aPollerColResStateStateIdle,

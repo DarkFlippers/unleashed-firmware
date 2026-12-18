@@ -437,6 +437,29 @@ NfcError nfc_iso14443a_listener_set_col_res_data(
     uint8_t sak);
 
 /**
+ * @brief Set ISO14443-3A collision resolution parameters in listener mode, with the CL1 SAK.
+ *
+ * Same as nfc_iso14443a_listener_set_col_res_data(), but also sets the SAK sent at cascade
+ * level 1 of a 7-byte UID. Real cards differ there (e.g. DESFire 0x24, DESFire Light 0x04).
+ *
+ * @param[in,out] instance pointer to the instance to be configured.
+ * @param[in] uid pointer to a byte array containing the UID.
+ * @param[in] uid_len UID length in bytes (must be supported by the protocol).
+ * @param[in] atqa ATQA byte value.
+ * @param[in] sak SAK byte value.
+ * @param[in] sak_cl1 cascade level 1 SAK with the cascade bit (0x04) set, sent as is,
+ *                    or 0 to pick a default from UID, ATQA and SAK.
+ * @returns NfcErrorNone on success, any other error code on failure.
+ */
+NfcError nfc_iso14443a_listener_set_col_res_data_ex(
+    Nfc* instance,
+    uint8_t* uid,
+    uint8_t uid_len,
+    uint8_t* atqa,
+    uint8_t sak,
+    uint8_t sak_cl1);
+
+/**
  * @brief Set FeliCa collision resolution parameters in listener mode.
  * 
  * Configures the NFC hardware for automatic collision resolution.
