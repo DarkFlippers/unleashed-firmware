@@ -7,6 +7,7 @@ App(
         "system_settings",
         "clock_settings",
         "input_settings",
+        "main_menu_settings",
         "about",
     ],
 )

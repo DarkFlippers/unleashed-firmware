@@ -5,8 +5,18 @@
 extern "C" {
 #endif
 
-#define RECORD_LOADER            "loader"
-#define LOADER_APPLICATIONS_NAME "Apps"
+#define RECORD_LOADER                  "loader"
+#define LOADER_APPLICATIONS_NAME       "Apps"
+#define LOADER_MENU_SETTINGS_FILE_NAME ".main_menu.settings"
+#define LOADER_MENU_MAX_ITEMS          (40U)
+
+typedef enum {
+    LoaderMenuExtIconZoom = 0,
+    LoaderMenuExtIconSmooth,
+    LoaderMenuExtIconFrame,
+    LoaderMenuExtIconNative,
+    LoaderMenuExtIconCount,
+} LoaderMenuExtIconMode;
 /**
  * @brief Where menu style plugins live
  *
@@ -14,7 +24,7 @@ extern "C" {
  * this is where they land; putting them anywhere else would mean patching the fbt resource
  * packer. The directory is shared with any other loader plugin, hence the prefix below.
  */
-#define LOADER_MENU_STYLES_PATH  "/ext/apps_data/loader/plugins"
+#define LOADER_MENU_STYLES_PATH "/ext/apps_data/loader/plugins"
 
 /**
  * @brief Filename prefix that marks a menu style, since fbt names a .fal after its appid

@@ -42,6 +42,7 @@
 - SubGHz: Fix **Dickert MAHS** key/bit display, enforce 36-bit frames (fixing send error and false positives), and improve receive timing tolerance
 - SubGHz: **CAME TWEE**: improve decoding and TX behavior, show channel code, add button editing and custom buttons
 - Furi, SubGHz: **Free 11 KB of flash with no feature removed: shorter `furi_check` and log calls, shared Sub-GHz 64-bit field helpers** (by @mishamyte | PR #1294)
+- Settings: Add **Main Menu** setting to choose menu style (moved from Desktop), configure external icon scaling/framing, reorder/hide items, and pin external `.fap` apps
 ## Other changes
 - NFC: **RPC exit answers once emulation has saved its files (the shadow and .mfc_emulation.log), so a companion app can read them right after** (by @mishamyte | PR #1285)
 - OFW: NFC: emit genuine-NXP CL1 SAK `0x24` for 7-byte UID DESFire tag emulation

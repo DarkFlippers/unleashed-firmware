@@ -45,7 +45,15 @@ static void menu_draw_callback(Canvas* canvas, void* _model) {
                 &model->items[(model->position + model->count + i - 1) % model->count];
             canvas_set_font(canvas, i == 1 ? FontPrimary : FontSecondary);
             canvas_draw_icon_animation(canvas, 4, 3 + 22 * i, item->icon);
-            canvas_draw_str(canvas, 22, 14 + 22 * i, item->label);
+            elements_scrollable_text_line_str(
+                canvas,
+                22,
+                14 + 22 * i,
+                98,
+                item->label,
+                (i == 1 && model->scroll_counter > 1) ? model->scroll_counter - 1 : 0,
+                i != 1,
+                false);
         }
         elements_frame(canvas, 0, 21, 128 - 5, 21);
         elements_scrollbar(canvas, model->position, model->count);
@@ -139,15 +147,18 @@ static bool menu_input_callback(InputEvent* event, void* context) {
 
 static void menu_scroll_timer_callback(void* context) {
     Menu* menu = context;
+    bool redraw = false;
     with_view_model(
         menu->view,
         MenuModel * model,
         {
-            if(model->style) {
+            if(model->style || (model->position < model->count &&
+                                strlen(model->items[model->position].label) > 12)) {
                 model->scroll_counter++;
+                redraw = true;
             }
         },
-        model->style != NULL);
+        redraw);
 }
 
 static void menu_enter(void* context) {
