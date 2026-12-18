@@ -1,4 +1,5 @@
 #include "iso14443_3a_listener_i.h"
+#include "iso14443_3a_i.h"
 
 #include "nfc/protocols/nfc_listener_base.h"
 #include "nfc/helpers/iso14443_crc.h"
@@ -39,12 +40,15 @@ Iso14443_3aListener* iso14443_3a_listener_alloc(Nfc* nfc, Iso14443_3aData* data)
 
     nfc_set_fdt_listen_fc(instance->nfc, ISO14443_3A_FDT_LISTEN_FC);
     nfc_config(instance->nfc, NfcModeListener, NfcTechIso14443a);
-    nfc_iso14443a_listener_set_col_res_data(
+    const uint8_t sak_cl1 =
+        iso14443_3a_sak_cl1_is_valid(instance->data->sak_cl1) ? instance->data->sak_cl1 : 0;
+    nfc_iso14443a_listener_set_col_res_data_ex(
         instance->nfc,
         instance->data->uid,
         instance->data->uid_len,
         instance->data->atqa,
-        instance->data->sak);
+        instance->data->sak,
+        sak_cl1);
 
     return instance;
 }

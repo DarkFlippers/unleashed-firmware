@@ -41,6 +41,8 @@ Version differences:
 This file format is used to store the UID, SAK and ATQA of an ISO14443-3A device.
 UID must be either 4 or 7 bytes long. ATQA is 2 bytes long. SAK is 1 byte long.
 
+Optional `SAK CL1` (1 byte, not for 4-byte UIDs) is the SAK the card sent at cascade level 1, e.g. `SAK CL1: 24` for MIFARE DESFire, `SAK CL1: 04` for MIFARE DESFire Light and NTAG 424 DNA. Emulation sends it at cascade level 1. It must have bit `04` set and no bits other than `04`, `20` and `40`, otherwise it is ignored. Without it, MIFARE DESFire Light and NTAG 4xx files use `04`, other files a default picked from UID, ATQA and SAK.
+
 Version differences:
 None, there are no versions yet.
 
