@@ -8,6 +8,13 @@ static void subghz_scene_plugin_enter_stub(void* context, uint32_t index) {
     UNUSED(index);
 }
 
+// A scene plugin's on_enter() or on_event() can transition scenes (for example,
+// signal_settings calls scene_manager_previous_scene() after saving a counter or
+// button), which runs on_exit() synchronously while plugin code is still on the
+// call stack. Unmapping the .fal inside on_exit() frees and zeroes its .text
+// before the plugin frame returns, so defer the unload until it unwinds back here.
+static PluginManager** subghz_scene_plugin_deferred_unload = NULL;
+
 static void subghz_scene_plugin_on_enter(SubGhz* subghz, const char* name) {
     char path[sizeof(SUBGHZ_FEATURE_PLUGIN_DIR) + 32];
     snprintf(path, sizeof(path), SUBGHZ_FEATURE_PLUGIN_DIR "subghz_%s.fal", name);
@@ -19,7 +26,16 @@ static void subghz_scene_plugin_on_enter(SubGhz* subghz, const char* name) {
         path,
         "Settings plugin\nis missing or\noutdated. Update\nresources.");
     if(subghz->scene_plugin) {
+        PluginManager* deferred = NULL;
+        PluginManager** prev_deferred = subghz_scene_plugin_deferred_unload;
+        subghz_scene_plugin_deferred_unload = &deferred;
+
         subghz->scene_plugin->on_enter(subghz);
+
+        subghz_scene_plugin_deferred_unload = prev_deferred;
+        if(deferred) {
+            subghz_feature_plugin_unload(subghz, &deferred);
+        }
     }
 }
 
@@ -28,7 +44,18 @@ static bool subghz_scene_plugin_on_event(void* context, SceneManagerEvent event)
     if(!subghz->scene_plugin) {
         return subghz_feature_plugin_handle_missing(subghz, event);
     }
-    return subghz->scene_plugin->on_event(subghz, event);
+
+    PluginManager* deferred = NULL;
+    PluginManager** prev_deferred = subghz_scene_plugin_deferred_unload;
+    subghz_scene_plugin_deferred_unload = &deferred;
+
+    bool consumed = subghz->scene_plugin->on_event(subghz, event);
+
+    subghz_scene_plugin_deferred_unload = prev_deferred;
+    if(deferred) {
+        subghz_feature_plugin_unload(subghz, &deferred);
+    }
+    return consumed;
 }
 
 static void subghz_scene_plugin_on_exit(void* context) {
@@ -44,7 +71,12 @@ static void subghz_scene_plugin_on_exit(void* context) {
         byte_input_set_header_text(subghz->byte_input, "");
         wheel_input_reset(subghz->wheel_input);
     }
-    subghz_feature_plugin_unload(subghz, &subghz->scene_plugin_manager);
+    if(subghz_scene_plugin_deferred_unload && !*subghz_scene_plugin_deferred_unload) {
+        *subghz_scene_plugin_deferred_unload = subghz->scene_plugin_manager;
+        subghz->scene_plugin_manager = NULL;
+    } else {
+        subghz_feature_plugin_unload(subghz, &subghz->scene_plugin_manager);
+    }
 }
 
 // Scene subghz_scene_<name> forwarded to subghz_<name>.fal. Only on_enter differs per scene, so
