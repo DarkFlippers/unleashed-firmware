@@ -215,7 +215,7 @@ Iso14443_3aError
                 // The SAK cascade bit is the authority on UID completeness, not the
                 // first UID byte: a real 4-byte UID can begin with the 0x88 cascade tag
                 // value (non-compliant, but seen on some MIFARE Classic / magic cards).
-                if(instance->col_res.sel_resp.sak & ISO14443_3A_POLLER_SAK_CASCADE_BIT) {
+                if(instance->col_res.sel_resp.sak & ISO14443_3A_SAK_CASCADE_BIT) {
                     // ISO14443-3 defines at most 3 cascade levels (10-byte UID); a tag
                     // that keeps asserting the cascade bit would overflow data->uid[10].
                     if(instance->col_res.cascade_level >= 2) {
@@ -223,6 +223,11 @@ Iso14443_3aError
                         instance->state = Iso14443_3aPollerStateColResFailed;
                         ret = Iso14443_3aErrorColResFailed;
                         break;
+                    }
+                    // Kept for emulation: real cards differ here (e.g. DESFire 0x24, Light 0x04)
+                    if(instance->col_res.cascade_level == 0 &&
+                       iso14443_3a_sak_cl1_is_valid(instance->col_res.sel_resp.sak)) {
+                        instance->data->sak_cl1 = instance->col_res.sel_resp.sak;
                     }
                     // UID incomplete: keep the 3 bytes after the cascade tag
                     memcpy(

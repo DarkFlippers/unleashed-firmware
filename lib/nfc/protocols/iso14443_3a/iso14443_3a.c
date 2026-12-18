@@ -1,4 +1,4 @@
-#include "iso14443_3a.h"
+#include "iso14443_3a_i.h"
 
 #include <furi.h>
 #include <nfc/nfc_common.h>
@@ -9,8 +9,9 @@
 #define ISO14443_3A_PROTOCOL_NAME        "ISO14443-3A"
 #define ISO14443_3A_DEVICE_NAME          "ISO14443-3A (Unknown)"
 
-#define ISO14443_3A_ATQA_KEY "ATQA"
-#define ISO14443_3A_SAK_KEY  "SAK"
+#define ISO14443_3A_ATQA_KEY    "ATQA"
+#define ISO14443_3A_SAK_KEY     "SAK"
+#define ISO14443_3A_SAK_CL1_KEY "SAK CL1"
 
 const NfcDeviceBase nfc_device_iso14443_3a = {
     .protocol_name = ISO14443_3A_PROTOCOL_NAME,
@@ -75,6 +76,19 @@ bool iso14443_3a_load(Iso14443_3aData* data, FlipperFormat* ff, uint32_t version
             FURI_SWAP(data->atqa[0], data->atqa[1]);
         }
 
+        // Optional, older files lack it. Read it from the top, then come back:
+        // the loaders after this one read forward from here
+        data->sak_cl1 = 0;
+        if(data->uid_len > 4) {
+            const size_t pos = flipper_format_tell(ff);
+            if(!flipper_format_rewind(ff) ||
+               !flipper_format_read_hex(ff, ISO14443_3A_SAK_CL1_KEY, &data->sak_cl1, 1) ||
+               !iso14443_3a_sak_cl1_is_valid(data->sak_cl1)) {
+                data->sak_cl1 = 0;
+            }
+            if(!flipper_format_seek(ff, pos, FlipperFormatOffsetFromStart)) break;
+        }
+
         parsed = true;
     } while(false);
 
@@ -96,6 +110,9 @@ bool iso14443_3a_save(const Iso14443_3aData* data, FlipperFormat* ff) {
         // Write ATQA and SAK
         if(!flipper_format_write_hex(ff, ISO14443_3A_ATQA_KEY, atqa, 2)) break;
         if(!flipper_format_write_hex(ff, ISO14443_3A_SAK_KEY, &data->sak, 1)) break;
+        if(data->uid_len > 4 && iso14443_3a_sak_cl1_is_valid(data->sak_cl1)) {
+            if(!flipper_format_write_hex(ff, ISO14443_3A_SAK_CL1_KEY, &data->sak_cl1, 1)) break;
+        }
         saved = true;
     } while(false);
 
@@ -106,7 +123,13 @@ bool iso14443_3a_is_equal(const Iso14443_3aData* data, const Iso14443_3aData* ot
     furi_check(data);
     furi_check(other);
 
-    return memcmp(data, other, sizeof(Iso14443_3aData)) == 0;
+    // sak_cl1 is the last byte, with no padding: compare everything before it.
+    // 0 (unknown) matches any CL1 SAK
+    _Static_assert(
+        offsetof(Iso14443_3aData, sak_cl1) + 1 == sizeof(Iso14443_3aData),
+        "sak_cl1 must be the last field");
+    return memcmp(data, other, offsetof(Iso14443_3aData, sak_cl1)) == 0 &&
+           (!data->sak_cl1 || !other->sak_cl1 || data->sak_cl1 == other->sak_cl1);
 }
 
 const char* iso14443_3a_get_device_name(const Iso14443_3aData* data, NfcDeviceNameType name_type) {

@@ -60,6 +60,7 @@ typedef struct {
     uint8_t uid_len;
     uint8_t atqa[2];
     uint8_t sak;
+    uint8_t sak_cl1; // CL1 SAK of a 7- or 10-byte UID, 0 if unknown
 } Iso14443_3aData;
 
 Iso14443_3aData* iso14443_3a_alloc(void);

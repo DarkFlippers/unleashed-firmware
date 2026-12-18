@@ -295,6 +295,15 @@ FuriHalNfcError furi_hal_nfc_iso14443a_listener_set_col_res_data(
     uint8_t uid_len,
     uint8_t* atqa,
     uint8_t sak) {
+    return furi_hal_nfc_iso14443a_listener_set_col_res_data_ex(uid, uid_len, atqa, sak, 0);
+}
+
+FuriHalNfcError furi_hal_nfc_iso14443a_listener_set_col_res_data_ex(
+    uint8_t* uid,
+    uint8_t uid_len,
+    uint8_t* atqa,
+    uint8_t sak,
+    uint8_t sak_cl1) {
     furi_check(uid);
     furi_check(atqa);
 
@@ -323,6 +332,9 @@ FuriHalNfcError furi_hal_nfc_iso14443a_listener_set_col_res_data(
     pt_memory[11] = atqa[1];
     if(uid_len == 4) {
         pt_memory[12] = sak & ~0x04;
+    } else if(sak_cl1) {
+        // Caller's CL1 SAK, e.g. recorded from the original card
+        pt_memory[12] = sak_cl1;
     } else if(uid_len == 7 && uid[0] == 0x04 && atqa[0] == 0x44 && atqa[1] == 0x03 && sak == 0x20) {
         // Genuine NXP DESFire emits CL1 SAK 0x24
         pt_memory[12] = 0x24;

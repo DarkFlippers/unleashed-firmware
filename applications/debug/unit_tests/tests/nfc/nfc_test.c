@@ -9,6 +9,9 @@
 #include <nfc/protocols/iso14443_3a/iso14443_3a.h>
 #include <nfc/protocols/iso14443_3a/iso14443_3a_poller.h>
 #include <nfc/protocols/iso14443_3a/iso14443_3a_poller_sync.h>
+#include <nfc/protocols/iso14443_4a/iso14443_4a.h>
+#include <nfc/protocols/mf_desfire/mf_desfire.h>
+#include <nfc/protocols/mf_desfire/mf_desfire_i.h>
 #include <nfc/protocols/mf_ultralight/mf_ultralight.h>
 #include <nfc/protocols/mf_ultralight/mf_ultralight_poller_sync.h>
 #include <nfc/protocols/mf_classic/mf_classic_poller_sync.h>
@@ -142,6 +145,142 @@ MU_TEST(iso14443_3a_7b_file_test) {
     iso14443_3a_file_test(7);
 }
 
+// Saves the device and loads it back; on success writes the loaded CL1 SAK
+static bool nfc_test_sak_cl1_save_and_load(NfcDevice* nfc_device, uint8_t* sak_cl1) {
+    bool success = nfc_device_save(nfc_device, NFC_TEST_NFC_DEV_PATH) &&
+                   nfc_device_load(nfc_device, NFC_TEST_NFC_DEV_PATH);
+    if(success) {
+        const Iso14443_3aData* data = nfc_device_get_data(nfc_device, NfcProtocolIso14443_3a);
+        *sak_cl1 = data->sak_cl1;
+    }
+    storage_simply_remove(nfc_test->storage, NFC_TEST_NFC_DEV_PATH);
+    return success;
+}
+
+static bool iso14443_3a_sak_cl1_save_and_load(const Iso14443_3aData* data, uint8_t* sak_cl1) {
+    NfcDevice* nfc_device = nfc_device_alloc();
+    nfc_device_set_data(nfc_device, NfcProtocolIso14443_3a, data);
+    bool success = nfc_test_sak_cl1_save_and_load(nfc_device, sak_cl1);
+    nfc_device_free(nfc_device);
+    return success;
+}
+
+MU_TEST(iso14443_3a_sak_cl1_file_test) {
+    Iso14443_3aData data = {
+        .uid_len = 7,
+        .uid = {0x04, 0x9D, 0xA8, 0xC2, 0xC3, 0x22, 0x90},
+        .atqa = {0x44, 0x03},
+        .sak = 0x20,
+        .sak_cl1 = 0x24,
+    };
+    uint8_t sak_cl1 = 0;
+    mu_assert(iso14443_3a_sak_cl1_save_and_load(&data, &sak_cl1), "save/load failed\r\n");
+    mu_assert(sak_cl1 == 0x24, "CL1 SAK not restored\r\n");
+
+    // Not written when unknown, invalid, or for a 4-byte UID
+    const struct {
+        uint8_t uid_len;
+        uint8_t sak_cl1;
+    } not_saved[] = {{7, 0x00}, {7, 0x0C}, {4, 0x24}};
+    for(size_t i = 0; i < COUNT_OF(not_saved); i++) {
+        Iso14443_3aData probe = data;
+        probe.uid_len = not_saved[i].uid_len;
+        probe.sak_cl1 = not_saved[i].sak_cl1;
+        sak_cl1 = 0xFF;
+        mu_assert(iso14443_3a_sak_cl1_save_and_load(&probe, &sak_cl1), "save/load failed\r\n");
+        mu_assert(sak_cl1 == 0, "CL1 SAK must not be saved\r\n");
+    }
+
+    // Unknown matches any CL1 SAK, but the rest of the data must still agree
+    Iso14443_3aData other = data;
+    data.sak_cl1 = 0;
+    mu_assert(iso14443_3a_is_equal(&data, &other), "unknown CL1 SAK must match\r\n");
+    other.sak = 0x08;
+    mu_assert(!iso14443_3a_is_equal(&data, &other), "different SAKs must not match\r\n");
+    other.sak = data.sak;
+    data.sak_cl1 = 0x04;
+    mu_assert(!iso14443_3a_is_equal(&data, &other), "different CL1 SAKs must not match\r\n");
+}
+
+#define SAK_CL1_FILE_HEAD                        \
+    "Filetype: Flipper NFC device\nVersion: 4\n" \
+    "Device type: ISO14443-4A\nUID: 04 9D A8 C2 C3 22 90\n"
+#define SAK_CL1_FILE_3A "ATQA: 03 44\nSAK: 20\n"
+#define SAK_CL1_FILE_4A "T0: 75\nTA(1): 77\nTB(1): 81\nTC(1): 02\nT1...Tk: 80\n"
+
+// Loads an ISO14443-4A file from text; on success writes its CL1 SAK and T0, read after it
+static bool iso14443_3a_sak_cl1_load_text(const char* text, uint8_t* sak_cl1, uint8_t* t0) {
+    File* file = storage_file_alloc(nfc_test->storage);
+    bool success =
+        storage_file_open(file, NFC_TEST_NFC_DEV_PATH, FSAM_WRITE, FSOM_CREATE_ALWAYS) &&
+        storage_file_write(file, text, strlen(text)) == strlen(text);
+    storage_file_free(file);
+
+    NfcDevice* nfc_device = nfc_device_alloc();
+    success = success && nfc_device_load(nfc_device, NFC_TEST_NFC_DEV_PATH);
+    if(success) {
+        const Iso14443_4aData* data = nfc_device_get_data(nfc_device, NfcProtocolIso14443_4a);
+        *sak_cl1 = iso14443_4a_get_base_data(data)->sak_cl1;
+        *t0 = data->ats_data.t0;
+    }
+
+    storage_simply_remove(nfc_test->storage, NFC_TEST_NFC_DEV_PATH);
+    nfc_device_free(nfc_device);
+    return success;
+}
+
+MU_TEST(iso14443_3a_sak_cl1_load_test) {
+    const struct {
+        const char* text;
+        uint8_t sak_cl1;
+    } cases[] = {
+        // Where the firmware writes it, then hand-edited placements
+        {SAK_CL1_FILE_HEAD SAK_CL1_FILE_3A "SAK CL1: 24\n" SAK_CL1_FILE_4A, 0x24},
+        {SAK_CL1_FILE_HEAD SAK_CL1_FILE_3A SAK_CL1_FILE_4A "SAK CL1: 24\n", 0x24},
+        {SAK_CL1_FILE_HEAD "SAK CL1: 24\n" SAK_CL1_FILE_3A SAK_CL1_FILE_4A, 0x24},
+        // Bad values are dropped, the file still loads
+        {SAK_CL1_FILE_HEAD SAK_CL1_FILE_3A "SAK CL1: 20\n" SAK_CL1_FILE_4A, 0},
+        {SAK_CL1_FILE_HEAD SAK_CL1_FILE_3A "SAK CL1: ZZ\n" SAK_CL1_FILE_4A, 0},
+        {SAK_CL1_FILE_HEAD SAK_CL1_FILE_3A "SAK CL1:\n" SAK_CL1_FILE_4A, 0},
+        {SAK_CL1_FILE_HEAD SAK_CL1_FILE_3A SAK_CL1_FILE_4A, 0},
+    };
+    for(size_t i = 0; i < COUNT_OF(cases); i++) {
+        uint8_t sak_cl1 = 0xFF;
+        uint8_t t0 = 0;
+        mu_assert(
+            iso14443_3a_sak_cl1_load_text(cases[i].text, &sak_cl1, &t0),
+            "file failed to load\r\n");
+        mu_assert(sak_cl1 == cases[i].sak_cl1, "wrong CL1 SAK loaded\r\n");
+        mu_assert(t0 == 0x75, "keys after the CL1 SAK not read\r\n");
+    }
+}
+
+// Loads the EV1 fixture, optionally as DESFire Light; on success writes the CL1 SAK after a save
+static bool mf_desfire_sak_cl1_resave(bool as_light, uint8_t* sak_cl1) {
+    NfcDevice* nfc_device = nfc_device_alloc();
+    bool success = nfc_device_load(nfc_device, EXT_PATH("unit_tests/nfc/Itso_unread_file.nfc"));
+    if(success) {
+        MfDesfireData* data = mf_desfire_alloc();
+        mf_desfire_copy(data, nfc_device_get_data(nfc_device, NfcProtocolMfDesfire));
+        if(as_light) data->version.hw_type = MF_DESFIRE_HW_TYPE_LIGHT;
+        nfc_device_set_data(nfc_device, NfcProtocolMfDesfire, data);
+        mf_desfire_free(data);
+        success = nfc_test_sak_cl1_save_and_load(nfc_device, sak_cl1);
+    }
+    nfc_device_free(nfc_device);
+    return success;
+}
+
+MU_TEST(mf_desfire_sak_cl1_default_test) {
+    // Older files have no CL1 SAK: DESFire keeps the HAL default, Light gets 0x04
+    uint8_t sak_cl1 = 0xFF;
+    mu_assert(mf_desfire_sak_cl1_resave(false, &sak_cl1), "DESFire file failed\r\n");
+    mu_assert(sak_cl1 == 0, "DESFire must keep the HAL default\r\n");
+    sak_cl1 = 0xFF;
+    mu_assert(mf_desfire_sak_cl1_resave(true, &sak_cl1), "DESFire Light file failed\r\n");
+    mu_assert(sak_cl1 == 0x04, "DESFire Light must get CL1 SAK 0x04\r\n");
+}
+
 MU_TEST(mf_ultralight_file_test) {
     nfc_file_test_with_generator(NfcDataGeneratorTypeMfUltralight);
 }
@@ -214,33 +353,58 @@ MU_TEST(mf_classic_4k_7b_file_test) {
     nfc_file_test_with_generator(NfcDataGeneratorTypeMfClassic4k_7b);
 }
 
-MU_TEST(iso14443_3a_reader) {
+// Emulates listener_data and reads it back with the poller
+static Iso14443_3aError
+    iso14443_3a_read_emulated(const Iso14443_3aData* listener_data, Iso14443_3aData* poller_data) {
     Nfc* poller = nfc_alloc();
     Nfc* listener = nfc_alloc();
 
-    Iso14443_3aData iso14443_3a_listener_data = {
+    NfcListener* iso3_listener =
+        nfc_listener_alloc(listener, NfcProtocolIso14443_3a, listener_data);
+    nfc_listener_start(iso3_listener, NULL, NULL);
+
+    Iso14443_3aError error = iso14443_3a_poller_sync_read(poller, poller_data);
+
+    nfc_listener_stop(iso3_listener);
+    nfc_listener_free(iso3_listener);
+    nfc_free(listener);
+    nfc_free(poller);
+
+    return error;
+}
+
+MU_TEST(iso14443_3a_reader) {
+    Iso14443_3aData listener_data = {
         .uid_len = 7,
         .uid = {0x04, 0x51, 0x5C, 0xFA, 0x6F, 0x73, 0x81},
         .atqa = {0x44, 0x00},
         .sak = 0x00,
     };
-    NfcListener* iso3_listener =
-        nfc_listener_alloc(listener, NfcProtocolIso14443_3a, &iso14443_3a_listener_data);
-    nfc_listener_start(iso3_listener, NULL, NULL);
-
-    Iso14443_3aData iso14443_3a_poller_data = {};
+    Iso14443_3aData poller_data = {};
     mu_assert(
-        iso14443_3a_poller_sync_read(poller, &iso14443_3a_poller_data) == Iso14443_3aErrorNone,
+        iso14443_3a_read_emulated(&listener_data, &poller_data) == Iso14443_3aErrorNone,
         "iso14443_3a_poller_sync_read() failed");
+    mu_assert(iso14443_3a_is_equal(&poller_data, &listener_data), "Data not matches");
+}
 
-    nfc_listener_stop(iso3_listener);
-    mu_assert(
-        iso14443_3a_is_equal(&iso14443_3a_poller_data, &iso14443_3a_listener_data),
-        "Data not matches");
-
-    nfc_listener_free(iso3_listener);
-    nfc_free(listener);
-    nfc_free(poller);
+MU_TEST(iso14443_3a_sak_cl1_reader) {
+    // The emulated CL1 SAK is what a reader records; an invalid one gets the default
+    const uint8_t cases[][2] = {{0x24, 0x24}, {0x64, 0x64}, {0x0C, 0x04}};
+    for(size_t i = 0; i < COUNT_OF(cases); i++) {
+        Iso14443_3aData listener_data = {
+            .uid_len = 7,
+            .uid = {0x04, 0x2E, 0x45, 0x22, 0x13, 0x22, 0x90},
+            .atqa = {0x44, 0x03},
+            .sak = 0x20,
+            .sak_cl1 = cases[i][0],
+        };
+        Iso14443_3aData poller_data = {};
+        mu_assert(
+            iso14443_3a_read_emulated(&listener_data, &poller_data) == Iso14443_3aErrorNone,
+            "iso14443_3a_poller_sync_read() failed");
+        mu_assert(poller_data.uid_len == 7, "7-byte UID not read");
+        mu_assert(poller_data.sak_cl1 == cases[i][1], "wrong CL1 SAK emulated");
+    }
 }
 
 static void mf_ultralight_reader_test(const char* path) {
@@ -1966,6 +2130,7 @@ MU_TEST_SUITE(nfc) {
     nfc_test_alloc();
 
     MU_RUN_TEST(iso14443_3a_reader);
+    MU_RUN_TEST(iso14443_3a_sak_cl1_reader);
     MU_RUN_TEST(mf_ultralight_11_reader);
     MU_RUN_TEST(mf_ultralight_21_reader);
     MU_RUN_TEST(ntag_215_reader);
@@ -1977,6 +2142,9 @@ MU_TEST_SUITE(nfc) {
 
     MU_RUN_TEST(iso14443_3a_4b_file_test);
     MU_RUN_TEST(iso14443_3a_7b_file_test);
+    MU_RUN_TEST(iso14443_3a_sak_cl1_file_test);
+    MU_RUN_TEST(iso14443_3a_sak_cl1_load_test);
+    MU_RUN_TEST(mf_desfire_sak_cl1_default_test);
 
     MU_RUN_TEST(mf_ultralight_file_test);
     MU_RUN_TEST(mf_ultralight_ev1_11_file_test);
