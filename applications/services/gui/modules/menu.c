@@ -6,8 +6,10 @@
 
 #define TAG "Menu"
 
-// Rate at which MenuModel::scroll_counter advances, i.e. how fast styles scroll a long label
+// Rate at which MenuModel::scroll_counter advances, i.e. how fast a long label scrolls
 #define MENU_SCROLL_INTERVAL_MS (333)
+// Room for a label in the built-in list, right of the icon
+#define MENU_LABEL_WIDTH        (98)
 
 // Plugin ABI - see MENU_STYLE_PLUGIN_API_VERSION in menu.h. Every field here is pointer-width, so
 // sizeof alone cannot see a reorder; these pin the offsets a style actually reads. Fix the assert
@@ -20,6 +22,13 @@ static_assert(
         offsetof(MenuModel, position) == 8 && offsetof(MenuModel, scroll_counter) == 12 &&
         offsetof(MenuModel, offset) == 16 && sizeof(MenuModel) == 24,
     "MenuModel layout is plugin ABI - appending is compatible, moving a field is not");
+
+// MenuModel must stay first: most of this file locks the view model as a MenuModel. The rest is
+// built-in-list state, kept out of the plugin ABI
+typedef struct {
+    MenuModel model;
+    bool label_scrolls; // The selected label is wider than its row, as of the last draw
+} MenuViewModel;
 static_assert(
     offsetof(MenuStyle, draw) == 0 && sizeof(MenuStyle) == 8,
     "MenuStyle is the plugin-owned vtable");
@@ -30,10 +39,12 @@ struct Menu {
 };
 
 static void menu_draw_callback(Canvas* canvas, void* _model) {
-    MenuModel* model = _model;
+    MenuViewModel* view_model = _model;
+    MenuModel* model = &view_model->model;
 
     canvas_clear(canvas);
 
+    view_model->label_scrolls = false;
     if(model->position >= model->count) {
         canvas_draw_str(canvas, 2, 32, "Empty");
         elements_scrollbar(canvas, 0, 0);
@@ -43,9 +54,24 @@ static void menu_draw_callback(Canvas* canvas, void* _model) {
         for(size_t i = 0; i < 3; i++) {
             const MenuItem* item =
                 &model->items[(model->position + model->count + i - 1) % model->count];
-            canvas_set_font(canvas, i == 1 ? FontPrimary : FontSecondary);
+            const bool selected = (i == 1);
+            canvas_set_font(canvas, selected ? FontPrimary : FontSecondary);
             canvas_draw_icon_animation(canvas, 4, 3 + 22 * i, item->icon);
-            canvas_draw_str(canvas, 22, 14 + 22 * i, item->label);
+            if(canvas_string_width(canvas, item->label) <= MENU_LABEL_WIDTH) {
+                canvas_draw_str(canvas, 22, 14 + 22 * i, item->label);
+                continue;
+            }
+            view_model->label_scrolls |= selected;
+            elements_scrollable_text_line_str(
+                canvas,
+                22,
+                14 + 22 * i,
+                MENU_LABEL_WIDTH,
+                item->label,
+                // One extra step on the start of the label before it moves
+                (selected && model->scroll_counter > 1) ? model->scroll_counter - 1 : 0,
+                !selected,
+                false);
         }
         elements_frame(canvas, 0, 21, 128 - 5, 21);
         elements_scrollbar(canvas, model->position, model->count);
@@ -139,15 +165,17 @@ static bool menu_input_callback(InputEvent* event, void* context) {
 
 static void menu_scroll_timer_callback(void* context) {
     Menu* menu = context;
+    bool redraw = false;
     with_view_model(
         menu->view,
-        MenuModel * model,
+        MenuViewModel * view_model,
         {
-            if(model->style) {
-                model->scroll_counter++;
+            if(view_model->model.style || view_model->label_scrolls) {
+                view_model->model.scroll_counter++;
+                redraw = true;
             }
         },
-        model->style != NULL);
+        redraw);
 }
 
 static void menu_enter(void* context) {
@@ -183,14 +211,15 @@ Menu* menu_alloc(void) {
     Menu* menu = malloc(sizeof(Menu));
     menu->view = view_alloc();
     view_set_context(menu->view, menu);
-    view_allocate_model(menu->view, ViewModelTypeLocking, sizeof(MenuModel));
+    view_allocate_model(menu->view, ViewModelTypeLocking, sizeof(MenuViewModel));
     view_set_draw_callback(menu->view, menu_draw_callback);
     view_set_input_callback(menu->view, menu_input_callback);
     view_set_enter_callback(menu->view, menu_enter);
     view_set_exit_callback(menu->view, menu_exit);
     menu->scroll_timer = furi_timer_alloc(menu_scroll_timer_callback, FuriTimerTypePeriodic, menu);
 
-    with_view_model(menu->view, MenuModel * model, { memset(model, 0, sizeof(MenuModel)); }, true);
+    with_view_model(
+        menu->view, MenuViewModel * model, { memset(model, 0, sizeof(MenuViewModel)); }, true);
 
     return menu;
 }
