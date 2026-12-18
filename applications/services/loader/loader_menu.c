@@ -3,7 +3,6 @@
 #include <gui/view_dispatcher.h>
 #include <gui/modules/menu.h>
 #include <gui/modules/submenu.h>
-#include <toolbox/path.h>
 #include <assets_icons.h>
 #include <applications.h>
 #include <archive/helpers/archive_favorites.h>
@@ -35,8 +34,8 @@ struct LoaderMenu {
     Menu* primary_menu;
     ViewDispatcher* view_dispatcher;
     LoaderMenuPinnedApp* pinned_apps;
-    // It may have changed the layout, so rebuild on the way back. Main Menu settings started
-    // another way, from the CLI or over RPC, shows only when the menu is opened again
+    // Any app started from the Settings list may have changed the layout: rebuild on Back from
+    // the list. Started any other way, its changes show the next time the menu opens
     bool settings_app_started;
 };
 
@@ -86,18 +85,10 @@ static uint32_t loader_menu_exit(void* context) {
     return VIEW_NONE;
 }
 
-// Slots in the order loader_menu_config_slot_name() gives them
 static void loader_menu_add_builtin(LoaderMenuBuild* build, const LoaderMenuConfigItem* item) {
-    const Icon* icon = &A_Plugins_14;
+    const Icon* icon = item->app_icon; // NULL: menu_add_item() gives Apps the default icon
     MenuItemCallback callback = loader_menu_item_callback;
-    const size_t external = item->slot - 1 - FLIPPER_APPS_COUNT;
-    if(item->slot == 0) {
-        // Apps keeps the default icon
-    } else if(item->slot <= FLIPPER_APPS_COUNT) {
-        icon = FLIPPER_APPS[item->slot - 1].icon;
-    } else if(external < FLIPPER_EXTERNAL_APPS_COUNT) {
-        icon = FLIPPER_EXTERNAL_APPS[external].icon;
-    } else {
+    if(item->locked) {
         icon = &A_Settings_14;
         callback = loader_menu_switch_to_settings;
         build->settings_position = build->count;
@@ -113,15 +104,14 @@ static void loader_menu_add_builtin(LoaderMenuBuild* build, const LoaderMenuConf
 
 static void loader_menu_add_pinned(LoaderMenuBuild* build, const LoaderMenuConfigItem* item) {
     LoaderMenu* loader_menu = build->loader_menu;
-    FuriString* name = furi_string_alloc_set_str(item->name);
-    if(furi_string_empty(name)) path_extract_filename_no_ext(item->path, name);
+    // The settings app always caches a name, so only a hand-edited file leaves it out
+    const char* name = item->name[0] ? item->name : item->path;
     const size_t path_size = strlen(item->path) + 1;
     LoaderMenuPinnedApp* app =
-        calloc(1, sizeof(LoaderMenuPinnedApp) + path_size + furi_string_size(name) + 1);
+        calloc(1, sizeof(LoaderMenuPinnedApp) + path_size + strlen(name) + 1);
     memcpy(app->strings, item->path, path_size);
     app->name = &app->strings[path_size];
-    strcpy(app->name, furi_string_get_cstr(name));
-    furi_string_free(name);
+    strcpy(app->name, name);
 
     const Icon* icon = &A_Plugins_14;
     if(item->icon) {
@@ -165,7 +155,8 @@ static void loader_menu_add_config_item(const LoaderMenuConfigItem* item, void* 
 static size_t loader_menu_build_menu(LoaderMenu* loader_menu) {
     LoaderMenuBuild build = {.loader_menu = loader_menu};
     Storage* storage = furi_record_open(RECORD_STORAGE);
-    // A damaged file is logged by the reader, and what can be read of it is still worth showing
+    // Return ignored: Main Menu settings reports a damaged file when opened; until then whatever
+    // was read shows
     loader_menu_config_load(storage, loader_menu_add_config_item, &build, NULL);
     furi_record_close(RECORD_STORAGE);
     return build.settings_position;

@@ -114,7 +114,7 @@ typedef struct {
     FuriTimer* scroll_timer;
     FuriTimer* hold_timer;
     Compress* compress;
-    bool layout_read;
+    LoaderMenuConfigRead layout_read; // What main() asks about before the list opens
     char loaded_style[MENU_STYLE_SIZE];
 } MainMenuSettingsApp;
 
@@ -292,7 +292,8 @@ static bool
         }
         return area >= FAP_ICON_SIZE * FAP_ICON_SIZE / 2;
     }
-    // Unscaled and centred: outside the icon the subtraction wraps past FAP_ICON_SIZE
+    // Unscaled and centred: left of or above the icon the uint8_t wraps, so the upper bound alone
+    // rejects both sides of each axis
     const uint8_t sx = x - (size - FAP_ICON_SIZE) / 2;
     const uint8_t sy = y - (size - FAP_ICON_SIZE) / 2;
     if(sx < FAP_ICON_SIZE && sy < FAP_ICON_SIZE) return main_menu_icon_pixel(src, sx, sy);
@@ -311,7 +312,7 @@ static void
     }
 }
 
-// The layout file caches a pinned app's name and rendered icon for the main menu
+// Whether the name or rendered icon the layout file cached for the main menu no longer matches
 static bool main_menu_settings_cache_stale(
     const MainMenuEntry* entry,
     const LoaderMenuConfigItem* item,
@@ -345,7 +346,8 @@ static void main_menu_settings_add_config_item(const LoaderMenuConfigItem* item,
     }
 }
 
-static bool main_menu_settings_load(MainMenuSettingsApp* app, MainMenuSettingsModel* model) {
+static LoaderMenuConfigRead
+    main_menu_settings_load(MainMenuSettingsApp* app, MainMenuSettingsModel* model) {
     model->items = malloc(main_menu_settings_capacity() * sizeof(MainMenuEntry));
     model->items[model->count++] =
         (MainMenuEntry){.kind = MainMenuEntryMenuStyle, .name = "Style"};
@@ -356,11 +358,21 @@ static bool main_menu_settings_load(MainMenuSettingsApp* app, MainMenuSettingsMo
 
     Storage* storage = furi_record_open(RECORD_STORAGE);
     MainMenuSettingsLoad load = {.app = app, .model = model, .storage = storage};
-    const bool read = loader_menu_config_load(
+    const LoaderMenuConfigRead read = loader_menu_config_load(
         storage, main_menu_settings_add_config_item, &load, &load.icon_mode);
     furi_record_close(RECORD_STORAGE);
 
     model->icon_mode = main_menu_icon_mode_from_digit(load.icon_mode);
+    if(read != LoaderMenuConfigReadOk) {
+        FURI_LOG_W(
+            TAG,
+            "Layout file not whole, read %s",
+            read == LoaderMenuConfigReadCopy    ? "the spare copy" :
+            read == LoaderMenuConfigReadPartial ? "part of it" :
+                                                  "none of it");
+        // If main() opens the list, the save on the way out writes a whole one
+        model->layout_changed = true;
+    }
     return read;
 }
 
@@ -432,14 +444,15 @@ static void main_menu_settings_save(MainMenuSettingsApp* app) {
     }
     if(layout) {
         Storage* storage = furi_record_open(RECORD_STORAGE);
+        // Not "Discard": a save that failed part way may already show in the menu. Back retries
         while(!loader_menu_config_save(storage, layout) &&
               main_menu_settings_dialog(
                   app,
-                  "Not Saved",
+                  "Save Failed",
                   "Cannot write the menu\nlayout to the SD card.",
-                  "Discard",
+                  "Exit",
                   NULL,
-                  "Retry") == DialogMessageButtonRight) {
+                  "Retry") != DialogMessageButtonLeft) {
         }
         furi_record_close(RECORD_STORAGE);
         furi_string_free(layout);
@@ -917,12 +930,10 @@ static void main_menu_settings_add_external(MainMenuSettingsApp* app) {
         true);
 }
 
-// Returns whether a hold was running, so that its timer is stopped
-static bool main_menu_settings_clear_hold(MainMenuSettingsModel* model) {
-    const bool holding = model->holding_ok;
+// The hold timer stops itself on its next tick
+static void main_menu_settings_clear_hold(MainMenuSettingsModel* model) {
     model->holding_ok = false;
     model->hold_progress = 0;
-    return holding;
 }
 
 static void main_menu_settings_hold_timer_callback(void* context) {
@@ -977,7 +988,6 @@ static bool main_menu_settings_input_callback(InputEvent* event, void* context) 
     const bool step = event->type == InputTypeShort || event->type == InputTypeRepeat;
     bool consumed = true;
     bool redraw = true;
-    bool hold_ended = false;
     bool start_hold = false;
     bool locked = false;
     bool add_external = false;
@@ -993,11 +1003,10 @@ static bool main_menu_settings_input_callback(InputEvent* event, void* context) 
             start_hold = true;
         }
     } else if(ok && event->type == InputTypeRelease) {
-        hold_ended = main_menu_settings_clear_hold(model);
-        redraw = hold_ended;
+        main_menu_settings_clear_hold(model);
     } else if(ok && event->type == InputTypeShort) {
         // Short arrives before Release
-        hold_ended = main_menu_settings_clear_hold(model);
+        main_menu_settings_clear_hold(model);
         if(item->kind == MainMenuEntryAddExternal) {
             add_external = true;
         } else if(item->kind == MainMenuEntryMenuStyle || item->kind == MainMenuEntryIconMode) {
@@ -1016,7 +1025,7 @@ static bool main_menu_settings_input_callback(InputEvent* event, void* context) 
             locked = item->locked;
         }
     } else if((event->key == InputKeyUp || event->key == InputKeyDown) && step) {
-        hold_ended = main_menu_settings_clear_hold(model);
+        main_menu_settings_clear_hold(model);
         // Wraps around the whole list, or around the apps while one is being moved
         const size_t first = model->moving ? FIRST_APP_IDX : 0;
         const size_t span = model->count - first;
@@ -1030,10 +1039,10 @@ static bool main_menu_settings_input_callback(InputEvent* event, void* context) 
     } else if(
         event->key == InputKeyBack &&
         (event->type == InputTypeShort || event->type == InputTypeLong)) {
-        hold_ended = main_menu_settings_clear_hold(model);
+        main_menu_settings_clear_hold(model);
         // Back cancels a move, else it leaves
         consumed = model->moving;
-        redraw = consumed || hold_ended;
+        redraw = consumed;
         if(model->moving) {
             main_menu_settings_move_entry(model, model->item_idx, model->move_origin_idx);
             model->moving = false;
@@ -1045,9 +1054,6 @@ static bool main_menu_settings_input_callback(InputEvent* event, void* context) 
     }
     view_commit_model(app->view, redraw);
 
-    if(hold_ended) {
-        furi_timer_stop(app->hold_timer);
-    }
     if(start_hold) {
         furi_timer_start(app->hold_timer, furi_ms_to_ticks(HOLD_TICK_MS));
     }
@@ -1168,8 +1174,8 @@ static void main_menu_settings_app_free(MainMenuSettingsApp* app) {
 int32_t main_menu_settings_app(void* p) {
     UNUSED(p);
     MainMenuSettingsApp* app = main_menu_settings_app_alloc();
-    bool edit = app->layout_read;
-    if(!edit) {
+    bool edit = true;
+    if(app->layout_read == LoaderMenuConfigReadPartial) {
         edit = main_menu_settings_dialog(
                    app,
                    "Layout Damaged",
@@ -1177,9 +1183,15 @@ int32_t main_menu_settings_app(void* p) {
                    "Exit",
                    NULL,
                    "Edit") == DialogMessageButtonRight;
-        // The save on the way out replaces the damaged file with a whole one
-        with_view_model(
-            app->view, MainMenuSettingsModel * model, { model->layout_changed = edit; }, false);
+    } else if(app->layout_read == LoaderMenuConfigReadFailed) {
+        // Nothing of the file is shown, so only an explicit Reset may overwrite it
+        edit = main_menu_settings_dialog(
+                   app,
+                   "Cannot Read",
+                   "The menu layout cannot\nbe read. Start over\nfrom the default?",
+                   "Exit",
+                   NULL,
+                   "Reset") == DialogMessageButtonRight;
     }
     if(edit) {
         view_dispatcher_run(app->view_dispatcher);

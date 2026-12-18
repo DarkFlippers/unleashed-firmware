@@ -23,8 +23,8 @@ static_assert(
         offsetof(MenuModel, offset) == 16 && sizeof(MenuModel) == 24,
     "MenuModel layout is plugin ABI - appending is compatible, moving a field is not");
 
-// The view's model. MenuModel comes first, so the model a style is handed is the same pointer, and
-// state only the built-in list needs stays out of the plugin ABI
+// MenuModel must stay first: most of this file locks the view model as a MenuModel. The rest is
+// built-in-list state, kept out of the plugin ABI
 typedef struct {
     MenuModel model;
     bool label_scrolls; // The selected label is wider than its row, as of the last draw
