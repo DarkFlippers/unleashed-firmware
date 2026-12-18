@@ -717,8 +717,7 @@ static void main_menu_settings_draw_plus_icon(Canvas* canvas, uint8_t x, uint8_t
 static void main_menu_settings_draw_checkbox(Canvas* canvas, uint8_t x, uint8_t y, bool checked) {
     canvas_draw_frame(canvas, x, y, 7, 7);
     if(checked) {
-        canvas_draw_line(canvas, x + 1, y + 3, x + 2, y + 4);
-        canvas_draw_line(canvas, x + 2, y + 4, x + 5, y + 1);
+        canvas_draw_box(canvas, x + 2, y + 2, 3, 3);
     }
 }
 
