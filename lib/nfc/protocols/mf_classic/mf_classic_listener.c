@@ -45,6 +45,12 @@ static void mf_classic_listener_reset_state(MfClassicListener* instance) {
     instance->value_cmd = MfClassicValueCommandInvalid;
 }
 
+// Authed, mid-command or mid-probe: something happened since the select
+static bool mf_classic_listener_is_busy(const MfClassicListener* instance) {
+    return (instance->state != MfClassicListenerStateIdle) || instance->cmd_in_progress ||
+           (instance->comm_state == MfClassicListenerCommStateEncrypted);
+}
+
 static MfClassicListenerCommand
     mf_classic_listener_halt_handler(MfClassicListener* instance, BitBuffer* buff) {
     UNUSED(instance);
@@ -625,6 +631,11 @@ static NfcCommand
                 command = NfcCommandSleep;
             }
         }
+    } else if(
+        is_7_bit && (cmd == MF_CLASSIC_LISTENER_REQA) && !mf_classic_listener_is_busy(instance)) {
+        // IronLogic sends this REQA whenever ZERO is off: ignoring its blind SELECT passes OTP 1's
+        // pause, and with no pause the reader just polls again
+        instance->state = MfClassicListenerStateProbe;
     } else {
         mf_classic_listener_reset_state(instance);
         command = NfcCommandSleep;
@@ -723,12 +734,9 @@ NfcCommand mf_classic_listener_run(NfcGenericEvent event, void* context) {
             command = crc_valid ? NfcCommandHalt : NfcCommandSleep;
         }
     } else if(iso3_event->type == Iso14443_3aListenerEventTypeHalted) {
-        // Authed, mid-command or mid-probe a real chip rejects a plain HLTA: IDLE, not HALT
-        const bool busy = (instance->state != MfClassicListenerStateIdle) ||
-                          instance->cmd_in_progress ||
-                          (instance->comm_state == MfClassicListenerCommStateEncrypted);
+        // Busy, a real chip rejects a plain HLTA: IDLE, not HALT
+        command = mf_classic_listener_is_busy(instance) ? NfcCommandSleep : NfcCommandHalt;
         mf_classic_listener_reset_state(instance);
-        command = busy ? NfcCommandSleep : NfcCommandHalt;
     }
 
     return command;

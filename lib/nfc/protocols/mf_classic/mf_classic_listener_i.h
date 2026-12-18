@@ -21,8 +21,8 @@ typedef enum {
 typedef enum {
     MfClassicListenerStateIdle,
     MfClassicListenerStateAuthComplete,
-    // After a 7-bit 0x50: ATQA the next REQA/WUPA, then go IDLE, not READY
-    // (as RfidResearchGroup/ChameleonUltra#576)
+    // After a 7-bit 0x50, or a REQA with nothing since the select: ATQA the next REQA/WUPA, then
+    // go IDLE, not READY (the 0x50 case as RfidResearchGroup/ChameleonUltra#576)
     MfClassicListenerStateProbe,
 } MfClassicListenerState;
 
