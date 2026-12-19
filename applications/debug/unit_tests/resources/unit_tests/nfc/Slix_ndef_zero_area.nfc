@@ -1,0 +1,19 @@
+Filetype: Flipper NFC device
+Version: 4
+# Synthetic, not a dump of a real card
+Device type: SLIX
+UID: E0 04 01 10 00 11 22 33
+# ISO15693-3 specific data
+DSFID: 00
+AFI: 00
+IC Reference: 01
+Lock DSFID: false
+Lock AFI: false
+Block Count: 28
+Block Size: 04
+Data Content: E1 40 00 00 03 FF FF FE C1 01 00 00 FF F7 58 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+Security Status: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+# SLIX specific data
+Capabilities: Default
+Password EAS: 00 00 00 00
+Lock EAS: false

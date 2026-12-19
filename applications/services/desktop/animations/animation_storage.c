@@ -174,6 +174,20 @@ StorageAnimation* animation_storage_find_animation(const char* name) {
     return storage_animation;
 }
 
+StorageAnimation* animation_storage_load_external_animation(const char* name) {
+    furi_assert(name);
+
+    BubbleAnimation* animation = animation_storage_load_animation(name);
+    if(!animation) return NULL;
+
+    StorageAnimation* storage_animation = malloc(sizeof(StorageAnimation));
+    storage_animation->external = true;
+    storage_animation->animation = animation;
+    storage_animation->manifest_info.name = strdup(name);
+
+    return storage_animation;
+}
+
 StorageAnimationManifestInfo* animation_storage_get_meta(StorageAnimation* storage_animation) {
     furi_assert(storage_animation);
     return &storage_animation->manifest_info;

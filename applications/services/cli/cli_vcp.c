@@ -48,6 +48,7 @@ struct CliVcp {
 
     PipeSide* own_pipe;
     PipeSide* shell_pipe;
+    bool is_rx_waiting; // <! a packet's Rx event found the pipe full
     volatile bool is_currently_transmitting;
     size_t previous_tx_length;
 
@@ -82,13 +83,26 @@ static void cli_vcp_maybe_send_data(CliVcp* cli_vcp) {
 /**
  * Called in the following cases:
  *   - new data arrived at the endpoint;
- *   - data was read out of the pipe.
+ *   - data was read out of the pipe;
+ *   - the shell went away.
  */
 static void cli_vcp_maybe_receive_data(CliVcp* cli_vcp) {
-    if(!cli_vcp->own_pipe) return;
-    if(pipe_spaces_available(cli_vcp->own_pipe) < USB_CDC_PKT_LEN) return;
-
+    // Disabled, the endpoint is another USB mode's.
+    if(!cli_vcp->is_enabled) return;
     uint8_t buf[USB_CDC_PKT_LEN];
+    if(!cli_vcp->own_pipe) {
+        // No shell to take it: drop it. Left unread, the endpoint refuses
+        // everything after it until the USB is reset.
+        furi_hal_cdc_receive(VCP_IF_NUM, buf, sizeof(buf));
+        cli_vcp->is_rx_waiting = false;
+        return;
+    }
+    if(pipe_spaces_available(cli_vcp->own_pipe) < USB_CDC_PKT_LEN) {
+        cli_vcp->is_rx_waiting = true;
+        return;
+    }
+
+    cli_vcp->is_rx_waiting = false;
     size_t length = furi_hal_cdc_receive(VCP_IF_NUM, buf, sizeof(buf));
     VCP_TRACE(TAG, "cdc_receive length=%zu", length);
     furi_check(pipe_send(cli_vcp->own_pipe, buf, length) == length);
@@ -218,6 +232,9 @@ static void cli_vcp_internal_event_happened(FuriEventLoopObject* object, void* c
         pipe_detach_from_event_loop(cli_vcp->own_pipe);
         pipe_free(cli_vcp->own_pipe);
         cli_vcp->own_pipe = NULL;
+        // A packet a full pipe left waiting raises no Rx event again: drop it
+        // now. Any other has its Rx event still queued, maybe for the next shell.
+        if(cli_vcp->is_rx_waiting) cli_vcp_maybe_receive_data(cli_vcp);
 
         // wait for shell to stop
         cli_shell_join(cli_vcp->shell);

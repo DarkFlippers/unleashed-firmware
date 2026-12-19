@@ -29,3 +29,5 @@ void sim800_entry_view_set_operator(Sim800EntryView* instance, const char* name)
 void sim800_entry_view_set_rssi(Sim800EntryView* instance, uint8_t rssi);
 /** Center button becomes Re-dial once a call to this number has ended. */
 void sim800_entry_view_set_redial(Sim800EntryView* instance, bool redial);
+/** Show or hide the right Edit button (hidden when launched directly from Archive/Favorites). */
+void sim800_entry_view_set_editable(Sim800EntryView* instance, bool editable);

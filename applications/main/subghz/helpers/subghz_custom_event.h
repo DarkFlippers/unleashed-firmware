@@ -65,6 +65,9 @@ typedef enum {
 
     SubGhzCustomEventByteInputDone,
     SubGhzCustomEventNumberInputDone,
+    SubGhzCustomEventWheelInputDone,
+    SubGhzCustomEventSceneReceiverInfoPrev,
+    SubGhzCustomEventSceneReceiverInfoNext,
 } SubGhzCustomEvent;
 
 /* One entry per system, with no band in the name: Add Manually asks for the frequency and
@@ -86,6 +89,7 @@ typedef enum {
     SetTypeCameAtomo,
     SetTypeCAMESpace,
     SetTypeCAMETwee,
+    SetTypeCAMETwinFM,
     SetTypeCardinS449FM,
     SetTypeCenturion,
     SetTypeClemsa_Mutancode,
@@ -113,6 +117,7 @@ typedef enum {
     SetTypeGSN,
     SetTypeHCS101,
     SetTypeHollarm,
+    SetTypeHoltekHT6P20B,
     SetTypeHomeGate,
     SetTypeHormannEcoStar,
     SetTypeIronLogic,
@@ -129,6 +134,7 @@ typedef enum {
     SetTypeNiceMHouse,
     SetTypeMonarch,
     SetTypeMotorline,
+    SetTypeNeroRadio,
     SetTypeNiceFlo12bit,
     SetTypeNiceFlo24bit,
     SetTypeNiceFlorS,
@@ -140,7 +146,9 @@ typedef enum {
     SetTypeNordIce,
     SetTypeNormstahl,
     SetTypeNovoferm,
+    SetTypePecinin,
     SetTypePhantomHiland,
+    SetTypePPA,
     SetTypePrastel,
     SetTypePricenton,
     SetTypeProteco,
@@ -148,6 +156,8 @@ typedef enum {
     SetTypePujol_Vario,
     SetTypeReversRB2,
     SetTypeRoger,
+    SetTypeRosh,
+    SetTypeRossi,
     SetTypeSeav,
     SetTypeSecPlus_v1,
     SetTypeSecPlus_v2,
@@ -163,7 +173,6 @@ typedef enum {
     SetTypeWisniowski,
     SetTypeZKTeco,
     // SetTypeNeroSketch, //Deleted in OFW
-    // SetTypeNeroRadio, //Deleted in OFW
 
     SetTypeMAX,
 } SetType;

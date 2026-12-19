@@ -82,17 +82,49 @@ void name_generator_make_detailed_datetime(
         furi_hal_rtc_get_datetime(&dateTime);
     }
 
-    snprintf(
-        name,
-        max_name_size,
-        "%s-%.4d_%.2d_%.2d-%.2d_%.2d_%.2d",
-        prefix ? prefix : "S",
-        dateTime.year,
-        dateTime.month,
-        dateTime.day,
-        dateTime.hour,
-        dateTime.minute,
-        dateTime.second);
+    const char* name_prefix = prefix ? prefix : "S";
+    switch(furi_hal_rtc_get_locale_dateformat()) {
+    case FuriHalRtcLocaleDateFormatDMY:
+        snprintf(
+            name,
+            max_name_size,
+            "%s-%.2d_%.2d_%.4d-%.2d_%.2d_%.2d",
+            name_prefix,
+            dateTime.day,
+            dateTime.month,
+            dateTime.year,
+            dateTime.hour,
+            dateTime.minute,
+            dateTime.second);
+        break;
+    case FuriHalRtcLocaleDateFormatMDY:
+        snprintf(
+            name,
+            max_name_size,
+            "%s-%.2d_%.2d_%.4d-%.2d_%.2d_%.2d",
+            name_prefix,
+            dateTime.month,
+            dateTime.day,
+            dateTime.year,
+            dateTime.hour,
+            dateTime.minute,
+            dateTime.second);
+        break;
+    case FuriHalRtcLocaleDateFormatYMD:
+    default:
+        snprintf(
+            name,
+            max_name_size,
+            "%s-%.4d_%.2d_%.2d-%.2d_%.2d_%.2d",
+            name_prefix,
+            dateTime.year,
+            dateTime.month,
+            dateTime.day,
+            dateTime.hour,
+            dateTime.minute,
+            dateTime.second);
+        break;
+    }
 
     // Set first symbol to upper case
     if(islower((int)name[0])) name[0] = name[0] - 0x20;

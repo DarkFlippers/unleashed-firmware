@@ -111,7 +111,8 @@ static void sim800_audio_channel_changed(VariableItem* item) {
     app->audio_channel = variable_item_get_current_value_index(item);
     variable_item_set_current_value_text(item, audio_channel_names[app->audio_channel]);
     sim800_audio_send(app, "AT+CHFA=%lu", app->audio_channel);
-    FuriString* cmd = furi_string_alloc_printf("AT+CMIC=%u,%u", app->audio_channel, app->audio_mic);
+    FuriString* cmd =
+        furi_string_alloc_printf("AT+CMIC=%u,%u", app->audio_channel, app->audio_mic);
     sim800_uart_command(app->uart, furi_string_get_cstr(cmd), 2000, NULL);
     furi_string_free(cmd);
     sim800_audio_mark_dirty(app);

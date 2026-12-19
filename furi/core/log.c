@@ -107,7 +107,8 @@ void furi_log_puts(const char* data) {
     furi_log_tx((const uint8_t*)data, strlen(data));
 }
 
-void furi_log_print_format(FuriLogLevel level, const char* tag, const char* format, ...) {
+static void
+    furi_log_print_va(FuriLogLevel level, const char* tag, const char* format, va_list args) {
     do {
         if(level > furi_log.log_level) {
             break;
@@ -153,10 +154,7 @@ void furi_log_print_format(FuriLogLevel level, const char* tag, const char* form
         furi_log_puts(furi_string_get_cstr(string));
         furi_string_reset(string);
 
-        va_list args;
-        va_start(args, format);
         furi_string_vprintf(string, format, args);
-        va_end(args);
 
         furi_log_puts(furi_string_get_cstr(string));
         furi_string_free(string);
@@ -165,6 +163,34 @@ void furi_log_print_format(FuriLogLevel level, const char* tag, const char* form
 
         furi_mutex_release(furi_log.mutex);
     } while(0);
+}
+
+void furi_log_print_format(FuriLogLevel level, const char* tag, const char* format, ...) {
+    va_list args;
+    va_start(args, format);
+    furi_log_print_va(level, tag, format, args);
+    va_end(args);
+}
+
+void furi_log_print_error(const char* tag, const char* format, ...) {
+    va_list args;
+    va_start(args, format);
+    furi_log_print_va(FuriLogLevelError, tag, format, args);
+    va_end(args);
+}
+
+void furi_log_print_warn(const char* tag, const char* format, ...) {
+    va_list args;
+    va_start(args, format);
+    furi_log_print_va(FuriLogLevelWarn, tag, format, args);
+    va_end(args);
+}
+
+void furi_log_print_info(const char* tag, const char* format, ...) {
+    va_list args;
+    va_start(args, format);
+    furi_log_print_va(FuriLogLevelInfo, tag, format, args);
+    va_end(args);
 }
 
 void furi_log_print_raw_format(FuriLogLevel level, const char* format, ...) {

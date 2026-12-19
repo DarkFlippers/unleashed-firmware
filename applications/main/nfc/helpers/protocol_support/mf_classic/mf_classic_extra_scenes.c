@@ -1,4 +1,5 @@
 #include "mf_classic_extra_scenes.h"
+#include "../../mf_classic_nonce_setting.h"
 
 #include "nfc/nfc_app_i.h"
 #include <bit_lib/bit_lib.h>
@@ -643,7 +644,7 @@ static void mf_classic_scene_detect_reader_on_enter(NfcApp* instance) {
         nfc_device_get_data(instance->nfc_device, NfcProtocolIso14443_3a);
     uint32_t cuid = iso14443_3a_get_cuid(iso3_data);
 
-    instance->mfkey32_logger = mfkey32_logger_alloc(cuid);
+    instance->mfkey32_logger = mfkey32_logger_alloc(cuid, false);
     instance->timer =
         furi_timer_alloc(mf_classic_scene_timer_callback, FuriTimerTypeOnce, instance);
 
@@ -657,6 +658,10 @@ static void mf_classic_scene_detect_reader_on_enter(NfcApp* instance) {
         instance->nfc,
         NfcProtocolMfClassic,
         nfc_device_get_data(instance->nfc_device, NfcProtocolMfClassic));
+    const MfClassicListenerNonceMode mode = mf_classic_nonce_setting_apply(instance->listener);
+    if(mode != MfClassicListenerNonceModeHard) {
+        detect_reader_set_prng(instance->detect_reader, mf_classic_nonce_setting_mode_name(mode));
+    }
     nfc_listener_start(instance->listener, mf_classic_scene_detect_listener_callback, instance);
 
     view_dispatcher_switch_to_view(instance->view_dispatcher, NfcViewDetectReader);
@@ -707,6 +712,7 @@ static bool mf_classic_scene_detect_reader_on_event(NfcApp* instance, SceneManag
             instance->listener = NULL;
         }
         mfkey32_logger_free(instance->mfkey32_logger);
+        instance->mfkey32_logger = NULL;
         if(scene_manager_has_previous_scene(instance->scene_manager, NfcSceneSaveSuccess)) {
             consumed = scene_manager_search_and_switch_to_previous_scene(
                 instance->scene_manager, NfcSceneStart);
@@ -720,6 +726,12 @@ static bool mf_classic_scene_detect_reader_on_event(NfcApp* instance, SceneManag
 }
 
 static void mf_classic_scene_detect_reader_on_exit(NfcApp* instance) {
+    // Still running only after loader close: every event that leaves frees it first
+    if(instance->listener) {
+        nfc_listener_stop(instance->listener);
+        nfc_listener_free(instance->listener);
+        instance->listener = NULL;
+    }
     // Clear view
     detect_reader_reset(instance->detect_reader);
 
@@ -882,6 +894,7 @@ static bool
 
 static void mf_classic_scene_mfkey_nonces_info_on_exit(NfcApp* instance) {
     mfkey32_logger_free(instance->mfkey32_logger);
+    instance->mfkey32_logger = NULL;
 
     // Clear view
     widget_reset(instance->widget);

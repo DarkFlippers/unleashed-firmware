@@ -60,9 +60,6 @@ static int32_t ducky_fnc_defstrdelay(BadUsbScript* bad_usb, const char* line, in
 
 static int32_t ducky_fnc_string(BadUsbScript* bad_usb, const char* line, int32_t param) {
     line = &line[ducky_get_command_len(line) + 1];
-    if(!ducky_layout_ascii_string(line)) {
-        return ducky_error(bad_usb, "Native .kl supports ASCII, not UTF-8");
-    }
     furi_string_set_str(bad_usb->string_print, line);
     if(param == 1) {
         furi_string_cat(bad_usb->string_print, "\n");
@@ -84,8 +81,10 @@ static int32_t ducky_fnc_string(BadUsbScript* bad_usb, const char* line, int32_t
 static int32_t ducky_fnc_language(BadUsbScript* bad_usb, const char* line, int32_t param) {
     UNUSED(param);
     const char* argument = strchr(line, ' ');
-    // Absent/invalid/missing language falls back to built-in en-US with a warning.
-    ducky_layout_language(bad_usb->layout, argument ? argument + 1 : "");
+    argument = argument ? argument + 1 : "";
+    if(!ducky_layout_language(bad_usb->layout, argument)) {
+        return ducky_error(bad_usb, "Invalid layout %s", argument);
+    }
     return 0;
 }
 

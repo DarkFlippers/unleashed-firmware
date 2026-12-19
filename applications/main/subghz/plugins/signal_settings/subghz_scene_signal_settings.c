@@ -9,6 +9,14 @@
 
 #define TAG "SubGhzSceneSignalSettings"
 
+enum {
+    SignalSettingsIndexCounterMode = 0,
+    SignalSettingsIndexEditCounter,
+    SignalSettingsIndexEditButton,
+    SignalSettingsIndexFrequency,
+    SignalSettingsIndexModulation,
+};
+
 static uint32_t counter_mode = 0xff;
 static uint32_t counter32 = 0x0;
 static uint16_t counter16 = 0x0;
@@ -22,6 +30,15 @@ static uint8_t btn_byte_count = 1;
 static uint8_t* btn_byte_ptr = NULL;
 
 static uint8_t submenu_called = 0;
+static bool byte_input_open = false;
+static bool freq_input_open = false;
+
+static VariableItem* freq_item = NULL;
+static uint32_t edited_frequency = 0;
+
+static uint8_t preset_index_initial = 0;
+static uint8_t preset_index_selected = 0;
+static bool preset_dirty = false;
 
 #define COUNTER_MODE_COUNT 11
 static const char* const counter_mode_text[COUNTER_MODE_COUNT] = {
@@ -66,9 +83,149 @@ static Protocols protocols[] = {
     {"Phoenix_V2", 3},
 };
 
-#define PROTOCOLS_COUNT (sizeof(protocols) / sizeof(Protocols));
+#define PROTOCOLS_COUNT (sizeof(protocols) / sizeof(Protocols))
 
-void subghz_scene_signal_settings_counter_mode_changed(VariableItem* item) {
+static void subghz_scene_signal_settings_format_freq(char* buf, size_t size, uint32_t freq) {
+    snprintf(buf, size, "%lu.%03lu", freq / 1000000UL, (freq % 1000000UL) / 1000UL);
+}
+
+static const char* subghz_scene_signal_settings_preset_to_str(const char* preset_name) {
+    if(!strcmp(preset_name, "AM270")) {
+        return "FuriHalSubGhzPresetOok270Async";
+    } else if(!strcmp(preset_name, "AM650")) {
+        return "FuriHalSubGhzPresetOok650Async";
+    } else if(!strcmp(preset_name, "FM238")) {
+        return "FuriHalSubGhzPreset2FSKDev238Async";
+    } else if(!strcmp(preset_name, "FM12K")) {
+        return "FuriHalSubGhzPreset2FSKDev12KAsync";
+    } else if(!strcmp(preset_name, "FM476")) {
+        return "FuriHalSubGhzPreset2FSKDev476Async";
+    }
+    return "FuriHalSubGhzPresetCustom";
+}
+
+static uint8_t subghz_scene_signal_settings_find_preset_index(
+    SubGhzSetting* setting,
+    const SubGhzRadioPreset* preset) {
+    const char* name = furi_string_get_cstr(preset->name);
+    const size_t count = subghz_setting_get_preset_count(setting);
+
+    // If the file loaded a custom preset, match its bytes against loaded setting_user presets
+    if(!strcmp(name, "CUSTOM") && preset->data && preset->data_size > 0) {
+        for(size_t i = 0; i < count; i++) {
+            if(!strcmp(subghz_setting_get_preset_name(setting, i), "CUSTOM")) continue;
+            if(subghz_setting_get_preset_data_size(setting, i) == preset->data_size &&
+               memcmp(
+                   subghz_setting_get_preset_data(setting, i), preset->data, preset->data_size) ==
+                   0) {
+                return (uint8_t)i;
+            }
+        }
+    }
+
+    int idx = subghz_setting_get_inx_preset_by_name(setting, name);
+    return (idx >= 0) ? (uint8_t)idx : 0;
+}
+
+static void subghz_scene_signal_settings_save_preset(SubGhz* subghz) {
+    if(!preset_dirty) {
+        return;
+    }
+
+    const char* file_path = furi_string_get_cstr(subghz->file_path);
+    SubGhzSetting* setting = subghz_txrx_get_setting(subghz->txrx);
+    const char* preset_name = subghz_setting_get_preset_name(setting, preset_index_selected);
+    const char* preset_full = subghz_scene_signal_settings_preset_to_str(preset_name);
+    const bool is_custom = (strcmp(preset_full, "FuriHalSubGhzPresetCustom") == 0);
+
+    uint8_t* preset_data = subghz_setting_get_preset_data(setting, preset_index_selected);
+    size_t preset_data_size = subghz_setting_get_preset_data_size(setting, preset_index_selected);
+
+    if(is_custom && (!preset_data || preset_data_size == 0)) {
+        FURI_LOG_E(TAG, "Invalid custom preset data for %s", preset_name);
+        preset_dirty = false;
+        return;
+    }
+
+    Storage* storage = furi_record_open(RECORD_STORAGE);
+    FlipperFormat* fff_data_file = flipper_format_file_alloc(storage);
+
+    if(flipper_format_file_open_existing(fff_data_file, file_path)) {
+        if(flipper_format_key_exist(fff_data_file, "Custom_preset_module")) {
+            flipper_format_rewind(fff_data_file);
+            flipper_format_delete_key(fff_data_file, "Custom_preset_module");
+        }
+        if(flipper_format_key_exist(fff_data_file, "Custom_preset_data")) {
+            flipper_format_rewind(fff_data_file);
+            flipper_format_delete_key(fff_data_file, "Custom_preset_data");
+        }
+
+        flipper_format_rewind(fff_data_file);
+        if(!is_custom) {
+            if(!flipper_format_insert_or_update_string_cstr(fff_data_file, "Preset", preset_full)) {
+                FURI_LOG_E(TAG, "Error updating Preset");
+            }
+        } else {
+            // Keep Custom_preset_module and Custom_preset_data directly after Preset so
+            // subghz_key_load reads them before Protocol in a single forward pass.
+            FuriString* custom_block = furi_string_alloc_set_str(
+                "FuriHalSubGhzPresetCustom\nCustom_preset_module: CC1101\nCustom_preset_data:");
+            for(size_t i = 0; i < preset_data_size; i++) {
+                furi_string_cat_printf(custom_block, " %02X", preset_data[i]);
+            }
+            if(!flipper_format_insert_or_update_string(fff_data_file, "Preset", custom_block)) {
+                FURI_LOG_E(TAG, "Error updating custom Preset");
+            }
+            furi_string_free(custom_block);
+        }
+    } else {
+        FURI_LOG_E(TAG, "Error open file %s for writing", file_path);
+    }
+
+    flipper_format_file_close(fff_data_file);
+    flipper_format_free(fff_data_file);
+    furi_record_close(RECORD_STORAGE);
+
+    preset_dirty = false;
+    preset_index_initial = preset_index_selected;
+
+    if(!subghz_key_load(subghz, file_path, false)) {
+        FURI_LOG_E(TAG, "Error reloading subghz file");
+    }
+}
+
+static void subghz_scene_signal_settings_save_frequency(SubGhz* subghz, uint32_t new_freq) {
+    subghz_scene_signal_settings_save_preset(subghz);
+
+    const char* file_path = furi_string_get_cstr(subghz->file_path);
+    Storage* storage = furi_record_open(RECORD_STORAGE);
+    FlipperFormat* fff_data_file = flipper_format_file_alloc(storage);
+
+    if(flipper_format_file_open_existing(fff_data_file, file_path)) {
+        if(!flipper_format_insert_or_update_uint32(fff_data_file, "Frequency", &new_freq, 1)) {
+            FURI_LOG_E(TAG, "Error updating Frequency");
+        }
+    } else {
+        FURI_LOG_E(TAG, "Error open file %s for writing", file_path);
+    }
+
+    flipper_format_file_close(fff_data_file);
+    flipper_format_free(fff_data_file);
+    furi_record_close(RECORD_STORAGE);
+
+    if(subghz_key_load(subghz, file_path, false)) {
+        if(freq_item) {
+            char freq_buf[12] = {0};
+            subghz_scene_signal_settings_format_freq(
+                freq_buf, sizeof(freq_buf), subghz->txrx->preset->frequency);
+            variable_item_set_current_value_text(freq_item, freq_buf);
+        }
+    } else {
+        FURI_LOG_E(TAG, "Error reloading subghz file");
+    }
+}
+
+static void subghz_scene_signal_settings_counter_mode_changed(VariableItem* item) {
     uint8_t index = variable_item_get_current_value_index(item);
     variable_item_set_current_value_text(item, counter_mode_text[index]);
     counter_mode = counter_mode_value[index];
@@ -78,6 +235,8 @@ void subghz_scene_signal_settings_counter_mode_changed(VariableItem* item) {
 
     furi_assert(subghz);
     furi_assert(file_path);
+
+    subghz_scene_signal_settings_save_preset(subghz);
 
     // update file every time when we change mode
     Storage* storage = furi_record_open(RECORD_STORAGE);
@@ -106,19 +265,73 @@ void subghz_scene_signal_settings_counter_mode_changed(VariableItem* item) {
     }
 }
 
-void subghz_scene_signal_settings_byte_input_callback(void* context) {
+static void subghz_scene_signal_settings_modulation_changed(VariableItem* item) {
+    SubGhz* subghz = variable_item_get_context(item);
+    SubGhzSetting* setting = subghz_txrx_get_setting(subghz->txrx);
+    uint8_t index = variable_item_get_current_value_index(item);
+
+    variable_item_set_current_value_text(item, subghz_setting_get_preset_name(setting, index));
+    preset_index_selected = index;
+    preset_dirty = (preset_index_selected != preset_index_initial);
+}
+
+static void subghz_scene_signal_settings_byte_input_callback(void* context) {
     SubGhz* subghz = context;
     view_dispatcher_send_custom_event(subghz->view_dispatcher, SubGhzCustomEventByteInputDone);
 }
 
-void subghz_scene_signal_settings_variable_item_list_enter_callback(void* context, uint32_t index) {
+static bool subghz_scene_signal_settings_freq_validator(
+    int32_t value_khz,
+    FuriString* error,
+    void* context) {
+    SubGhz* subghz = context;
+    const uint32_t freq_hz = (uint32_t)value_khz * 1000UL;
+    if(furi_hal_subghz_is_tx_allowed(freq_hz) &&
+       subghz_txrx_radio_device_is_frequency_valid(subghz->txrx, freq_hz)) {
+        return true;
+    }
+    const bool extended = furi_hal_subghz_is_tx_allowed(281000000UL);
+    const char* band;
+    if(extended) {
+        if(value_khz < 370000) {
+            band = "Out of range\n281-361 MHz";
+        } else if(value_khz < 615000) {
+            band = "Out of range\n378-481 MHz";
+        } else {
+            band = "Out of range\n749-962 MHz";
+        }
+    } else {
+        if(value_khz < 370000) {
+            band = "Out of range\n300-350 MHz";
+        } else if(value_khz < 620000) {
+            band = "Out of range\n387-467.75 MHz";
+        } else {
+            band = "Out of range\n779-928 MHz";
+        }
+    }
+    furi_string_set_str(error, band);
+    return false;
+}
+
+static void subghz_scene_signal_settings_freq_input_callback(void* context, int32_t value_khz) {
+    SubGhz* subghz = context;
+    edited_frequency = (uint32_t)value_khz * 1000UL;
+    view_dispatcher_send_custom_event(subghz->view_dispatcher, SubGhzCustomEventWheelInputDone);
+}
+
+static void
+    subghz_scene_signal_settings_variable_item_list_enter_callback(void* context, uint32_t index) {
     SubGhz* subghz = context;
 
     // when we click OK on "Edit counter" item
-    if(index == 1) {
+    if(index == SignalSettingsIndexEditCounter && cnt_byte_ptr && cnt_byte_count > 0) {
+        subghz_scene_signal_settings_save_preset(subghz);
         submenu_called = 1;
-        furi_string_cat_printf(byte_input_text, "%i", subghz_block_generic_global.cnt_length_bit);
-        furi_string_cat_str(byte_input_text, "-bits counter in HEX");
+        byte_input_open = true;
+        furi_string_printf(
+            byte_input_text,
+            "Enter %i-bits counter in HEX",
+            subghz_block_generic_global.cnt_length_bit);
 
         // Setup byte_input view
         ByteInput* byte_input = subghz->byte_input;
@@ -134,10 +347,14 @@ void subghz_scene_signal_settings_variable_item_list_enter_callback(void* contex
         view_dispatcher_switch_to_view(subghz->view_dispatcher, SubGhzViewIdByteInput);
     }
     // when we click OK on "Edit button" item
-    if(index == 2) {
+    if(index == SignalSettingsIndexEditButton && btn_byte_ptr) {
+        subghz_scene_signal_settings_save_preset(subghz);
         submenu_called = 2;
-        furi_string_cat_printf(byte_input_text, "%i", subghz_block_generic_global.btn_length_bit);
-        furi_string_cat_str(byte_input_text, "-bits button in HEX");
+        byte_input_open = true;
+        furi_string_printf(
+            byte_input_text,
+            "Enter %i-bits button in HEX",
+            subghz_block_generic_global.btn_length_bit);
 
         // Setup byte_input view
         ByteInput* byte_input = subghz->byte_input;
@@ -152,6 +369,29 @@ void subghz_scene_signal_settings_variable_item_list_enter_callback(void* contex
             btn_byte_count);
         view_dispatcher_switch_to_view(subghz->view_dispatcher, SubGhzViewIdByteInput);
     }
+    // when we click OK on "Frequency" item
+    if(index == SignalSettingsIndexFrequency) {
+        const bool extended = furi_hal_subghz_is_tx_allowed(281000000UL);
+        const int32_t min_khz = extended ? 281000 : 300000;
+        const int32_t max_khz = extended ? 962000 : 928000;
+        const uint32_t cur_hz = subghz->txrx->preset->frequency;
+        const int32_t cur_khz = cur_hz ? (int32_t)((cur_hz + 500UL) / 1000UL) : 433920;
+
+        freq_input_open = true;
+        wheel_input_reset(subghz->wheel_input);
+        wheel_input_set_header_text(subghz->wheel_input, "Edit Frequency");
+        wheel_input_set_format(subghz->wheel_input, 6, 3, "MHz");
+        wheel_input_set_validator(
+            subghz->wheel_input, subghz_scene_signal_settings_freq_validator, subghz);
+        wheel_input_set_result_callback(
+            subghz->wheel_input,
+            subghz_scene_signal_settings_freq_input_callback,
+            subghz,
+            cur_khz,
+            min_khz,
+            max_khz);
+        view_dispatcher_switch_to_view(subghz->view_dispatcher, SubGhzViewIdWheelInput);
+    }
 }
 
 void subghz_scene_signal_settings_on_enter(void* context) {
@@ -165,6 +405,15 @@ void subghz_scene_signal_settings_on_enter(void* context) {
 
     furi_assert(subghz);
     furi_assert(file_path);
+
+    cnt_byte_ptr = NULL;
+    cnt_byte_count = 0;
+    btn_byte_ptr = NULL;
+    submenu_called = 0;
+    byte_input_open = false;
+    freq_input_open = false;
+    freq_item = NULL;
+    preset_dirty = false;
 
     Storage* storage = furi_record_open(RECORD_STORAGE);
     FlipperFormat* fff_data_file = flipper_format_file_alloc(storage);
@@ -182,7 +431,7 @@ void subghz_scene_signal_settings_on_enter(void* context) {
     } else {
         flipper_format_read_string(fff_data_file, "Protocol", tmp_text);
         // compare available protocols names, load CounterMode value from file and setup variable_item_list values_count
-        for(uint8_t i = 0; i < PROTOCOLS_COUNT i++) {
+        for(uint8_t i = 0; i < PROTOCOLS_COUNT; i++) {
             if(!strcmp(furi_string_get_cstr(tmp_text), protocols[i].name)) {
                 mode_count = protocols[i].mode_count;
                 if(flipper_format_read_uint32(fff_data_file, "CounterMode", &tmp_counter_mode, 1)) {
@@ -223,13 +472,15 @@ void subghz_scene_signal_settings_on_enter(void* context) {
     variable_item_set_current_value_index(item, value_index);
     variable_item_set_current_value_text(item, counter_mode_text[value_index]);
     variable_item_set_locked(item, (counter_mode == 0xff), "Not available\nfor this\nprotocol !");
-    //
+
+    subghz_block_generic_global.cnt_is_available = false;
+    subghz_block_generic_global.btn_is_available = false;
 
     SubGhzProtocolDecoderBase* decoder = subghz->txrx->decoder_result;
 
-    // deserialaze and decode loaded sugbhz file and push data to subghz_block_generic_global variable
-    if(subghz_protocol_decoder_base_deserialize(decoder, subghz->txrx->fff_data) ==
-       SubGhzProtocolStatusOk) {
+    // deserialize and decode loaded subghz file and push data to subghz_block_generic_global variable
+    if(decoder && subghz_protocol_decoder_base_deserialize(decoder, subghz->txrx->fff_data) ==
+                      SubGhzProtocolStatusOk) {
         subghz_protocol_decoder_base_get_string(decoder, tmp_text);
     } else {
         FURI_LOG_E(TAG, "Cant deserialize this subghz file");
@@ -239,12 +490,13 @@ void subghz_scene_signal_settings_on_enter(void* context) {
 
     if(!subghz_block_generic_global.cnt_is_available) {
         counter_mode = 0xff;
+        furi_string_set_str(tmp_text, "---");
         FURI_LOG_D(TAG, "Counter mode and edit not available for this protocol");
     } else {
         counter_not_available = false;
 
         // Check is there byte_count more than 2 hex bytes long or not
-        // To show hex value we must correct revert bytes for ByteInput view with __bswapХХ
+        // To show hex value we must correct revert bytes for ByteInput view with __bswapXX
         if(subghz_block_generic_global.cnt_length_bit > 16) {
             counter32 = subghz_block_generic_global.current_cnt;
             furi_string_printf(tmp_text, "%lX", counter32);
@@ -264,11 +516,11 @@ void subghz_scene_signal_settings_on_enter(void* context) {
     variable_item_set_current_value_index(item, 0);
     variable_item_set_current_value_text(item, furi_string_get_cstr(tmp_text));
     variable_item_set_locked(item, (counter_not_available), "Not available\nfor this\nprotocol !");
-    //
 
     // ### Button edit section ###
 
     if(!subghz_block_generic_global.btn_is_available) {
+        furi_string_set_str(tmp_text, "---");
         FURI_LOG_D(TAG, "Button edit not available for this protocol");
     } else {
         button_not_available = false;
@@ -281,11 +533,33 @@ void subghz_scene_signal_settings_on_enter(void* context) {
     variable_item_set_current_value_index(item, 0);
     variable_item_set_current_value_text(item, furi_string_get_cstr(tmp_text));
     variable_item_set_locked(item, (button_not_available), "Not available\nfor this\nprotocol !");
-    //
 
-    furi_assert(cnt_byte_ptr);
-    furi_assert(cnt_byte_count > 0);
-    furi_assert(btn_byte_ptr);
+    // ### Frequency edit section ###
+
+    char freq_buf[12] = {0};
+    subghz_scene_signal_settings_format_freq(
+        freq_buf, sizeof(freq_buf), subghz->txrx->preset->frequency);
+    freq_item = variable_item_list_add(variable_item_list, "Edit Frequency", 1, NULL, subghz);
+    variable_item_set_current_value_index(freq_item, 0);
+    variable_item_set_current_value_text(freq_item, freq_buf);
+
+    // ### Modulation edit section ###
+
+    SubGhzSetting* setting = subghz_txrx_get_setting(subghz->txrx);
+    size_t preset_count = subghz_setting_get_preset_count(setting);
+    preset_index_initial =
+        subghz_scene_signal_settings_find_preset_index(setting, subghz->txrx->preset);
+    preset_index_selected = preset_index_initial;
+
+    item = variable_item_list_add(
+        variable_item_list,
+        "Modulation",
+        preset_count,
+        subghz_scene_signal_settings_modulation_changed,
+        subghz);
+    variable_item_set_current_value_index(item, preset_index_selected);
+    variable_item_set_current_value_text(
+        item, subghz_setting_get_preset_name(setting, preset_index_selected));
 
     furi_string_free(tmp_text);
 
@@ -297,6 +571,7 @@ bool subghz_scene_signal_settings_on_event(void* context, SceneManagerEvent even
 
     if(event.type == SceneManagerEventTypeCustom) {
         if(event.event == SubGhzCustomEventByteInputDone) {
+            byte_input_open = false;
             switch(submenu_called) {
             // edit counter
             case 1:
@@ -322,7 +597,7 @@ bool subghz_scene_signal_settings_on_event(void* context, SceneManagerEvent even
             // edit button
             case 2: {
                 subghz_block_generic_global_button_override_set(button);
-                // save counter mult to rewrite subghz singnal without changing counter
+                // save counter mult to rewrite subghz signal without changing counter
                 int32_t tmp_counter = furi_hal_subghz_get_rolling_counter_mult();
                 furi_hal_subghz_set_rolling_counter_mult(0);
                 bool sent = subghz_tx_start(subghz, subghz->txrx->fff_data);
@@ -351,12 +626,24 @@ bool subghz_scene_signal_settings_on_event(void* context, SceneManagerEvent even
 
             scene_manager_previous_scene(subghz->scene_manager);
             return true;
-
-        } else {
-            if(event.type == SceneManagerEventTypeBack) {
-                scene_manager_previous_scene(subghz->scene_manager);
-                return true;
-            }
+        } else if(event.event == SubGhzCustomEventWheelInputDone) {
+            freq_input_open = false;
+            subghz_scene_signal_settings_save_frequency(subghz, edited_frequency);
+            wheel_input_reset(subghz->wheel_input);
+            view_dispatcher_switch_to_view(subghz->view_dispatcher, SubGhzViewIdVariableItemList);
+            return true;
+        }
+    } else if(event.type == SceneManagerEventTypeBack) {
+        if(freq_input_open) {
+            freq_input_open = false;
+            wheel_input_reset(subghz->wheel_input);
+            view_dispatcher_switch_to_view(subghz->view_dispatcher, SubGhzViewIdVariableItemList);
+            return true;
+        }
+        if(byte_input_open) {
+            byte_input_open = false;
+            view_dispatcher_switch_to_view(subghz->view_dispatcher, SubGhzViewIdVariableItemList);
+            return true;
         }
     }
     return false;
@@ -367,12 +654,18 @@ void subghz_scene_signal_settings_on_exit(void* context) {
 
     furi_assert(subghz);
 
+    wheel_input_reset(subghz->wheel_input);
+    subghz_scene_signal_settings_save_preset(subghz);
+
     // Clear views
     variable_item_list_set_selected_item(subghz->variable_item_list, 0);
     variable_item_list_reset(subghz->variable_item_list);
     byte_input_set_result_callback(subghz->byte_input, NULL, NULL, NULL, NULL, 0);
     byte_input_set_header_text(subghz->byte_input, "");
     furi_string_free(byte_input_text);
+    freq_item = NULL;
+    freq_input_open = false;
+    byte_input_open = false;
 }
 
 SUBGHZ_SCENE_PLUGIN_DEFINE(signal_settings)

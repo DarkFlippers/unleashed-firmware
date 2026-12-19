@@ -3,8 +3,10 @@
 
 typedef enum {
     Band433_92AM650,
+    Band433_92FM238,
     Band433_92FM12K,
     Band433_42AM650,
+    Band434_42AM650,
     Band434_42FM476,
     Band434_42FM12K,
     Band868_35AM650,
@@ -31,8 +33,10 @@ typedef struct {
    head the picker; the others stay reachable for an installation that uses an odd one. */
 static const SetTypeBand set_type_bands[BandCount] = {
     [Band433_92AM650] = {433920000, "AM650", "433.92 AM650"},
+    [Band433_92FM238] = {433920000, "FM238", "433.92 FM238"},
     [Band433_92FM12K] = {433920000, "FM12K", "433.92 FM12K"},
     [Band433_42AM650] = {433420000, "AM650", "433.42 AM650"},
+    [Band434_42AM650] = {434420000, "AM650", "434.42 AM650"},
     [Band434_42FM476] = {434420000, "FM476", "434.42 FM476"},
     [Band434_42FM12K] = {434420000, "FM12K", "434.42 FM12K"},
     [Band868_35AM650] = {868350000, "AM650", "868.35 AM650"},
@@ -62,6 +66,8 @@ static const SetTypeAltBand set_type_alt_bands[] = {
     {SetTypeCAME12bit, Band868_35AM650, SetTypeCAME12bit},
     {SetTypeCAME24bit, Band868_35AM650, SetTypeCAME24bit},
     {SetTypeCameAtomo, Band868_35AM650, SetTypeCameAtomo},
+    {SetTypeCAMETwee, Band433_92FM238, SetTypeCAMETwee},
+    {SetTypeCAMETwinFM, Band433_92AM650, SetTypeCAMETwinFM},
     {SetTypeComunello, Band868_35AM650, SetTypeComunello},
     {SetTypeDoorHan, Band315_00AM650, SetTypeDoorHan},
     {SetTypeErreka, Band868_35AM650, SetTypeErreka},

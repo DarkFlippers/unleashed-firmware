@@ -42,7 +42,8 @@ static void sim800_power_task(Sim800App* app) {
         sim800_settings_save(&app->settings);
     } else {
         app->inbox_loaded = false;
-        app->task_result = sim800_uart_command(app->uart, app->text_store, 10000, app->task_response);
+        app->task_result =
+            sim800_uart_command(app->uart, app->text_store, 10000, app->task_response);
     }
 }
 

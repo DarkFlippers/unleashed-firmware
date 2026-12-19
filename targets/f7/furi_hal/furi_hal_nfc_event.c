@@ -80,6 +80,11 @@ FuriHalNfcEvent furi_hal_nfc_wait_event_common(uint32_t timeout_ms) {
             if(irq & ST25R3916_IRQ_MASK_WU_F) {
                 event |= FuriHalNfcEventListenerActive;
             }
+            // RXE_PTA latches even masked, on every frame the chip handles: report only unmasked
+            if((irq & ST25R3916_IRQ_MASK_RXE_PTA) &&
+               furi_hal_nfc_iso14443a_listener_is_unanswered_rx()) {
+                event |= FuriHalNfcEventRxUnanswered;
+            }
         }
         if(event_flag & FuriHalNfcEventInternalTypeTimerFwtExpired) {
             event |= FuriHalNfcEventTimerFwtExpired;
@@ -88,6 +93,10 @@ FuriHalNfcEvent furi_hal_nfc_wait_event_common(uint32_t timeout_ms) {
         if(event_flag & FuriHalNfcEventInternalTypeTimerBlockTxExpired) {
             event |= FuriHalNfcEventTimerBlockTxExpired;
             furi_thread_flags_clear(FuriHalNfcEventInternalTypeTimerBlockTxExpired);
+        }
+        if(event_flag & FuriHalNfcEventInternalTypeFieldOff) {
+            event |= FuriHalNfcEventFieldOff;
+            furi_thread_flags_clear(FuriHalNfcEventInternalTypeFieldOff);
         }
         if(event_flag & FuriHalNfcEventInternalTypeAbort) {
             event |= FuriHalNfcEventAbortRequest;
@@ -100,7 +109,7 @@ FuriHalNfcEvent furi_hal_nfc_wait_event_common(uint32_t timeout_ms) {
     return event;
 }
 
-bool furi_hal_nfc_event_wait_for_specific_irq(
+uint32_t furi_hal_nfc_event_wait_for_specific_irq(
     const FuriHalSpiBusHandle* handle,
     uint32_t mask,
     uint32_t timeout_ms) {
@@ -120,5 +129,5 @@ bool furi_hal_nfc_event_wait_for_specific_irq(
         irq |= furi_hal_nfc_get_irq(handle);
     }
 
-    return (irq & mask) == mask;
+    return irq;
 }

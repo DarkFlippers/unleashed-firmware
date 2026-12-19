@@ -41,10 +41,10 @@ void digital_signal_add_period(DigitalSignal* signal, uint32_t ticks) {
     furi_check(signal);
     furi_check(signal->size < signal->max_size);
 
-    const uint32_t duration = ticks + signal->remainder;
+    const uint64_t duration = (uint64_t)ticks * DIGITAL_SIGNAL_PERIOD_SCALE + signal->remainder;
 
     uint32_t reload_value = duration / DIGITAL_SIGNAL_T_TIM;
-    int32_t remainder = duration - reload_value * DIGITAL_SIGNAL_T_TIM;
+    int32_t remainder = duration - (uint64_t)reload_value * DIGITAL_SIGNAL_T_TIM;
 
     if(remainder >= DIGITAL_SIGNAL_T_TIM_DIV2) {
         reload_value += 1;
@@ -61,10 +61,11 @@ static void digital_signal_extend_last_period(DigitalSignal* signal, uint32_t ti
     furi_assert(signal->size <= signal->max_size);
 
     const uint32_t reload_value_old = signal->data[signal->size - 1] + 1;
-    const uint32_t duration = ticks + signal->remainder + reload_value_old * DIGITAL_SIGNAL_T_TIM;
+    const uint64_t duration = (uint64_t)ticks * DIGITAL_SIGNAL_PERIOD_SCALE + signal->remainder +
+                              (uint64_t)reload_value_old * DIGITAL_SIGNAL_T_TIM;
 
     uint32_t reload_value = duration / DIGITAL_SIGNAL_T_TIM;
-    int32_t remainder = duration - reload_value * DIGITAL_SIGNAL_T_TIM;
+    int32_t remainder = duration - (uint64_t)reload_value * DIGITAL_SIGNAL_T_TIM;
 
     if(remainder >= DIGITAL_SIGNAL_T_TIM_DIV2) {
         reload_value += 1;

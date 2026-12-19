@@ -477,11 +477,7 @@ SubGhzProtocolStatus
             FURI_LOG_E(TAG, "Rewind error");
             break;
         }
-        uint8_t key_data[sizeof(uint64_t)] = {0};
-        for(size_t i = 0; i < sizeof(uint64_t); i++) {
-            key_data[sizeof(uint64_t) - i - 1] = (instance->generic.data >> i * 8) & 0xFF;
-        }
-        if(!flipper_format_update_hex(flipper_format, "Key", key_data, sizeof(uint64_t))) {
+        if(!subghz_block_generic_update_hex_u64(flipper_format, "Key", instance->generic.data)) {
             FURI_LOG_E(TAG, "Unable to add Key");
             break;
         }

@@ -113,7 +113,8 @@ static void nfc_prepare_col_res_data(
     uint8_t* uid,
     uint8_t uid_len,
     uint8_t* atqa,
-    uint8_t sak) {
+    uint8_t sak,
+    uint8_t sak_cl1) {
     memcpy(instance->col_res_data.sens_resp.sens_resp, atqa, 2);
 
     if(uid_len == 7) {
@@ -124,7 +125,8 @@ static void nfc_prepare_col_res_data(
             bss ^= instance->col_res_data.sdd_resp[0].nfcid[i];
         }
         instance->col_res_data.sdd_resp[0].bss = bss;
-        instance->col_res_data.sel_resp[0].sak = 0x04;
+        // Caller's CL1 SAK as in the HAL; the HAL's DESFire default isn't mocked
+        instance->col_res_data.sel_resp[0].sak = sak_cl1 ? sak_cl1 : 0x04;
 
         memcpy(instance->col_res_data.sdd_resp[1].nfcid, &uid[3], 4);
         bss = 0;
@@ -189,11 +191,21 @@ NfcError nfc_iso14443a_listener_set_col_res_data(
     uint8_t uid_len,
     uint8_t* atqa,
     uint8_t sak) {
+    return nfc_iso14443a_listener_set_col_res_data_ex(instance, uid, uid_len, atqa, sak, 0);
+}
+
+NfcError nfc_iso14443a_listener_set_col_res_data_ex(
+    Nfc* instance,
+    uint8_t* uid,
+    uint8_t uid_len,
+    uint8_t* atqa,
+    uint8_t sak,
+    uint8_t sak_cl1) {
     furi_check(instance);
     furi_check(uid);
     furi_check(atqa);
 
-    nfc_prepare_col_res_data(instance, uid, uid_len, atqa, sak);
+    nfc_prepare_col_res_data(instance, uid, uid_len, atqa, sak, sak_cl1);
     instance->software_col_res_required = true;
 
     return NfcErrorNone;
@@ -400,6 +412,18 @@ void nfc_stop(Nfc* instance) {
     }
 }
 
+// The transport has no radio timing to trace
+void nfc_set_trace_callback(
+    Nfc* instance,
+    uint32_t flags,
+    NfcTraceCallback callback,
+    void* context) {
+    furi_check(instance);
+    UNUSED(flags);
+    UNUSED(callback);
+    UNUSED(context);
+}
+
 // Called from worker thread
 
 NfcError nfc_listener_tx(Nfc* instance, const BitBuffer* tx_buffer) {
@@ -416,6 +440,13 @@ NfcError nfc_listener_tx(Nfc* instance, const BitBuffer* tx_buffer) {
     furi_message_queue_put(poller_queue, &message, FuriWaitForever);
 
     return NfcErrorNone;
+}
+
+bool nfc_iso14443a_listener_is_woken_from_halt(Nfc* instance) {
+    furi_check(instance);
+
+    // The mock ignores the listener's NfcCommand, so it is never in ACTIVE*
+    return false;
 }
 
 NfcError nfc_iso14443a_listener_tx_custom_parity(Nfc* instance, const BitBuffer* tx_buffer) {

@@ -1,8 +1,8 @@
 # Build & analyze: build the firmware on each PR, on pushes to dev, and on-demand
 # ("Run workflow"); publish it as a downloadable artifact, and on PRs post a unified
 # report comment (build status + flash budget + public-API changes). Push/dispatch
-# runs (no PR) put the same report — minus the PR-only public-API section — in the
-# Actions job summary only.
+# runs (no PR) put the same report — minus the PR-only public-API section and Δ
+# column — in the Actions job summary only.
 #
 # Scope (deliberately minimal):
 #   * Builds the f7 "clean" flavor only (firmware + in-tree apps). The default/extra
@@ -10,15 +10,19 @@
 #     from the PR, so bundling them validates nothing here.
 #   * Flash budget comes from the firmware ELF's `.free_flash` section MINUS the
 #     BLE coprocessor radio stack + FUS region that sits at the top of flash (the
-#     linker counts it as free, but it isn't usable). See fw_size_report.py.
+#     linker counts it as free, but it isn't usable). See fw_size_report.py. Dev
+#     builds keep their numbers as the `fw-size` artifact (90 days); PR reports show
+#     the change against the nearest one in the history of the commit they merge onto,
+#     measured on a relink of the PR carrying dev's version strings.
 #   * The clean build also gates API drift: fbt fails if the exported API surface
 #     changes without targets/*/api_symbols.csv being updated + version-bumped.
 #   * A separate job builds FIRMWARE_APP_SET=unit_tests. It does not RUN the tests -
 #     that needs real hardware driven over serial - but it proves the suite still
 #     compiles and links, and publishes a flashable package so running them by hand
 #     needs no local toolchain.
+#   * Another runs the unit tests of the Python report scripts in .github/scripts.
 #
-# Artifacts/reports are named by branch + short SHA, so manual runs from dev work too.
+# Firmware artifacts are named by branch + short SHA, so manual runs from dev work too.
 # The PR report comment is posted by a separate workflow (pr-comment.yml) triggered on
 # `workflow_run`: this job only builds and uploads the report as an artifact, so it needs
 # no write access and works for fork PRs (whose token here is read-only). The same report
@@ -40,6 +44,7 @@ concurrency:
 
 permissions:
   contents: read # commenting is delegated to pr-comment.yml (workflow_run); no write needed here
+  actions: read # PR builds download the size baseline from a dev build's run
 
 env:
   FBT_NO_SYNC: 0
@@ -100,6 +105,66 @@ jobs:
           retention-days: 14
           if-no-files-found: error
 
+      # ---------- Size a PR as the image dev would build from it ----------
+      # The branch name and DIST_SUFFIX are strings in flash, and on dev DIST_SUFFIX equals
+      # the commit, which lets the linker merge the two. Relink under dev's values so the Δ
+      # is the code alone; the artifact above keeps the PR's own. fbt regenerates the
+      # version header only when git state changes, hence the rm.
+      - name: Relink as a dev build for sizing
+        id: relink
+        if: github.event_name == 'pull_request' && steps.build.outcome == 'success'
+        continue-on-error: true
+        timeout-minutes: 10 # a hang must not run into the job timeout
+        shell: bash
+        env:
+          WORKFLOW_BRANCH_OR_TAG: dev
+        run: |
+          V=build/f7-firmware-C/toolbox/version
+          rm "$V.inc.h" "$V.json"
+          SUFFIX="$(git rev-parse --short=8 HEAD)"
+          DIST_SUFFIX="$SUFFIX" ./fbt COMPACT=1 DEBUG=0 FBT_NO_SYNC="${FBT_NO_SYNC}" fw_dist
+          # A relink that silently kept the PR's strings would bring the noise back
+          cat "$V.json"
+          grep -q '"firmware_branch": "dev"' "$V.json"
+          grep -q "\"firmware_commit\": \"$SUFFIX\"" "$V.json"
+          grep -q "\"firmware_version\": \"$SUFFIX\"" "$V.json"
+          [ build/f7-firmware-C/firmware.elf -nt "$V.inc.h" ]
+
+      # ---------- Size baseline: the nearest dev build in this PR's history ----------
+      # Walk back from the commit this build merges onto to the first one with a dev
+      # fw-size; a newer dev build would count dev's later changes against the PR. The
+      # report reads a missing `status` output as "the fetch failed".
+      - name: Fetch dev size baseline
+        id: baseline
+        if: ${{ !cancelled() && steps.relink.outcome == 'success' }}
+        continue-on-error: true
+        timeout-minutes: 5 # a hung gh call must not run into the job timeout
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          REPO_ID: ${{ github.repository_id }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          # The merge parent is what this build contains; pull_request.base.sha can lag it
+          BASE="$(git cat-file -p HEAD | awk '/^parent /{print $2; exit}')"
+          BASE="${BASE:-$PR_BASE_SHA}"
+          echo "base=$BASE" >> "$GITHUB_OUTPUT"
+          # Only this repo's dev builds: a PR that edits this workflow can upload a fw-size too
+          RUNS="$(gh api --paginate "repos/$REPO/actions/artifacts?name=fw-size&per_page=100" --jq "
+            .artifacts[] | select(.expired | not) | .workflow_run
+            | select(.head_branch == \"dev\" and .head_repository_id == $REPO_ID)
+            | \"\(.head_sha) \(.id)\"")"
+          HISTORY="$(gh api "repos/$REPO/commits?sha=$BASE&per_page=100" --jq '.[].sha')"
+          # "<run id> <sha> <commits behind BASE>" of the first commit in HISTORY with a run
+          PICK="$(awk 'NR == FNR { if (NF && !($1 in run)) run[$1] = $2; next }
+                       NF && ($1 in run) { print run[$1], $1, FNR - 1; exit }' \
+                    <(printf '%s\n' "$RUNS") <(printf '%s\n' "$HISTORY"))"
+          if [ -z "$PICK" ]; then echo "status=none" >> "$GITHUB_OUTPUT"; exit 0; fi
+          read -r RUN_ID SHA BEHIND <<< "$PICK"
+          gh run download "$RUN_ID" -R "$REPO" -n fw-size -D baseline
+          printf 'sha=%s\nbehind=%s\nstatus=ok\n' "$SHA" "$BEHIND" >> "$GITHUB_OUTPUT"
+
       # ---------- Flash budget: DFU size + usable free flash ----------
       # "Usable free" subtracts the BLE coprocessor (core2) radio stack + FUS region
       # that sits at the top of flash — the linker's .free_flash counts it as free but
@@ -107,6 +172,12 @@ jobs:
       - name: Measure firmware size
         if: always()
         shell: bash
+        env:
+          BASELINE: ${{ github.event_name == 'pull_request' && 'baseline/fw_size.json' || '' }}
+          BASELINE_SHA: ${{ steps.baseline.outputs.sha }}
+          BASELINE_BEHIND: ${{ steps.baseline.outputs.behind }}
+          BASELINE_STATUS: ${{ steps.relink.outcome != 'success' && 'relink' || steps.baseline.outputs.status }}
+          BASE_SHA: ${{ steps.baseline.outputs.base }}
         run: |
           SIZE_BIN="$(find toolchain -type f -path '*/bin/arm-none-eabi-size' 2>/dev/null | head -1)"
           [ -z "$SIZE_BIN" ] && SIZE_BIN="$(command -v arm-none-eabi-size || true)"
@@ -119,8 +190,25 @@ jobs:
           python .github/scripts/fw_size_report.py \
             --size-bin "$SIZE_BIN" --elf "$ELF" --dfu "$DFU" \
             --copro-bin "$COPRO_BIN" --copro-label "$COPRO_LABEL" \
-            --out size_report.md || true
+            --baseline "$BASELINE" --baseline-sha "$BASELINE_SHA" \
+            --baseline-behind "${BASELINE_BEHIND:-0}" --baseline-status "$BASELINE_STATUS" \
+            --base-sha "$BASE_SHA" --json-out fw_size.json \
+            --out size_report.md || echo "::warning title=Size report::fw_size_report.py failed"
           [ -f size_report.md ] || echo "_Size report unavailable._" > size_report.md
+
+      # PR builds diff against this. Manual dev runs upload too: they cancel the push run.
+      # The script writes no fw_size.json without a measured firmware, so a failed
+      # measurement never replaces a good baseline.
+      - name: Upload size baseline
+        if: github.ref == 'refs/heads/dev' && steps.build.outcome == 'success'
+        continue-on-error: true
+        timeout-minutes: 5
+        uses: actions/upload-artifact@v7
+        with:
+          name: fw-size
+          path: fw_size.json
+          retention-days: 90
+          if-no-files-found: error
 
       # ---------- Public API change report (PRs only) ----------
       - name: Fetch PR base for API diff
@@ -255,3 +343,18 @@ jobs:
           else
             echo "❌ **Unit test firmware build failed** — \`FIRMWARE_APP_SET=unit_tests\` no longer builds. See the log above." >> "$GITHUB_STEP_SUMMARY"
           fi
+
+  # The build job runs fw_size_report.py under `|| echo`, so a regression there only
+  # thins out the PR comment; its tests get a check of their own.
+  report-script-tests:
+    name: report script tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+        with:
+          sparse-checkout: .github/scripts
+
+      - name: Run unit tests
+        run: python3 -m unittest discover -s .github/scripts -v

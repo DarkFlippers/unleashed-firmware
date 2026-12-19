@@ -1,4 +1,5 @@
 #include "mf_classic_listener_i.h"
+#include "mf_classic_nonce_i.h"
 
 #include <nfc/protocols/nfc_listener_base.h>
 
@@ -44,6 +45,12 @@ static void mf_classic_listener_reset_state(MfClassicListener* instance) {
     instance->value_cmd = MfClassicValueCommandInvalid;
 }
 
+// Authed, mid-command or mid-probe: something happened since the select
+static bool mf_classic_listener_is_busy(const MfClassicListener* instance) {
+    return (instance->state != MfClassicListenerStateIdle) || instance->cmd_in_progress ||
+           (instance->comm_state == MfClassicListenerCommStateEncrypted);
+}
+
 static MfClassicListenerCommand
     mf_classic_listener_halt_handler(MfClassicListener* instance, BitBuffer* buff) {
     UNUSED(instance);
@@ -55,6 +62,31 @@ static MfClassicListenerCommand
     }
 
     return command;
+}
+
+static uint32_t mf_classic_listener_next_nt(
+    MfClassicListener* instance,
+    uint8_t sector_num,
+    uint64_t key_num,
+    uint32_t cuid) {
+    const bool nested = instance->comm_state == MfClassicListenerCommStateEncrypted;
+
+    // No default: a new mode must be handled here, not sent random nonces
+    switch(instance->nonce_mode) {
+    case MfClassicListenerNonceModeWeak:
+        return instance->prng;
+    case MfClassicListenerNonceModeStatic:
+        return nested ? instance->prng : instance->static_nonce;
+    case MfClassicListenerNonceModeStaticEncrypted:
+        if(!nested) return instance->prng;
+        return mf_classic_nonce_static_enc(
+            mf_classic_nonce_static_enc_seed(cuid, sector_num), key_num);
+    case MfClassicListenerNonceModeHard:
+    case MfClassicListenerNonceModeNum:
+        break;
+    }
+
+    return furi_hal_random_get();
 }
 
 static MfClassicListenerCommand mf_classic_listener_auth_first_part_handler(
@@ -79,9 +111,8 @@ static MfClassicListenerCommand mf_classic_listener_auth_first_part_handler(
         instance->auth_context.key_type = key_type;
         instance->auth_context.block_num = block_num;
 
-        furi_hal_random_fill_buf(instance->auth_context.nt.data, sizeof(MfClassicNt));
-        uint32_t nt_num =
-            bit_lib_bytes_to_num_be(instance->auth_context.nt.data, sizeof(MfClassicNt));
+        uint32_t nt_num = mf_classic_listener_next_nt(instance, sector_num, key_num, cuid);
+        bit_lib_num_to_bytes_be(nt_num, sizeof(MfClassicNt), instance->auth_context.nt.data);
 
         crypto1_init(instance->crypto, key_num);
         if(instance->comm_state == MfClassicListenerCommStatePlain) {
@@ -107,6 +138,14 @@ static MfClassicListenerCommand mf_classic_listener_auth_first_part_handler(
                 instance->iso14443_3a_listener, instance->tx_encrypted_buffer);
 
             command = MfClassicListenerCommandProcessed;
+        }
+
+        // Stepped after the reply, off the AUTH-to-nT path. The LFSR continues from any nonce sent,
+        // a static encrypted nested one included, unless a typed-in static nonce would stall it
+        if(instance->nonce_mode != MfClassicListenerNonceModeHard) {
+            const uint32_t next =
+                crypto1_prng_successor(nt_num, MF_CLASSIC_LISTENER_NONCE_DISTANCE);
+            if(next) instance->prng = next;
         }
 
         instance->cmd_in_progress = true;
@@ -168,6 +207,14 @@ static MfClassicListenerCommand
                 "Wrong reader key: %08lX != %08lX",
                 secret_poller,
                 crypto1_prng_successor(nt_num, 64));
+            if(instance->callback) {
+                instance->mfc_event.type =
+                    (instance->comm_state == MfClassicListenerCommStatePlain) ?
+                        MfClassicListenerEventTypeAuthFailed :
+                        MfClassicListenerEventTypeNestedAuthFailed;
+                instance->mfc_event_data.auth_context = instance->auth_context;
+                instance->callback(instance->generic_event, instance->context);
+            }
             command = MfClassicListenerCommandSleep;
             break;
         }
@@ -584,6 +631,11 @@ static NfcCommand
                 command = NfcCommandSleep;
             }
         }
+    } else if(
+        is_7_bit && (cmd == MF_CLASSIC_LISTENER_REQA) && !mf_classic_listener_is_busy(instance)) {
+        // IronLogic sends this REQA whenever ZERO is off: ignoring its blind SELECT passes OTP 1's
+        // pause, and with no pause the reader just polls again
+        instance->state = MfClassicListenerStateProbe;
     } else {
         mf_classic_listener_reset_state(instance);
         command = NfcCommandSleep;
@@ -682,12 +734,9 @@ NfcCommand mf_classic_listener_run(NfcGenericEvent event, void* context) {
             command = crc_valid ? NfcCommandHalt : NfcCommandSleep;
         }
     } else if(iso3_event->type == Iso14443_3aListenerEventTypeHalted) {
-        // Authed, mid-command or mid-probe a real chip rejects a plain HLTA: IDLE, not HALT
-        const bool busy = (instance->state != MfClassicListenerStateIdle) ||
-                          instance->cmd_in_progress ||
-                          (instance->comm_state == MfClassicListenerCommStateEncrypted);
+        // Busy, a real chip rejects a plain HLTA: IDLE, not HALT
+        command = mf_classic_listener_is_busy(instance) ? NfcCommandSleep : NfcCommandHalt;
         mf_classic_listener_reset_state(instance);
-        command = busy ? NfcCommandSleep : NfcCommandHalt;
     }
 
     return command;
@@ -711,6 +760,24 @@ MfClassicListener*
     instance->generic_event.instance = instance;
 
     return instance;
+}
+
+void mf_classic_listener_set_nonce_mode(
+    MfClassicListener* instance,
+    MfClassicListenerNonceMode mode,
+    uint32_t static_nonce) {
+    furi_check(instance);
+    furi_check(mode < MfClassicListenerNonceModeNum);
+
+    // Stepped so the first nonce is on the LFSR; the all-zero state would never change
+    uint32_t prng;
+    do {
+        prng = crypto1_prng_successor(furi_hal_random_get(), 32);
+    } while(!prng);
+
+    instance->prng = prng;
+    instance->static_nonce = static_nonce;
+    instance->nonce_mode = mode;
 }
 
 void mf_classic_listener_free(MfClassicListener* instance) {

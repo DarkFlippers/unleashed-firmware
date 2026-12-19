@@ -18,10 +18,14 @@ static void sim800_sms_source_show_menu(Sim800App* app) {
     submenu_set_header(app->submenu, "Message");
     submenu_add_item(
         app->submenu, "Type new text", SubmenuIndexType, sim800_submenu_callback, app);
-    if(app->preset_count > 0) {
-        submenu_add_item(
-            app->submenu, "Use a preset", SubmenuIndexPreset, sim800_submenu_callback, app);
-    }
+    submenu_add_lockable_item(
+        app->submenu,
+        "Use a preset",
+        SubmenuIndexPreset,
+        sim800_submenu_callback,
+        app,
+        app->preset_count == 0,
+        "No presets\nsaved");
 
     scene_manager_set_scene_state(app->scene_manager, Sim800SceneSmsSource, SCENE_STATE_MENU);
     view_dispatcher_switch_to_view(app->view_dispatcher, Sim800ViewSubmenu);
@@ -78,8 +82,11 @@ bool sim800_scene_sms_source_on_event(void* context, SceneManagerEvent event) {
         size_t index = (size_t)(event.event - PRESET_INDEX_BASE);
         if(index >= app->preset_count) return true;
 
-        sim800_preset_path(furi_string_get_cstr(app->preset_names[index]), app->file_path);
-        if(!sim800_preset_load(furi_string_get_cstr(app->file_path), app->sms_text)) {
+        FuriString* preset_path = furi_string_alloc();
+        sim800_preset_path(furi_string_get_cstr(app->preset_names[index]), preset_path);
+        bool loaded = sim800_preset_load(furi_string_get_cstr(preset_path), app->sms_text);
+        furi_string_free(preset_path);
+        if(!loaded) {
             sim800_notify_result(app, false);
             return true;
         }

@@ -44,7 +44,7 @@
 #define KEELOQ_DEA_MIO_MATCH_MASK  0x0FFu
 // Both OVR bits set - what a remote created from scratch gets, and what every capture this
 // was originally built from carried
-#define KEELOQ_DEA_MIO_OVR_SET 0xC00u
+#define KEELOQ_DEA_MIO_OVR_SET     0xC00u
 
 // Stilmatic (R-Tech, Grow Swing, other rebrands) discriminator: 12-bit serial by default,
 // with 8-bit and 10-bit rebrands also seen in the wild. The decoder matches the low 8 bits
@@ -335,6 +335,21 @@ static uint32_t subghz_protocol_keeloq_check_remote_controller(
  */
 static uint8_t subghz_protocol_keeloq_get_btn_code(uint8_t last_btn_code);
 
+/**
+ * Clear the keystore's manufacture name if it points into a string that is about to be freed.
+ * Deserializing a key file makes keystore->mfname point at the instance's manufacture_from_file,
+ * and the keystore belongs to the environment, which outlives the instance.
+ * @param keystore Pointer to a SubGhzKeystore instance
+ * @param manufacture_from_file The instance's manufacture string that is going to be freed
+ */
+static void subghz_protocol_keeloq_release_manufacture_name(
+    SubGhzKeystore* keystore,
+    FuriString* manufacture_from_file) {
+    if(keystore->mfname == furi_string_get_cstr(manufacture_from_file)) {
+        keystore->mfname = "";
+    }
+}
+
 void* subghz_protocol_encoder_keeloq_alloc(SubGhzEnvironment* environment) {
     SubGhzProtocolEncoderKeeloq* instance = subghz_protocol_encoder_common_alloc(
         sizeof(SubGhzProtocolEncoderKeeloq), &subghz_protocol_keeloq, 3, KEELOQ_UPLOAD_FRAME);
@@ -348,6 +363,8 @@ void* subghz_protocol_encoder_keeloq_alloc(SubGhzEnvironment* environment) {
 void subghz_protocol_encoder_keeloq_free(void* context) {
     furi_assert(context);
     SubGhzProtocolEncoderKeeloq* instance = context;
+    subghz_protocol_keeloq_release_manufacture_name(
+        instance->keystore, instance->manufacture_from_file);
     furi_string_free(instance->manufacture_from_file);
     free(instance->encoder.upload);
     free(instance);
@@ -1116,11 +1133,7 @@ SubGhzProtocolStatus
             ret = SubGhzProtocolStatusErrorParserOthers;
             break;
         }
-        uint8_t key_data[sizeof(uint64_t)] = {0};
-        for(size_t i = 0; i < sizeof(uint64_t); i++) {
-            key_data[sizeof(uint64_t) - i - 1] = (instance->generic.data >> (i * 8)) & 0xFF;
-        }
-        if(!flipper_format_update_hex(flipper_format, "Key", key_data, sizeof(uint64_t))) {
+        if(!subghz_block_generic_update_hex_u64(flipper_format, "Key", instance->generic.data)) {
             FURI_LOG_E(TAG, "Unable to add Key");
             ret = SubGhzProtocolStatusErrorParserKey;
             break;
@@ -1152,6 +1165,8 @@ void* subghz_protocol_decoder_keeloq_alloc(SubGhzEnvironment* environment) {
 void subghz_protocol_decoder_keeloq_free(void* context) {
     furi_assert(context);
     SubGhzProtocolDecoderKeeloq* instance = context;
+    subghz_protocol_keeloq_release_manufacture_name(
+        instance->keystore, instance->manufacture_from_file);
     furi_string_free(instance->manufacture_from_file);
 
     free(instance);

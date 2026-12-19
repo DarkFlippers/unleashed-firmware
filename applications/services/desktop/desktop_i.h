@@ -8,7 +8,6 @@
 #include "views/desktop_view_pin_input.h"
 #include "views/desktop_view_locked.h"
 #include "views/desktop_view_main.h"
-#include "views/desktop_view_lock_menu.h"
 #include "views/desktop_view_quick_settings.h"
 #include "views/desktop_view_debug.h"
 #include "views/desktop_view_slideshow.h"
@@ -26,7 +25,6 @@
 
 typedef enum {
     DesktopViewIdMain,
-    DesktopViewIdLockMenu,
     DesktopViewIdQuickSettings,
     DesktopViewIdLocked,
     DesktopViewIdDebug,
@@ -51,7 +49,6 @@ struct Desktop {
     SceneManager* scene_manager;
 
     Popup* popup;
-    DesktopLockMenuView* lock_menu;
     DesktopQuickSettingsView* quick_settings;
     DesktopDebugView* debug_view;
     DesktopViewLocked* locked_view;

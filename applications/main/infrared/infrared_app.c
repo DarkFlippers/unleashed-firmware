@@ -634,6 +634,12 @@ int32_t infrared_app(void* p) {
     }
 
     view_dispatcher_run(infrared->view_dispatcher);
+    // The blocking task (a Universal remote loading) may still fill what on_exit resets
+    furi_thread_join(infrared->task_thread);
+    // loader close stops the loop without leaving the current scene
+    scene_manager_stop(infrared->scene_manager);
+    // A held button sends until released, and loader close drops the release
+    infrared_tx_stop(infrared);
 
     infrared_set_tx_pin(infrared, FuriHalInfraredTxPinInternal);
     infrared_enable_otg(infrared, false);

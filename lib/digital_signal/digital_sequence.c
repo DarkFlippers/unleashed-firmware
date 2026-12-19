@@ -320,9 +320,10 @@ void digital_sequence_transmit(DigitalSequence* sequence) {
                     const bool end_level = signal_current->start_level ^
                                            ((signal_current->size % 2) == 0);
 
-                    /* If the adjacent levels are equal, carry the current period duration over to the next signal. */
+                    /* If the adjacent levels are equal, carry the current period duration over to the next signal.
+                     * Both values are period - 1, so the merged period gets its tick back. */
                     if(end_level == signal_next->start_level) {
-                        reload_value_carry = reload_value;
+                        reload_value_carry = reload_value + 1;
                     }
                 } else {
                     /** Special case: during the last period of the last signal, hold the output level indefinitely.
@@ -362,6 +363,10 @@ void digital_sequence_transmit(DigitalSequence* sequence) {
         if(remainder_ticks >= DIGITAL_SIGNAL_T_TIM_DIV2) {
             remainder_ticks -= DIGITAL_SIGNAL_T_TIM;
             reload_value_carry += 1;
+        } else if(remainder_ticks < -DIGITAL_SIGNAL_T_TIM_DIV2) {
+            // Unsigned wrap: the next period comes out one tick shorter
+            remainder_ticks += DIGITAL_SIGNAL_T_TIM;
+            reload_value_carry -= 1;
         }
 
         signal_current = signal_next;

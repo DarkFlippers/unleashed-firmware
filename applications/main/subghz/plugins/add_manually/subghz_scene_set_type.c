@@ -31,6 +31,7 @@ static const char* submenu_names[SetTypeMAX] = {
     [SetTypeCameAtomo] = "CAME Atomo",
     [SetTypeCAMESpace] = "KL: CAME Space",
     [SetTypeCAMETwee] = "CAME TWEE",
+    [SetTypeCAMETwinFM] = "CAME TWIN FM",
     [SetTypeCardinS449FM] = "KL: Cardin S449",
     [SetTypeCenturion] = "KL: Centurion",
     [SetTypeClemsa_Mutancode] = "KL: Clm.Mutancode",
@@ -58,6 +59,7 @@ static const char* submenu_names[SetTypeMAX] = {
     [SetTypeGSN] = "KL: GSN",
     [SetTypeHCS101] = "KL: HCS101",
     [SetTypeHollarm] = "Hollarm",
+    [SetTypeHoltekHT6P20B] = "Holtek HT6P20B",
     [SetTypeHomeGate] = "KL: HomeGate",
     [SetTypeHormannEcoStar] = "KL: Hor. EcoStar",
     [SetTypeIronLogic] = "KL: IronLogic",
@@ -74,6 +76,7 @@ static const char* submenu_names[SetTypeMAX] = {
     [SetTypeNiceMHouse] = "KL: Mhouse",
     [SetTypeMonarch] = "KL: Monarch",
     [SetTypeMotorline] = "KL: Motorline",
+    [SetTypeNeroRadio] = "Nero Radio",
     [SetTypeNiceFlo12bit] = "Nice Flo 12bit",
     [SetTypeNiceFlo24bit] = "Nice Flo 24bit",
     [SetTypeNiceFlorS] = "Nice FloR-S",
@@ -85,7 +88,9 @@ static const char* submenu_names[SetTypeMAX] = {
     [SetTypeNordIce] = "Nord ICE",
     [SetTypeNormstahl] = "KL: Normstahl",
     [SetTypeNovoferm] = "KL: Novoferm",
+    [SetTypePecinin] = "KL: Pecinin",
     [SetTypePhantomHiland] = "KL:Phantom(Hiland)",
+    [SetTypePPA] = "PPA",
     [SetTypePrastel] = "Prastel",
     [SetTypePricenton] = "Princeton",
     [SetTypeProteco] = "Proteco",
@@ -93,6 +98,8 @@ static const char* submenu_names[SetTypeMAX] = {
     [SetTypePujol_Vario] = "KL: Pujol Vario",
     [SetTypeReversRB2] = "Revers RB2",
     [SetTypeRoger] = "Roger",
+    [SetTypeRosh] = "KL: Rosh",
+    [SetTypeRossi] = "KL: Rossi",
     [SetTypeSeav] = "KL: Seav",
     [SetTypeSecPlus_v1] = "Security+1.0",
     [SetTypeSecPlus_v2] = "Security+2.0",
@@ -306,6 +313,24 @@ bool subghz_scene_set_type_generate_protocol_from_infos(SubGhz* subghz) {
             gen_info.prastel.btn,
             gen_info.prastel.cnt);
         break;
+    case GenPPA:
+        generated_protocol = subghz_txrx_gen_ppa_protocol(
+            subghz->txrx,
+            gen_info.mod,
+            gen_info.freq,
+            gen_info.ppa.serial,
+            gen_info.ppa.btn,
+            gen_info.ppa.cnt);
+        break;
+    case GenNeroRadio:
+        generated_protocol = subghz_txrx_gen_nero_radio_protocol(
+            subghz->txrx,
+            gen_info.mod,
+            gen_info.freq,
+            gen_info.nero_radio.serial,
+            gen_info.nero_radio.btn,
+            gen_info.nero_radio.flags);
+        break;
     default:
         furi_crash("Not implemented");
         break;
@@ -369,6 +394,8 @@ bool subghz_scene_set_type_proceed(SubGhz* subghz) {
         case GenPhoenixV2: // Serial (u32), Counter (u16)
         case GenPrastel: // Serial (u32), Button (u8), Counter (u16)
         case GenBelKorn: // Serial (u36), Button (u8), Counter (u16)
+        case GenPPA: // Serial (u22), Button (u2), Counter (u11)
+        case GenNeroRadio: // Serial (u24), Button (u8)
             scene_manager_next_scene(subghz->scene_manager, SubGhzSceneSetSerial);
             break;
         }

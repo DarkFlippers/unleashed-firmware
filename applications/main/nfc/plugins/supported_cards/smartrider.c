@@ -58,7 +58,8 @@ static const char* const CONCESSION_TYPES[] = {
     "Free Travel"};
 
 static inline const char* get_concession_type(uint8_t token) {
-    return (token <= 0x10) ? CONCESSION_TYPES[token] : "Unknown";
+    const char* type = (token < COUNT_OF(CONCESSION_TYPES)) ? CONCESSION_TYPES[token] : NULL;
+    return type ? type : "Unknown";
 }
 
 static bool authenticate_and_read(

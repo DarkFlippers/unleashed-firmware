@@ -226,10 +226,9 @@ static void sim800_decode_ucs2_chunk(const char* in, size_t len, FuriString* out
     }
 
     for(size_t i = 0; i < len; i += 4) {
-        uint16_t u = (uint16_t)((sim800_hex_nibble(in[i]) << 12) |
-                                (sim800_hex_nibble(in[i + 1]) << 8) |
-                                (sim800_hex_nibble(in[i + 2]) << 4) |
-                                sim800_hex_nibble(in[i + 3]));
+        uint16_t u =
+            (uint16_t)((sim800_hex_nibble(in[i]) << 12) | (sim800_hex_nibble(in[i + 1]) << 8) |
+                       (sim800_hex_nibble(in[i + 2]) << 4) | sim800_hex_nibble(in[i + 3]));
 
         // Skip UTF-16 surrogate pairs cleanly (emoji)
         if(u >= 0xD800 && u <= 0xDBFF) {

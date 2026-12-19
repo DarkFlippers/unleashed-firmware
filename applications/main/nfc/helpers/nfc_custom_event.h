@@ -33,4 +33,6 @@ typedef enum {
     NfcCustomEventListenerUpdate,
 
     NfcCustomEventEmulationTimeExpired,
+
+    NfcCustomEventRpcReadUid,
 } NfcCustomEvent;

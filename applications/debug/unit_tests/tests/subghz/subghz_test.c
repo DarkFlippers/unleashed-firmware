@@ -4,9 +4,12 @@
 #include <lib/subghz/receiver.h>
 #include <lib/subghz/transmitter.h>
 #include <lib/subghz/subghz_keystore.h>
+#include <lib/subghz/subghz_keystore_i.h>
 #include <lib/subghz/subghz_file_encoder_worker.h>
+#include <lib/subghz/blocks/generic_i.h>
 #include <lib/subghz/protocols/protocol_items.h>
 #include <flipper_format/flipper_format_i.h>
+#include <toolbox/stream/stream.h>
 #include <lib/subghz/devices/devices.h>
 #include <lib/subghz/devices/cc1101_int/cc1101_int_interconnect.h>
 #include <lib/subghz/devices/cc1101_configs.h>
@@ -19,7 +22,7 @@
 #define NICE_FLOR_S_DIR_NAME    EXT_PATH("subghz/assets/nice_flor_s")
 #define ALUTECH_AT_4N_DIR_NAME  EXT_PATH("subghz/assets/alutech_at_4n")
 #define TEST_RANDOM_DIR_NAME    EXT_PATH("unit_tests/subghz/test_random_raw.sub")
-#define TEST_RANDOM_COUNT_PARSE 328
+#define TEST_RANDOM_COUNT_PARSE 339
 #define TEST_TIMEOUT            10000
 
 static SubGhzEnvironment* environment_handler;
@@ -425,6 +428,48 @@ MU_TEST(subghz_hal_async_tx_test) {
     mu_assert(
         subghz_hal_async_tx_test_run(SubGhzHalAsyncTxTestTypeResetEnd),
         "Test furi_hal_async_tx reset end");
+}
+
+// Pins the .sub byte order of 64-bit fields: every saved file depends on it
+MU_TEST(subghz_generic_hex_u64_test) {
+    const uint64_t key = 0x0123456789ABCDEFULL;
+    const uint8_t key_bytes[] = {0x01, 0x23, 0x45, 0x67, 0x89, 0xAB, 0xCD, 0xEF};
+    SubGhzRadioPreset preset = {.name = furi_string_alloc_set("AM650"), .frequency = 433920000};
+    SubGhzBlockGeneric generic = {.protocol_name = "Princeton", .data = key, .data_count_bit = 24};
+    FlipperFormat* ff = flipper_format_string_alloc();
+
+    mu_assert_int_eq(
+        SubGhzProtocolStatusOk, subghz_block_generic_serialize(&generic, ff, &preset));
+    uint8_t written[sizeof(key_bytes)] = {0};
+    mu_assert(flipper_format_rewind(ff), "Rewind failed");
+    mu_assert(flipper_format_read_hex(ff, "Key", written, sizeof(written)), "Key missing");
+    mu_assert_mem_eq(key_bytes, written, sizeof(key_bytes));
+
+    SubGhzBlockGeneric loaded = {0};
+    mu_assert_int_eq(SubGhzProtocolStatusOk, subghz_block_generic_deserialize(&loaded, ff));
+    mu_assert(loaded.data == key, "Key read back differs");
+
+    const uint64_t other = 0xFEDCBA9876543210ULL;
+    const uint8_t other_bytes[] = {0xFE, 0xDC, 0xBA, 0x98, 0x76, 0x54, 0x32, 0x10};
+    mu_assert(flipper_format_rewind(ff), "Rewind failed");
+    mu_assert(subghz_block_generic_update_hex_u64(ff, "Key", other), "Update failed");
+    mu_assert(flipper_format_rewind(ff), "Rewind failed");
+    mu_assert(flipper_format_read_hex(ff, "Key", written, sizeof(written)), "Key missing");
+    mu_assert_mem_eq(other_bytes, written, sizeof(other_bytes));
+
+    mu_assert(flipper_format_rewind(ff), "Rewind failed");
+    mu_assert(subghz_block_generic_insert_or_update_hex_u64(ff, "Data", key), "Insert failed");
+    mu_assert(flipper_format_rewind(ff), "Rewind failed");
+    mu_assert(flipper_format_read_hex(ff, "Data", written, sizeof(written)), "Data missing");
+    mu_assert_mem_eq(key_bytes, written, sizeof(key_bytes));
+
+    uint64_t value = other;
+    mu_assert(flipper_format_rewind(ff), "Rewind failed");
+    mu_assert(!subghz_block_generic_read_hex_u64(ff, "Missing", &value), "Missing key read");
+    mu_assert(value == other, "Failed read changed the value");
+
+    flipper_format_free(ff);
+    furi_string_free(preset.name);
 }
 
 //test decoders
@@ -1036,10 +1081,122 @@ MU_TEST(subghz_encoder_freezer_test) {
         "Test encoder " SUBGHZ_PROTOCOL_FREEZER_NAME " error\r\n");
 }
 
+static SubGhzProtocolStatus
+    subghz_bin_raw_encoder_load(SubGhzTransmitter* transmitter, uint8_t byte, uint32_t bit_count) {
+    size_t byte_count = (bit_count + 7) / 8;
+    uint8_t* data = malloc(byte_count);
+    memset(data, byte, byte_count);
+    uint32_t te = 400;
+
+    FlipperFormat* flipper_format = flipper_format_string_alloc();
+    flipper_format_write_header_cstr(flipper_format, "Flipper SubGhz Key File", 1);
+    flipper_format_write_string_cstr(flipper_format, "Protocol", SUBGHZ_PROTOCOL_BIN_RAW_NAME);
+    flipper_format_write_uint32(flipper_format, "Bit", &bit_count, 1);
+    flipper_format_write_uint32(flipper_format, "TE", &te, 1);
+    flipper_format_write_uint32(flipper_format, "Bit_RAW", &bit_count, 1);
+    flipper_format_write_hex(flipper_format, "Data_RAW", data, byte_count);
+    flipper_format_rewind(flipper_format);
+
+    SubGhzProtocolStatus status = subghz_transmitter_deserialize(transmitter, flipper_format);
+    flipper_format_free(flipper_format);
+    free(data);
+    return status;
+}
+
+MU_TEST(subghz_encoder_bin_raw_upload_size_test) {
+    SubGhzTransmitter* transmitter =
+        subghz_transmitter_alloc_init(environment_handler, SUBGHZ_PROTOCOL_BIN_RAW_NAME);
+
+    // Load a short signal first, then a longer one into the same transmitter
+    SubGhzProtocolStatus short_status = subghz_bin_raw_encoder_load(transmitter, 0xF0, 16 * 8);
+    SubGhzProtocolStatus long_status = subghz_bin_raw_encoder_load(transmitter, 0x55, 256 * 8);
+    // 0xAA changes level at every bit: one upload entry per bit, the buffer holds 2560
+    SubGhzProtocolStatus full_status = subghz_bin_raw_encoder_load(transmitter, 0xAA, 2560);
+    SubGhzProtocolStatus overflow_status = subghz_bin_raw_encoder_load(transmitter, 0xAA, 2561);
+    SubGhzProtocolStatus dense_status = subghz_bin_raw_encoder_load(transmitter, 0x5A, 512 * 8);
+
+    subghz_transmitter_free(transmitter);
+
+    mu_assert(short_status == SubGhzProtocolStatusOk, "BinRAW: short signal not loaded\r\n");
+    mu_assert(
+        long_status == SubGhzProtocolStatusOk,
+        "BinRAW: longer signal not loaded after a short one\r\n");
+    mu_assert(
+        full_status == SubGhzProtocolStatusOk,
+        "BinRAW: signal that fills the upload buffer not loaded\r\n");
+    mu_assert(
+        overflow_status != SubGhzProtocolStatusOk,
+        "BinRAW: signal one entry larger than the upload buffer loaded\r\n");
+    mu_assert(
+        dense_status != SubGhzProtocolStatusOk,
+        "BinRAW: signal larger than the upload buffer loaded\r\n");
+}
+
 MU_TEST(subghz_encoder_elplast_test) {
     mu_assert(
         subghz_encoder_test(EXT_PATH("unit_tests/subghz/elplast.sub")),
         "Test encoder " SUBGHZ_PROTOCOL_ELPLAST_NAME " error\r\n");
+}
+
+static FlipperFormat* subghz_keeloq_key_file_alloc(const char* manufacture) {
+    FlipperFormat* flipper_format = flipper_format_string_alloc();
+    Stream* stream = flipper_format_get_raw_stream(flipper_format);
+    stream_write_cstring(
+        stream,
+        "Filetype: Flipper SubGhz Key File\n"
+        "Version: 1\n"
+        "Frequency: 433920000\n"
+        "Preset: FuriHalSubGhzPresetOok650Async\n"
+        "Protocol: " SUBGHZ_PROTOCOL_KEELOQ_NAME "\n"
+        "Bit: 64\n"
+        "Key: C0 00 00 01 12 34 56 78\n"
+        "Manufacture: ");
+    stream_write_cstring(stream, manufacture);
+    stream_write_cstring(stream, "\n");
+    flipper_format_rewind(flipper_format);
+    return flipper_format;
+}
+
+MU_TEST(subghz_keeloq_manufacture_name_lifetime_test) {
+    // The keystore belongs to the environment and must not keep a pointer into a freed instance
+    SubGhzKeystore* keystore = subghz_environment_get_keystore(environment_handler);
+
+    const SubGhzProtocol* keeloq = subghz_protocol_registry_get_by_name(
+        &subghz_protocol_registry, SUBGHZ_PROTOCOL_KEELOQ_NAME);
+    mu_assert(keeloq, "KeeLoq: protocol not found\r\n");
+    FlipperFormat* flipper_format = subghz_keeloq_key_file_alloc("DoorHan");
+    void* decoder = keeloq->decoder->alloc(environment_handler);
+    bool decoder_ok = keeloq->decoder->deserialize(decoder, flipper_format) ==
+                      SubGhzProtocolStatusOk;
+    const char* decoder_name = keystore->mfname;
+    bool decoder_name_ok = strcmp(decoder_name, "DoorHan") == 0;
+    keeloq->decoder->free(decoder);
+    bool decoder_name_released = keystore->mfname != decoder_name;
+    flipper_format_free(flipper_format);
+
+    mu_assert(decoder_ok, "KeeLoq: decoder deserialize error\r\n");
+    mu_assert(decoder_name_ok, "KeeLoq: manufacture name not taken from the file\r\n");
+    mu_assert(
+        decoder_name_released,
+        "KeeLoq: keystore keeps the manufacture name of a freed decoder\r\n");
+
+    // The encoder keeps the name from the file only for "Unknown"
+    flipper_format = subghz_keeloq_key_file_alloc("Unknown");
+    SubGhzTransmitter* transmitter =
+        subghz_transmitter_alloc_init(environment_handler, SUBGHZ_PROTOCOL_KEELOQ_NAME);
+    bool encoder_ok = subghz_transmitter_deserialize(transmitter, flipper_format) ==
+                      SubGhzProtocolStatusOk;
+    const char* encoder_name = keystore->mfname;
+    bool encoder_name_ok = strcmp(encoder_name, "Unknown") == 0;
+    subghz_transmitter_free(transmitter);
+    bool encoder_name_released = keystore->mfname != encoder_name;
+    flipper_format_free(flipper_format);
+
+    mu_assert(encoder_ok, "KeeLoq: encoder deserialize error\r\n");
+    mu_assert(encoder_name_ok, "KeeLoq: manufacture name not taken from the file\r\n");
+    mu_assert(
+        encoder_name_released,
+        "KeeLoq: keystore keeps the manufacture name of a freed transmitter\r\n");
 }
 
 MU_TEST(subghz_random_test) {
@@ -1068,8 +1225,10 @@ MU_TEST_SUITE(subghz) {
     MU_RUN_TEST(subghz_device_registry_test);
     MU_RUN_TEST(subghz_device_begin_internal_test);
     MU_RUN_TEST(subghz_keystore_test);
+    MU_RUN_TEST(subghz_generic_hex_u64_test);
 
     MU_RUN_TEST(subghz_hal_async_tx_test);
+    MU_RUN_TEST(subghz_encoder_bin_raw_upload_size_test);
 
     MU_RUN_TEST(subghz_decoder_came_atomo_test);
     MU_RUN_TEST(subghz_decoder_came_test);
@@ -1164,6 +1323,7 @@ MU_TEST_SUITE(subghz) {
     MU_RUN_TEST(subghz_encoder_legrand_test);
     MU_RUN_TEST(subghz_encoder_elplast_test);
 
+    MU_RUN_TEST(subghz_keeloq_manufacture_name_lifetime_test);
     MU_RUN_TEST(subghz_random_test);
     subghz_test_deinit();
 }

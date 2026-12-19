@@ -64,6 +64,16 @@ void animation_storage_cache_animation(StorageAnimation* storage_animation);
 StorageAnimation* animation_storage_find_animation(const char* name);
 
 /**
+ * Load animation from SD-card by its folder name.
+ * Unlike animation_storage_find_animation(), the manifest doesn't have to
+ * list it, so a custom animation pack that only replaces the manifest keeps it.
+ *
+ * @name        folder name of animation
+ * @return      loaded animation. NULL if SD-card or its files are missing or invalid.
+ */
+StorageAnimation* animation_storage_load_external_animation(const char* name);
+
+/**
  * Get meta information of storage animation.
  * This information allows to randomly select animation.
  * Also it contains name. Never returns NULL.

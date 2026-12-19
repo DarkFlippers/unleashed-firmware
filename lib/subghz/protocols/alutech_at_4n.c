@@ -16,8 +16,8 @@
 // Upload entries for one 72-bit frame: 24 preamble + 128 data + 16 crc.
 // Smart modes store only the unique counters (at most 6 = 1008 timings = 4032 B,
 // inside SUBGHZ_TX_MIN_FREE_BLOCK_DEFAULT) and repeat each frame in yield().
-#define ALUTECH_AT_4N_UPLOAD_FRAME    168u
-#define ALUTECH_AT_4N_PACK_MAX_FRAMES 6u
+#define ALUTECH_AT_4N_UPLOAD_FRAME           168u
+#define ALUTECH_AT_4N_PACK_MAX_FRAMES        6u
 // Extra silence between consecutive counter steps inside a smart pack (~18.4ms total vs ~16.4ms intra-frame)
 #define ALUTECH_AT_4N_PACK_STEP_GAP_EXTRA_US 2000u
 
@@ -624,11 +624,7 @@ SubGhzProtocolStatus subghz_protocol_encoder_alutech_at_4n_deserialize(
             FURI_LOG_E(TAG, "Rewind error");
             break;
         }
-        uint8_t key_data[sizeof(uint64_t)] = {0};
-        for(size_t i = 0; i < sizeof(uint64_t); i++) {
-            key_data[sizeof(uint64_t) - i - 1] = (instance->generic.data >> i * 8) & 0xFF;
-        }
-        if(!flipper_format_update_hex(flipper_format, "Key", key_data, sizeof(uint64_t))) {
+        if(!subghz_block_generic_update_hex_u64(flipper_format, "Key", instance->generic.data)) {
             FURI_LOG_E(TAG, "Unable to add Key");
             break;
         }

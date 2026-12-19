@@ -134,6 +134,14 @@ bool mf_desfire_load(MfDesfireData* data, FlipperFormat* ff, uint32_t version) {
         if(!iso14443_4a_load(data->iso14443_4a_data, ff, version)) break;
 
         if(!mf_desfire_version_load(&data->version, ff)) break;
+
+        // Older files lack the CL1 SAK: Light defaults to 0x04, not the HAL's DESFire 0x24
+        Iso14443_3aData* iso14443_3a_data = iso14443_4a_get_base_data(data->iso14443_4a_data);
+        if(!iso14443_3a_data->sak_cl1 && iso14443_3a_data->uid_len == 7 &&
+           mf_desfire_get_type_from_version(&data->version) == MfDesfireTypeLight) {
+            iso14443_3a_data->sak_cl1 = 0x04;
+        }
+
         if(!mf_desfire_free_memory_load(&data->free_memory, ff)) break;
         if(!mf_desfire_key_settings_load(
                &data->master_key_settings, MF_DESFIRE_FFF_PICC_PREFIX, ff))

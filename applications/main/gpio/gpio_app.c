@@ -116,6 +116,9 @@ int32_t gpio_app(void* p) {
     GpioApp* gpio_app = gpio_app_alloc();
 
     view_dispatcher_run(gpio_app->view_dispatcher);
+    // loader close stops the loop without leaving the current scene
+    scene_manager_stop(gpio_app->scene_manager);
+    gpio_scene_usb_uart_disable(gpio_app);
 
     gpio_app_free(gpio_app);
 

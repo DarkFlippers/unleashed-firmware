@@ -360,10 +360,7 @@ void sim800_number_chosen(Sim800App* app) {
 
 void sim800_sms_compose(Sim800App* app) {
     furi_string_reset(app->sms_text);
-    // With nothing saved there is nothing to choose between, so skip the question
-    app->preset_count = sim800_preset_list(app->preset_names, SIM800_PRESET_MAX);
-    scene_manager_next_scene(
-        app->scene_manager, (app->preset_count > 0) ? Sim800SceneSmsSource : Sim800SceneSmsText);
+    scene_manager_next_scene(app->scene_manager, Sim800SceneSmsSource);
 }
 
 // sequence_audiovisual_alert buzzes, blinks the screen and runs long. For something that
@@ -598,6 +595,7 @@ static Sim800App* sim800_app_alloc(void) {
     app->save_target = Sim800SaveTargetNumber;
     app->call_incoming = false;
     app->number_saved = false;
+    app->direct_entry = false;
     app->preset_is_new = false;
     app->last_ok = false;
     app->redial = false;
@@ -734,24 +732,31 @@ int32_t sim800_app(void* arg) {
     sim800_storage_make_folders();
 
     view_dispatcher_attach_to_gui(app->view_dispatcher, app->gui, ViewDispatcherTypeFullscreen);
-    scene_manager_next_scene(app->scene_manager, Sim800SceneStart);
 
-    // Archive hands us the .phone file to open straight into
+    // Archive/Favorites hands us the .phone file to open straight into; skip the main menu so
+    // Back exits immediately and hide editing from this quick-launch view
     if((arg != NULL) && (strlen(arg) != 0)) {
         furi_string_set_str(app->file_path, (const char*)arg);
         if(sim800_phonebook_load(
                furi_string_get_cstr(app->file_path), app->entry_name, app->number)) {
             // It came out of the phonebook, so the call screen must not offer to save it
             app->number_saved = true;
+            app->direct_entry = true;
             app->redial = false;
             scene_manager_next_scene(app->scene_manager, Sim800SceneSavedMenu);
         }
+    }
+
+    if(!app->direct_entry) {
+        scene_manager_next_scene(app->scene_manager, Sim800SceneStart);
     }
 
     // Connecting goes on top of whatever we landed on, and pops itself when it is done
     scene_manager_next_scene(app->scene_manager, Sim800SceneConnect);
 
     view_dispatcher_run(app->view_dispatcher);
+    // loader close stops the loop without leaving the current scene
+    scene_manager_stop(app->scene_manager);
 
     sim800_power_5v_off(app);
     sim800_ext_amp_release();

@@ -23,12 +23,15 @@ where the radio stack load address depends only on the .bin size. For the defaul
                firmware footprint = free_flash_start - FLASH_BASE  (all sections)
   RAM used   = .data + .bss
 
-Emits Markdown (--out) and prints JSON to stdout.
+Emits Markdown (--out) and prints JSON to stdout (and to --json-out).
 
 Sources (any one):
   * CI:   --size-bin <arm-none-eabi-size> --elf <firmware.elf>
   * Test: --size-output <captured `size -A` text file>
 Optional: --dfu <firmware.dfu>   --copro-bin <radio stack .bin>  --copro-label ble_light
+Delta:    --baseline <JSON of a dev build> --baseline-sha <its commit>
+          --baseline-behind <commits it is behind --base-sha> --baseline-status <fetch result>
+          --base-sha <commit this build merges onto>
 """
 
 import argparse
@@ -82,7 +85,25 @@ def human(n):
     return f"{n / (1024 * 1024):.2f} MiB"
 
 
-def main():
+def delta(now, then, lower_is_better):
+    """Markdown Δ cell: 🔴 if the change goes against lower_is_better, 🟢 if with it."""
+    if not isinstance(now, int) or not isinstance(then, int):
+        return "n/a"
+    d = now - then
+    if d == 0:
+        return "±0 ⚪"
+    return f"{'+' if d > 0 else '−'}{human(abs(d))} {'🔴' if (d > 0) == lower_is_better else '🟢'}"
+
+
+def load_baseline(path):
+    try:
+        data = json.loads(Path(path).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--size-bin", help="path to arm-none-eabi-size")
     ap.add_argument("--elf", help="firmware.elf")
@@ -91,7 +112,16 @@ def main():
     ap.add_argument("--copro-bin", help="radio stack .bin (to reserve its flash region)")
     ap.add_argument("--copro-label", default="", help="radio stack label, e.g. ble_light")
     ap.add_argument("--out", default="size_report.md")
-    args = ap.parse_args()
+    ap.add_argument("--json-out", help="also write the JSON summary here")
+    ap.add_argument("--baseline", help="JSON summary of a dev build to diff against")
+    ap.add_argument("--baseline-sha", default="", help="commit the baseline was built from")
+    ap.add_argument("--baseline-behind", type=int, default=0,
+                    help="commits between the baseline and --base-sha")
+    ap.add_argument("--baseline-status", default="",
+                    help="ok | none (no dev size data found) | relink (the PR could not be "
+                         "relinked as a dev build) | empty (the fetch failed)")
+    ap.add_argument("--base-sha", default="", help="commit this build merges onto")
+    args = ap.parse_args(argv)
 
     if args.size_output:
         size_text = Path(args.size_output).read_text(encoding="utf-8", errors="replace")
@@ -124,26 +154,48 @@ def main():
         if free_flash is not None:
             usable_free = free_flash - reserved
 
+    summary = {
+        "usable_free_bytes": usable_free,
+        "free_flash_section_bytes": free_flash,
+        "radio_reserved_bytes": reserved,
+        "radio_addr": (f"0x{radio_addr:08X}" if radio_addr is not None else None),
+        "copro_bin_bytes": copro_size,
+        "copro_label": args.copro_label or None,
+        "firmware_flash_bytes": firmware,
+        "dfu_bytes": dfu,
+        "ram_bytes": ram,
+    }
+    baseline = load_baseline(args.baseline) if args.baseline else None
+
     label = f" ({args.copro_label})" if args.copro_label else ""
     lines = [f"### 💾 Flash & RAM — f7{label}", ""]
     if free_flash is None and firmware is None:
         lines.append("_Size data unavailable (firmware ELF not found)._")
     else:
-        lines += ["| Metric | Size |", "|---|---|"]
+        rows = []  # (metric, size cell, summary key, lower is better)
         if firmware is not None:
-            lines.append(f"| Firmware (flash) | {human(firmware)} |")
+            rows.append(("Firmware (flash)", human(firmware), "firmware_flash_bytes", True))
         if dfu is not None:
-            lines.append(f"| DFU image | {human(dfu)} |")
+            rows.append(("DFU image", human(dfu), "dfu_bytes", True))
         if reserved is not None:
-            lines.append(f"| Reserved — radio stack + FUS | {human(reserved)} |")
+            rows.append(("Reserved — radio stack + FUS", human(reserved), "radio_reserved_bytes", True))
         if usable_free is not None:
             warn = " ⚠️" if usable_free < 16 * 1024 else ""
-            lines.append(f"| **Free flash (usable)** | **{human(usable_free)}{warn}** |")
+            rows.append(("**Free flash (usable)**", f"**{human(usable_free)}{warn}**",
+                         "usable_free_bytes", False))
         elif free_flash is not None:
             # No copro bin -> can only show the raw linker section (overcounts).
-            lines.append(f"| Free flash (gross, excl. radio stack) | {human(free_flash)} |")
+            rows.append(("Free flash (gross, excl. radio stack)", human(free_flash),
+                         "free_flash_section_bytes", False))
         if ram is not None:
-            lines.append(f"| RAM (.data + .bss) | {human(ram)} |")
+            rows.append(("RAM (.data + .bss)", human(ram), "ram_bytes", True))
+        if baseline:
+            lines += [f"| Metric | Size | Δ vs dev {args.baseline_sha[:8]} |", "|---|---|---|"]
+            lines += [f"| {m} | {cell} | {delta(summary[k], baseline.get(k), lower)} |"
+                      for m, cell, k, lower in rows]
+        else:
+            lines += ["| Metric | Size |", "|---|---|"]
+            lines += [f"| {m} | {cell} |" for m, cell, _, _ in rows]
         lines.append("")
         if usable_free is not None:
             lines.append(
@@ -159,20 +211,37 @@ def main():
                 "raw linker `.free_flash` and **overcounts** — the BLE coprocessor stack "
                 "(~164 KiB for ble_light) at the top of flash is not subtracted.</sub>"
             )
+        base8, baseline8 = args.base_sha[:8], args.baseline_sha[:8]
+        if args.baseline and not baseline:
+            if args.baseline_status == "none":
+                why = f"no recent commit in the history of {base8} has dev size data"
+            elif args.baseline_status == "ok":
+                why = f"the size data of dev {baseline8} could not be read"
+            elif args.baseline_status == "relink":
+                why = "this build could not be relinked as a dev build for sizing; see the run log"
+            else:
+                why = "the dev size data could not be fetched; see the run log"
+            lines += ["", f"<sub>Δ unavailable: {why}.</sub>"]
+        elif baseline and args.baseline_behind:
+            n = args.baseline_behind
+            lines += ["", (
+                f"<sub>{base8}, the commit this build merges onto, has no dev size data, so "
+                f"Δ is against dev {baseline8}, {n} commit{'s' if n != 1 else ''} earlier, and "
+                f"also counts the changes between the two.</sub>"
+            )]
+        if baseline:
+            lines += ["", (
+                "<sub>Sizes are of this build relinked with dev's version strings, so Δ is the "
+                "code alone; the artifact carries its own branch name and differs by a few bytes."
+                "</sub>"
+            )]
 
     Path(args.out).write_text("\n".join(lines) + "\n", encoding="utf-8")
 
-    print(json.dumps({
-        "usable_free_bytes": usable_free,
-        "free_flash_section_bytes": free_flash,
-        "radio_reserved_bytes": reserved,
-        "radio_addr": (f"0x{radio_addr:08X}" if radio_addr is not None else None),
-        "copro_bin_bytes": copro_size,
-        "copro_label": args.copro_label or None,
-        "firmware_flash_bytes": firmware,
-        "dfu_bytes": dfu,
-        "ram_bytes": ram,
-    }))
+    print(json.dumps(summary))
+    # Without a measured firmware this would only replace a good baseline with nulls
+    if args.json_out and firmware is not None:
+        Path(args.json_out).write_text(json.dumps(summary) + "\n", encoding="utf-8")
 
 
 if __name__ == "__main__":

@@ -2,10 +2,18 @@
 
 #include <lib/drivers/st25r3916.h>
 #include <furi_hal_resources.h>
+#include <stm32wbxx.h>
+
+static volatile uint32_t furi_hal_nfc_irq_timestamp = 0;
 
 static void furi_hal_nfc_int_callback(void* context) {
     UNUSED(context);
+    furi_hal_nfc_irq_timestamp = DWT->CYCCNT;
     furi_hal_nfc_event_set(FuriHalNfcEventInternalTypeIrq);
+}
+
+uint32_t furi_hal_nfc_get_irq_timestamp(void) {
+    return furi_hal_nfc_irq_timestamp;
 }
 
 uint32_t furi_hal_nfc_get_irq(const FuriHalSpiBusHandle* handle) {

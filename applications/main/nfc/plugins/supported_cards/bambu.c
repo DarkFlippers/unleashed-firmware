@@ -325,22 +325,25 @@ static bool bambu_read(Nfc* nfc, NfcDevice* device) {
     nfc_device_copy_data(device, NfcProtocolMfClassic, data);
 
     do {
-        MfClassicType type = MfClassicType1k;
-        MfClassicError error = mf_classic_poller_sync_detect_type(nfc, &type);
-        if(error != MfClassicErrorNone || type != MfClassicType1k) {
-            break;
-        }
-
         size_t uid_len = 0;
         const uint8_t* uid = nfc_device_get_uid(device, &uid_len);
         if(uid == NULL || uid_len == 0) {
             break;
         }
 
-        data->type = type;
-
         MfClassicDeviceKeys keys = {};
         bambu_derive_keys_from_uid(uid, uid_len, &keys);
+        if(!mf_classic_parser_sector_auth(nfc, 0, &keys.key_a[0], &keys.key_b[0])) {
+            break;
+        }
+
+        MfClassicType type = MfClassicType1k;
+        MfClassicError error = mf_classic_poller_sync_detect_type(nfc, &type);
+        if(error != MfClassicErrorNone || type != MfClassicType1k) {
+            break;
+        }
+
+        data->type = type;
 
         error = mf_classic_poller_sync_read(nfc, &keys, data);
         if(error != MfClassicErrorNone && error != MfClassicErrorPartialRead) {
@@ -509,7 +512,7 @@ static bool bambu_parse(const NfcDevice* device, FuriString* parsed_data) {
 
 static const NfcSupportedCardsPlugin bambu_plugin = {
     .protocol = NfcProtocolMfClassic,
-    .verify = NULL, // No early verify - validation done in parse()
+    .verify = NULL, // Needs the UID: bambu_read() checks sector 0
     .read = bambu_read,
     .parse = bambu_parse,
 };

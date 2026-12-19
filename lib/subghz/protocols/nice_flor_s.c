@@ -442,11 +442,7 @@ SubGhzProtocolStatus
             FURI_LOG_E(TAG, "Rewind error");
             break;
         }
-        uint8_t key_data[sizeof(uint64_t)] = {0};
-        for(size_t i = 0; i < sizeof(uint64_t); i++) {
-            key_data[sizeof(uint64_t) - i - 1] = (instance->generic.data >> i * 8) & 0xFF;
-        }
-        if(!flipper_format_update_hex(flipper_format, "Key", key_data, sizeof(uint64_t))) {
+        if(!subghz_block_generic_update_hex_u64(flipper_format, "Key", instance->generic.data)) {
             FURI_LOG_E(TAG, "Unable to update Key");
             break;
         }
@@ -1178,16 +1174,13 @@ SubGhzProtocolStatus subghz_protocol_decoder_nice_flor_s_serialize(
             ret = SubGhzProtocolStatusErrorParserOthers;
         }
     } else if(instance->generic.data_count_bit == NICE_O_LONG_COUNT_BIT) {
-        uint8_t d2[sizeof(uint64_t)] = {0};
-        for(size_t i = 0; i < sizeof(uint64_t); i++) {
-            d2[sizeof(uint64_t) - i - 1] = (instance->generic.data_2 >> i * 8) & 0xFF;
-        }
         if(!flipper_format_rewind(flipper_format)) {
             FURI_LOG_E(TAG, "Rewind error");
             ret = SubGhzProtocolStatusErrorParserOthers;
         }
         if((ret == SubGhzProtocolStatusOk) &&
-           !flipper_format_insert_or_update_hex(flipper_format, "Data2", d2, sizeof(d2))) {
+           !subghz_block_generic_insert_or_update_hex_u64(
+               flipper_format, "Data2", instance->generic.data_2)) {
             FURI_LOG_E(TAG, "Unable to add Data2");
             ret = SubGhzProtocolStatusErrorParserOthers;
         }
@@ -1247,15 +1240,11 @@ SubGhzProtocolStatus
                 ret = SubGhzProtocolStatusErrorParserOthers;
                 break;
             }
-            uint8_t d2[sizeof(uint64_t)] = {0};
-            if(!flipper_format_read_hex(flipper_format, "Data2", d2, sizeof(d2))) {
+            if(!subghz_block_generic_read_hex_u64(
+                   flipper_format, "Data2", &instance->generic.data_2)) {
                 FURI_LOG_E(TAG, "Missing Data2");
                 ret = SubGhzProtocolStatusErrorParserOthers;
                 break;
-            }
-            instance->generic.data_2 = 0;
-            for(size_t i = 0; i < sizeof(uint64_t); i++) {
-                instance->generic.data_2 = instance->generic.data_2 << 8 | d2[i];
             }
         }
         if(!flipper_format_rewind(flipper_format)) {

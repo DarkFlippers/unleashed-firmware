@@ -169,3 +169,43 @@ bool ble_gatt_service_delete(uint16_t svc_handle) {
 
     return result == BLE_STATUS_SUCCESS;
 }
+
+tBleStatus ble_gatt_client_discover_service_by_uuid(
+    uint16_t connection_handle,
+    uint8_t uuid_type,
+    const UUID_t* uuid) {
+    furi_check(uuid);
+    return aci_gatt_disc_primary_service_by_uuid(connection_handle, uuid_type, uuid);
+}
+
+tBleStatus ble_gatt_client_discover_characteristics(
+    uint16_t connection_handle,
+    uint16_t start_handle,
+    uint16_t end_handle) {
+    return aci_gatt_disc_all_char_of_service(connection_handle, start_handle, end_handle);
+}
+
+tBleStatus ble_gatt_client_discover_descriptors(
+    uint16_t connection_handle,
+    uint16_t char_handle,
+    uint16_t end_handle) {
+    return aci_gatt_disc_all_char_desc(connection_handle, char_handle, end_handle);
+}
+
+tBleStatus ble_gatt_client_write_value(
+    uint16_t connection_handle,
+    uint16_t attr_handle,
+    uint8_t length,
+    const uint8_t* value) {
+    furi_check(value);
+    return aci_gatt_write_char_value(connection_handle, attr_handle, length, value);
+}
+
+tBleStatus ble_gatt_client_write_descriptor(
+    uint16_t connection_handle,
+    uint16_t attr_handle,
+    uint8_t length,
+    const uint8_t* value) {
+    furi_check(value);
+    return aci_gatt_write_char_desc(connection_handle, attr_handle, length, value);
+}

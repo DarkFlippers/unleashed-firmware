@@ -68,6 +68,7 @@ static FuriHalNfcError furi_hal_nfc_felica_poller_deinit(const FuriHalSpiBusHand
 
 static FuriHalNfcError furi_hal_nfc_felica_listener_init(const FuriHalSpiBusHandle* handle) {
     furi_assert(handle);
+    // FeliCa emulation is only validated on chip defaults; deinit puts the boot setup back
     st25r3916_direct_cmd(handle, ST25R3916_CMD_SET_DEFAULT);
     st25r3916_write_reg(
         handle,
@@ -141,7 +142,7 @@ static FuriHalNfcError furi_hal_nfc_felica_listener_init(const FuriHalSpiBusHand
 }
 
 static FuriHalNfcError furi_hal_nfc_felica_listener_deinit(const FuriHalSpiBusHandle* handle) {
-    UNUSED(handle);
+    furi_hal_nfc_chip_setup(handle);
     return FuriHalNfcErrorNone;
 }
 
@@ -156,7 +157,7 @@ FuriHalNfcError furi_hal_nfc_felica_listener_tx(
     const FuriHalSpiBusHandle* handle,
     const uint8_t* tx_data,
     size_t tx_bits) {
-    furi_hal_nfc_common_fifo_tx(handle, tx_data, tx_bits);
+    furi_hal_nfc_listener_tx_check_field(furi_hal_nfc_common_fifo_tx(handle, tx_data, tx_bits));
     return FuriHalNfcErrorNone;
 }
 

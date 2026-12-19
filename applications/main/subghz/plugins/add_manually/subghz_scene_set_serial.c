@@ -82,6 +82,14 @@ void subghz_scene_set_serial_on_enter(void* context) {
         byte_ptr = subghz->gen_info->belkorn.serial;
         byte_count = sizeof(subghz->gen_info->belkorn.serial);
         break;
+    case GenPPA:
+        byte_ptr = (uint8_t*)&subghz->gen_info->ppa.serial;
+        byte_count = sizeof(subghz->gen_info->ppa.serial);
+        break;
+    case GenNeroRadio:
+        byte_ptr = (uint8_t*)&subghz->gen_info->nero_radio.serial;
+        byte_count = sizeof(subghz->gen_info->nero_radio.serial);
+        break;
     // Not needed for these types
     case GenData:
     case GenSecPlus1:
@@ -172,6 +180,13 @@ bool subghz_scene_set_serial_on_event(void* context, SceneManagerEvent event) {
             case GenPrastel:
                 subghz->gen_info->prastel.serial = __bswap32(subghz->gen_info->prastel.serial);
                 break;
+            case GenPPA:
+                subghz->gen_info->ppa.serial = __bswap32(subghz->gen_info->ppa.serial);
+                break;
+            case GenNeroRadio:
+                subghz->gen_info->nero_radio.serial =
+                    __bswap32(subghz->gen_info->nero_radio.serial);
+                break;
             // Not needed for these types
             case GenData:
             case GenSecPlus1:
@@ -195,6 +210,8 @@ bool subghz_scene_set_serial_on_event(void* context, SceneManagerEvent event) {
             case GenSecPlus2:
             case GenPrastel:
             case GenBelKorn:
+            case GenPPA:
+            case GenNeroRadio:
                 scene_manager_next_scene(subghz->scene_manager, SubGhzSceneSetButton);
                 break;
             case GenCameAtomo:

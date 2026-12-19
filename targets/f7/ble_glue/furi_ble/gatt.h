@@ -105,6 +105,37 @@ bool ble_gatt_service_add(
 
 bool ble_gatt_service_delete(uint16_t svc_handle);
 
+/* GATT client procedures towards a connected peer. Results arrive as ACI events
+ * (ACI_ATT_*_RESP, ACI_GATT_NOTIFICATION, ACI_GATT_PROC_COMPLETE) through the
+ * event dispatcher. Only the Full radio stack supports them; the Light stack
+ * returns 0x01 (unknown HCI command). */
+tBleStatus ble_gatt_client_discover_service_by_uuid(
+    uint16_t connection_handle,
+    uint8_t uuid_type,
+    const UUID_t* uuid);
+
+tBleStatus ble_gatt_client_discover_characteristics(
+    uint16_t connection_handle,
+    uint16_t start_handle,
+    uint16_t end_handle);
+
+tBleStatus ble_gatt_client_discover_descriptors(
+    uint16_t connection_handle,
+    uint16_t char_handle,
+    uint16_t end_handle);
+
+tBleStatus ble_gatt_client_write_value(
+    uint16_t connection_handle,
+    uint16_t attr_handle,
+    uint8_t length,
+    const uint8_t* value);
+
+tBleStatus ble_gatt_client_write_descriptor(
+    uint16_t connection_handle,
+    uint16_t attr_handle,
+    uint8_t length,
+    const uint8_t* value);
+
 #ifdef __cplusplus
 }
 #endif

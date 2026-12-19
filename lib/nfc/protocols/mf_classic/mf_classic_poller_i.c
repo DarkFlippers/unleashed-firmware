@@ -126,6 +126,7 @@ MfClassicError mf_classic_poller_auth_common(
     bool early_ret) {
     MfClassicError ret = MfClassicErrorNone;
     Iso14443_3aError error = Iso14443_3aErrorNone;
+    instance->auth_key_rejected = false;
 
     do {
         iso14443_3a_copy(
@@ -164,11 +165,15 @@ MfClassicError mf_classic_poller_auth_common(
             instance->rx_encrypted_buffer,
             MF_CLASSIC_FWT_FC);
 
+        // The card sent its nonce, so it hears us: silence or a 4-bit NAK now is a key it rejects
         if(error != Iso14443_3aErrorNone) {
+            instance->auth_key_rejected = (error == Iso14443_3aErrorTimeout);
             ret = mf_classic_process_error(error);
             break;
         }
         if(bit_buffer_get_size_bytes(instance->rx_encrypted_buffer) != 4) {
+            instance->auth_key_rejected =
+                (bit_buffer_get_size(instance->rx_encrypted_buffer) == 4);
             ret = MfClassicErrorAuth;
         }
 

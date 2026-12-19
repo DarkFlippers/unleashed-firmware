@@ -1015,14 +1015,14 @@ static bool ndef_slix_parse(const NfcDevice* device, FuriString* parsed_data) {
     const Iso15693_3Data* data = nfc_device_get_data(device, NfcProtocolIso15693_3);
     const uint8_t block_size = iso15693_3_get_block_size(data);
     const uint16_t block_count = iso15693_3_get_block_count(data);
-    const uint8_t* blocks = simple_array_cget_data(data->block_data);
 
     // TODO(-nofl): Find some way to check for other iso15693 NDEF cards and
     // split this to also support non-slix iso15693 NDEF tags
     // Rest of the code works on iso15693 too, but uses SLIX layout assumptions
-    if(block_size != SLIX_BLOCK_SIZE) {
+    if(block_size != SLIX_BLOCK_SIZE || block_count == 0) {
         return false;
     }
+    const uint8_t* blocks = simple_array_cget_data(data->block_data);
 
     // Check Capability Container (CC) values
     struct {
@@ -1034,6 +1034,7 @@ static bool ndef_slix_parse(const NfcDevice* device, FuriString* parsed_data) {
     }* cc = (void*)&blocks[0 * block_size];
     if(cc->nfc_magic_number != 0xE1) return false;
     if(cc->document_version_number != 0x4) return false;
+    if(cc->data_area_size == 0) return false;
 
     // Calculate usable data area
     const uint8_t* start = &blocks[1 * block_size];

@@ -9,12 +9,19 @@
 #include <nfc/protocols/iso14443_3a/iso14443_3a.h>
 #include <nfc/protocols/iso14443_3a/iso14443_3a_poller.h>
 #include <nfc/protocols/iso14443_3a/iso14443_3a_poller_sync.h>
+#include <nfc/protocols/iso14443_4a/iso14443_4a.h>
+#include <nfc/protocols/mf_desfire/mf_desfire.h>
+#include <nfc/protocols/mf_desfire/mf_desfire_i.h>
 #include <nfc/protocols/mf_ultralight/mf_ultralight.h>
 #include <nfc/protocols/mf_ultralight/mf_ultralight_poller_sync.h>
 #include <nfc/protocols/mf_classic/mf_classic_poller_sync.h>
 #include <nfc/protocols/felica/felica.h>
 #include <nfc/protocols/felica/felica_poller_sync.h>
 #include <nfc/protocols/mf_classic/mf_classic_poller.h>
+#include <nfc/protocols/mf_classic/mf_classic_listener.h>
+#include <nfc/protocols/mf_classic/mf_classic_nonce_i.h>
+#include <nfc/helpers/crypto1.h>
+#include <bit_lib/bit_lib.h>
 #include <nfc/protocols/iso15693_3/iso15693_3_poller.h>
 #include <nfc/protocols/slix/slix.h>
 #include <nfc/protocols/slix/slix_i.h>
@@ -138,6 +145,142 @@ MU_TEST(iso14443_3a_7b_file_test) {
     iso14443_3a_file_test(7);
 }
 
+// Saves the device and loads it back; on success writes the loaded CL1 SAK
+static bool nfc_test_sak_cl1_save_and_load(NfcDevice* nfc_device, uint8_t* sak_cl1) {
+    bool success = nfc_device_save(nfc_device, NFC_TEST_NFC_DEV_PATH) &&
+                   nfc_device_load(nfc_device, NFC_TEST_NFC_DEV_PATH);
+    if(success) {
+        const Iso14443_3aData* data = nfc_device_get_data(nfc_device, NfcProtocolIso14443_3a);
+        *sak_cl1 = data->sak_cl1;
+    }
+    storage_simply_remove(nfc_test->storage, NFC_TEST_NFC_DEV_PATH);
+    return success;
+}
+
+static bool iso14443_3a_sak_cl1_save_and_load(const Iso14443_3aData* data, uint8_t* sak_cl1) {
+    NfcDevice* nfc_device = nfc_device_alloc();
+    nfc_device_set_data(nfc_device, NfcProtocolIso14443_3a, data);
+    bool success = nfc_test_sak_cl1_save_and_load(nfc_device, sak_cl1);
+    nfc_device_free(nfc_device);
+    return success;
+}
+
+MU_TEST(iso14443_3a_sak_cl1_file_test) {
+    Iso14443_3aData data = {
+        .uid_len = 7,
+        .uid = {0x04, 0x9D, 0xA8, 0xC2, 0xC3, 0x22, 0x90},
+        .atqa = {0x44, 0x03},
+        .sak = 0x20,
+        .sak_cl1 = 0x24,
+    };
+    uint8_t sak_cl1 = 0;
+    mu_assert(iso14443_3a_sak_cl1_save_and_load(&data, &sak_cl1), "save/load failed\r\n");
+    mu_assert(sak_cl1 == 0x24, "CL1 SAK not restored\r\n");
+
+    // Not written when unknown, invalid, or for a 4-byte UID
+    const struct {
+        uint8_t uid_len;
+        uint8_t sak_cl1;
+    } not_saved[] = {{7, 0x00}, {7, 0x0C}, {4, 0x24}};
+    for(size_t i = 0; i < COUNT_OF(not_saved); i++) {
+        Iso14443_3aData probe = data;
+        probe.uid_len = not_saved[i].uid_len;
+        probe.sak_cl1 = not_saved[i].sak_cl1;
+        sak_cl1 = 0xFF;
+        mu_assert(iso14443_3a_sak_cl1_save_and_load(&probe, &sak_cl1), "save/load failed\r\n");
+        mu_assert(sak_cl1 == 0, "CL1 SAK must not be saved\r\n");
+    }
+
+    // Unknown matches any CL1 SAK, but the rest of the data must still agree
+    Iso14443_3aData other = data;
+    data.sak_cl1 = 0;
+    mu_assert(iso14443_3a_is_equal(&data, &other), "unknown CL1 SAK must match\r\n");
+    other.sak = 0x08;
+    mu_assert(!iso14443_3a_is_equal(&data, &other), "different SAKs must not match\r\n");
+    other.sak = data.sak;
+    data.sak_cl1 = 0x04;
+    mu_assert(!iso14443_3a_is_equal(&data, &other), "different CL1 SAKs must not match\r\n");
+}
+
+#define SAK_CL1_FILE_HEAD                        \
+    "Filetype: Flipper NFC device\nVersion: 4\n" \
+    "Device type: ISO14443-4A\nUID: 04 9D A8 C2 C3 22 90\n"
+#define SAK_CL1_FILE_3A "ATQA: 03 44\nSAK: 20\n"
+#define SAK_CL1_FILE_4A "T0: 75\nTA(1): 77\nTB(1): 81\nTC(1): 02\nT1...Tk: 80\n"
+
+// Loads an ISO14443-4A file from text; on success writes its CL1 SAK and T0, read after it
+static bool iso14443_3a_sak_cl1_load_text(const char* text, uint8_t* sak_cl1, uint8_t* t0) {
+    File* file = storage_file_alloc(nfc_test->storage);
+    bool success =
+        storage_file_open(file, NFC_TEST_NFC_DEV_PATH, FSAM_WRITE, FSOM_CREATE_ALWAYS) &&
+        storage_file_write(file, text, strlen(text)) == strlen(text);
+    storage_file_free(file);
+
+    NfcDevice* nfc_device = nfc_device_alloc();
+    success = success && nfc_device_load(nfc_device, NFC_TEST_NFC_DEV_PATH);
+    if(success) {
+        const Iso14443_4aData* data = nfc_device_get_data(nfc_device, NfcProtocolIso14443_4a);
+        *sak_cl1 = iso14443_4a_get_base_data(data)->sak_cl1;
+        *t0 = data->ats_data.t0;
+    }
+
+    storage_simply_remove(nfc_test->storage, NFC_TEST_NFC_DEV_PATH);
+    nfc_device_free(nfc_device);
+    return success;
+}
+
+MU_TEST(iso14443_3a_sak_cl1_load_test) {
+    const struct {
+        const char* text;
+        uint8_t sak_cl1;
+    } cases[] = {
+        // Where the firmware writes it, then hand-edited placements
+        {SAK_CL1_FILE_HEAD SAK_CL1_FILE_3A "SAK CL1: 24\n" SAK_CL1_FILE_4A, 0x24},
+        {SAK_CL1_FILE_HEAD SAK_CL1_FILE_3A SAK_CL1_FILE_4A "SAK CL1: 24\n", 0x24},
+        {SAK_CL1_FILE_HEAD "SAK CL1: 24\n" SAK_CL1_FILE_3A SAK_CL1_FILE_4A, 0x24},
+        // Bad values are dropped, the file still loads
+        {SAK_CL1_FILE_HEAD SAK_CL1_FILE_3A "SAK CL1: 20\n" SAK_CL1_FILE_4A, 0},
+        {SAK_CL1_FILE_HEAD SAK_CL1_FILE_3A "SAK CL1: ZZ\n" SAK_CL1_FILE_4A, 0},
+        {SAK_CL1_FILE_HEAD SAK_CL1_FILE_3A "SAK CL1:\n" SAK_CL1_FILE_4A, 0},
+        {SAK_CL1_FILE_HEAD SAK_CL1_FILE_3A SAK_CL1_FILE_4A, 0},
+    };
+    for(size_t i = 0; i < COUNT_OF(cases); i++) {
+        uint8_t sak_cl1 = 0xFF;
+        uint8_t t0 = 0;
+        mu_assert(
+            iso14443_3a_sak_cl1_load_text(cases[i].text, &sak_cl1, &t0),
+            "file failed to load\r\n");
+        mu_assert(sak_cl1 == cases[i].sak_cl1, "wrong CL1 SAK loaded\r\n");
+        mu_assert(t0 == 0x75, "keys after the CL1 SAK not read\r\n");
+    }
+}
+
+// Loads the EV1 fixture, optionally as DESFire Light; on success writes the CL1 SAK after a save
+static bool mf_desfire_sak_cl1_resave(bool as_light, uint8_t* sak_cl1) {
+    NfcDevice* nfc_device = nfc_device_alloc();
+    bool success = nfc_device_load(nfc_device, EXT_PATH("unit_tests/nfc/Itso_unread_file.nfc"));
+    if(success) {
+        MfDesfireData* data = mf_desfire_alloc();
+        mf_desfire_copy(data, nfc_device_get_data(nfc_device, NfcProtocolMfDesfire));
+        if(as_light) data->version.hw_type = MF_DESFIRE_HW_TYPE_LIGHT;
+        nfc_device_set_data(nfc_device, NfcProtocolMfDesfire, data);
+        mf_desfire_free(data);
+        success = nfc_test_sak_cl1_save_and_load(nfc_device, sak_cl1);
+    }
+    nfc_device_free(nfc_device);
+    return success;
+}
+
+MU_TEST(mf_desfire_sak_cl1_default_test) {
+    // Older files have no CL1 SAK: DESFire keeps the HAL default, Light gets 0x04
+    uint8_t sak_cl1 = 0xFF;
+    mu_assert(mf_desfire_sak_cl1_resave(false, &sak_cl1), "DESFire file failed\r\n");
+    mu_assert(sak_cl1 == 0, "DESFire must keep the HAL default\r\n");
+    sak_cl1 = 0xFF;
+    mu_assert(mf_desfire_sak_cl1_resave(true, &sak_cl1), "DESFire Light file failed\r\n");
+    mu_assert(sak_cl1 == 0x04, "DESFire Light must get CL1 SAK 0x04\r\n");
+}
+
 MU_TEST(mf_ultralight_file_test) {
     nfc_file_test_with_generator(NfcDataGeneratorTypeMfUltralight);
 }
@@ -210,33 +353,58 @@ MU_TEST(mf_classic_4k_7b_file_test) {
     nfc_file_test_with_generator(NfcDataGeneratorTypeMfClassic4k_7b);
 }
 
-MU_TEST(iso14443_3a_reader) {
+// Emulates listener_data and reads it back with the poller
+static Iso14443_3aError
+    iso14443_3a_read_emulated(const Iso14443_3aData* listener_data, Iso14443_3aData* poller_data) {
     Nfc* poller = nfc_alloc();
     Nfc* listener = nfc_alloc();
 
-    Iso14443_3aData iso14443_3a_listener_data = {
+    NfcListener* iso3_listener =
+        nfc_listener_alloc(listener, NfcProtocolIso14443_3a, listener_data);
+    nfc_listener_start(iso3_listener, NULL, NULL);
+
+    Iso14443_3aError error = iso14443_3a_poller_sync_read(poller, poller_data);
+
+    nfc_listener_stop(iso3_listener);
+    nfc_listener_free(iso3_listener);
+    nfc_free(listener);
+    nfc_free(poller);
+
+    return error;
+}
+
+MU_TEST(iso14443_3a_reader) {
+    Iso14443_3aData listener_data = {
         .uid_len = 7,
         .uid = {0x04, 0x51, 0x5C, 0xFA, 0x6F, 0x73, 0x81},
         .atqa = {0x44, 0x00},
         .sak = 0x00,
     };
-    NfcListener* iso3_listener =
-        nfc_listener_alloc(listener, NfcProtocolIso14443_3a, &iso14443_3a_listener_data);
-    nfc_listener_start(iso3_listener, NULL, NULL);
-
-    Iso14443_3aData iso14443_3a_poller_data = {};
+    Iso14443_3aData poller_data = {};
     mu_assert(
-        iso14443_3a_poller_sync_read(poller, &iso14443_3a_poller_data) == Iso14443_3aErrorNone,
+        iso14443_3a_read_emulated(&listener_data, &poller_data) == Iso14443_3aErrorNone,
         "iso14443_3a_poller_sync_read() failed");
+    mu_assert(iso14443_3a_is_equal(&poller_data, &listener_data), "Data not matches");
+}
 
-    nfc_listener_stop(iso3_listener);
-    mu_assert(
-        iso14443_3a_is_equal(&iso14443_3a_poller_data, &iso14443_3a_listener_data),
-        "Data not matches");
-
-    nfc_listener_free(iso3_listener);
-    nfc_free(listener);
-    nfc_free(poller);
+MU_TEST(iso14443_3a_sak_cl1_reader) {
+    // The emulated CL1 SAK is what a reader records; an invalid one gets the default
+    const uint8_t cases[][2] = {{0x24, 0x24}, {0x64, 0x64}, {0x0C, 0x04}};
+    for(size_t i = 0; i < COUNT_OF(cases); i++) {
+        Iso14443_3aData listener_data = {
+            .uid_len = 7,
+            .uid = {0x04, 0x2E, 0x45, 0x22, 0x13, 0x22, 0x90},
+            .atqa = {0x44, 0x03},
+            .sak = 0x20,
+            .sak_cl1 = cases[i][0],
+        };
+        Iso14443_3aData poller_data = {};
+        mu_assert(
+            iso14443_3a_read_emulated(&listener_data, &poller_data) == Iso14443_3aErrorNone,
+            "iso14443_3a_poller_sync_read() failed");
+        mu_assert(poller_data.uid_len == 7, "7-byte UID not read");
+        mu_assert(poller_data.sak_cl1 == cases[i][1], "wrong CL1 SAK emulated");
+    }
 }
 
 static void mf_ultralight_reader_test(const char* path) {
@@ -547,6 +715,307 @@ NfcCommand mf_classic_poller_send_frame_callback(NfcGenericEventEx event, void* 
     }
 
     return command;
+}
+
+#define NFC_TEST_MFC_NO_NESTED (0xFF)
+
+static const MfClassicKey mf_classic_test_key_default = {
+    .data = {0xff, 0xff, 0xff, 0xff, 0xff, 0xff}};
+// Sector 1's key B, the only key that is not the default: shows the nested nonce follows the key
+static const MfClassicKey mf_classic_test_key_b1 = {.data = {0xa0, 0xa1, 0xa2, 0xa3, 0xa4, 0xa5}};
+
+static MfClassicKey mf_classic_test_key(uint8_t block, MfClassicKeyType key_type) {
+    if(mf_classic_get_sector_by_block(block) == 1 && key_type == MfClassicKeyTypeB) {
+        return mf_classic_test_key_b1;
+    }
+    return mf_classic_test_key_default;
+}
+
+static uint32_t mf_classic_test_nt_next(uint32_t nt) {
+    return crypto1_prng_successor(nt, MF_CLASSIC_LISTENER_NONCE_DISTANCE);
+}
+
+typedef struct {
+    uint32_t cuid;
+    uint8_t nested_block; // NFC_TEST_MFC_NO_NESTED: only the first AUTH
+    MfClassicKeyType nested_key_type;
+    uint32_t nt; // nonce of the first AUTH, to block 0
+    uint32_t nt_nested; // decrypted nonce of the nested AUTH
+    MfClassicError error;
+    FuriThreadId thread_id;
+} NfcTestMfClassicSession;
+
+static NfcCommand mf_classic_test_session_callback(NfcGenericEventEx event, void* context) {
+    NfcTestMfClassicSession* session = context;
+    Iso14443_3aPollerEvent* iso14443_3a_event = event.parent_event_data;
+    MfClassicPoller* poller = event.poller;
+
+    session->error = MfClassicErrorProtocol;
+    if(iso14443_3a_event->type == Iso14443_3aPollerEventTypeReady) {
+        // A whole reader transaction, HALT included: the mock never turns the field off, so
+        // nothing else would end a half-done AUTH before the next session
+        MfClassicKey key = mf_classic_test_key_default;
+        MfClassicAuthContext auth = {};
+        do {
+            session->error =
+                mf_classic_poller_auth(poller, 0, &key, MfClassicKeyTypeA, &auth, false);
+            if(session->error != MfClassicErrorNone) break;
+            session->nt = bit_lib_bytes_to_num_be(auth.nt.data, sizeof(MfClassicNt));
+
+            if(session->nested_block != NFC_TEST_MFC_NO_NESTED) {
+                key = mf_classic_test_key(session->nested_block, session->nested_key_type);
+                session->error = mf_classic_poller_auth_nested(
+                    poller,
+                    session->nested_block,
+                    &key,
+                    session->nested_key_type,
+                    &auth,
+                    false,
+                    false);
+                if(session->error != MfClassicErrorNone) break;
+                session->nt_nested = crypto1_decrypt_nt_enc(
+                    session->cuid,
+                    bit_lib_bytes_to_num_be(auth.nt.data, sizeof(MfClassicNt)),
+                    key);
+            }
+
+            session->error = mf_classic_poller_halt(poller);
+        } while(false);
+    }
+
+    furi_thread_flags_set(session->thread_id, NFC_TEST_FLAG_WORKER_DONE);
+    return NfcCommandStop;
+}
+
+typedef struct {
+    Nfc* poller;
+    Nfc* listener;
+    NfcListener* mfc_listener;
+    uint32_t cuid;
+    // Checked only once the listener is stopped: an assert that returns early would leave it
+    // running, and the next test's nfc_start() would crash on it
+    bool session_failed;
+} NfcTestMfClassicEmu;
+
+static void mf_classic_test_emu_start(
+    NfcTestMfClassicEmu* emu,
+    bool configure,
+    MfClassicListenerNonceMode mode,
+    uint32_t static_nonce) {
+    *emu = (NfcTestMfClassicEmu){
+        .poller = nfc_alloc(),
+        .listener = nfc_alloc(),
+    };
+
+    // 7-byte UID: the mock refuses any other
+    NfcDevice* nfc_device = nfc_device_alloc();
+    nfc_data_generator_fill_data(NfcDataGeneratorTypeMfClassic1k_7b, nfc_device);
+    MfClassicData* data = mf_classic_alloc();
+    mf_classic_copy(data, nfc_device_get_data(nfc_device, NfcProtocolMfClassic));
+    nfc_device_free(nfc_device);
+    mf_classic_get_sector_trailer_by_sector(data, 1)->key_b = mf_classic_test_key_b1;
+    emu->cuid = iso14443_3a_get_cuid(data->iso14443_3a_data);
+
+    emu->mfc_listener = nfc_listener_alloc(emu->listener, NfcProtocolMfClassic, data);
+    mf_classic_free(data);
+    if(configure) {
+        mf_classic_listener_set_nonce_mode(
+            nfc_listener_get_instance(emu->mfc_listener, NfcProtocolMfClassic),
+            mode,
+            static_nonce);
+    }
+    nfc_listener_start(emu->mfc_listener, NULL, NULL);
+}
+
+static void mf_classic_test_emu_stop(NfcTestMfClassicEmu* emu) {
+    nfc_listener_stop(emu->mfc_listener);
+    nfc_listener_free(emu->mfc_listener);
+    nfc_free(emu->listener);
+    nfc_free(emu->poller);
+}
+
+static NfcTestMfClassicSession mf_classic_test_emu_session(
+    NfcTestMfClassicEmu* emu,
+    uint8_t nested_block,
+    MfClassicKeyType nested_key_type) {
+    NfcTestMfClassicSession session = {
+        .cuid = emu->cuid,
+        .nested_block = nested_block,
+        .nested_key_type = nested_key_type,
+        .thread_id = furi_thread_get_current_id(),
+    };
+
+    NfcPoller* poller = nfc_poller_alloc(emu->poller, NfcProtocolMfClassic);
+    nfc_poller_start_ex(poller, mf_classic_test_session_callback, &session);
+    furi_thread_flags_wait(NFC_TEST_FLAG_WORKER_DONE, FuriFlagWaitAny, FuriWaitForever);
+    furi_thread_flags_clear(NFC_TEST_FLAG_WORKER_DONE);
+    nfc_poller_stop(poller);
+    nfc_poller_free(poller);
+
+    if(session.error != MfClassicErrorNone) emu->session_failed = true;
+    return session;
+}
+
+static uint32_t mf_classic_test_emu_nt(NfcTestMfClassicEmu* emu) {
+    return mf_classic_test_emu_session(emu, NFC_TEST_MFC_NO_NESTED, MfClassicKeyTypeA).nt;
+}
+
+static void mf_classic_nonce_mode_hard_check(bool configure) {
+    NfcTestMfClassicEmu emu;
+    mf_classic_test_emu_start(&emu, configure, MfClassicListenerNonceModeHard, 0);
+    uint32_t nt[3];
+    for(size_t i = 0; i < COUNT_OF(nt); i++) {
+        nt[i] = mf_classic_test_emu_nt(&emu);
+    }
+    mf_classic_test_emu_stop(&emu);
+
+    mu_assert(!emu.session_failed, "Reader transaction failed");
+    // Random: each check fails by chance once in 2^48 runs or fewer
+    mu_assert(
+        !(crypto1_is_weak_prng_nonce(nt[0]) && crypto1_is_weak_prng_nonce(nt[1]) &&
+          crypto1_is_weak_prng_nonce(nt[2])),
+        "Hard nonces are LFSR nonces");
+    mu_assert(nt[0] != nt[1] || nt[1] != nt[2], "Hard nonce repeated");
+}
+
+MU_TEST(mf_classic_nonce_mode_hard_test) {
+    mf_classic_nonce_mode_hard_check(true);
+}
+
+MU_TEST(mf_classic_nonce_mode_default_test) {
+    // A listener nobody configured, as every app but NFC's starts it
+    mf_classic_nonce_mode_hard_check(false);
+}
+
+MU_TEST(mf_classic_nonce_mode_weak_test) {
+    NfcTestMfClassicEmu emu;
+    mf_classic_test_emu_start(&emu, true, MfClassicListenerNonceModeWeak, 0);
+    uint32_t nt[4];
+    for(size_t i = 0; i < COUNT_OF(nt); i++) {
+        nt[i] = mf_classic_test_emu_nt(&emu);
+    }
+    const NfcTestMfClassicSession nested = mf_classic_test_emu_session(&emu, 4, MfClassicKeyTypeA);
+    const uint32_t nt_after = mf_classic_test_emu_nt(&emu);
+    mf_classic_test_emu_stop(&emu);
+
+    mu_assert(!emu.session_failed, "Reader transaction failed");
+    mu_assert(crypto1_is_weak_prng_nonce(nt[0]), "Not an LFSR nonce");
+    for(size_t i = 1; i < COUNT_OF(nt); i++) {
+        mu_assert(nt[i] == mf_classic_test_nt_next(nt[i - 1]), "Nonce off the chain");
+    }
+    mu_assert(nested.nt == mf_classic_test_nt_next(nt[COUNT_OF(nt) - 1]), "Nonce off the chain");
+    mu_assert(
+        nested.nt_nested == mf_classic_test_nt_next(nested.nt), "Nested nonce off the chain");
+    mu_assert(nt_after == mf_classic_test_nt_next(nested.nt_nested), "Nonce off the chain");
+}
+
+MU_TEST(mf_classic_nonce_mode_static_test) {
+    // An LFSR nonce, one that is not, and two whose next LFSR step would be the stuck state 0
+    const uint32_t static_nonces[] = {0x01200145, 0xDEADBEEF, 0x00000000, 0x12340000};
+
+    for(size_t i = 0; i < COUNT_OF(static_nonces); i++) {
+        const uint32_t static_nonce = static_nonces[i];
+        NfcTestMfClassicEmu emu;
+        mf_classic_test_emu_start(&emu, true, MfClassicListenerNonceModeStatic, static_nonce);
+        const uint32_t nt0 = mf_classic_test_emu_nt(&emu);
+        const uint32_t nt1 = mf_classic_test_emu_nt(&emu);
+        const NfcTestMfClassicSession nested =
+            mf_classic_test_emu_session(&emu, 4, MfClassicKeyTypeA);
+        const uint32_t nt_after = mf_classic_test_emu_nt(&emu);
+        mf_classic_test_emu_stop(&emu);
+
+        mu_assert(!emu.session_failed, "Reader transaction failed");
+        mu_assert(nt0 == static_nonce && nt1 == static_nonce, "Static nonce changed");
+        mu_assert(nested.nt == static_nonce && nt_after == static_nonce, "Static nonce changed");
+        const uint32_t next = mf_classic_test_nt_next(static_nonce);
+        if(next) {
+            mu_assert(nested.nt_nested == next, "Nested nonce not the next LFSR step");
+        } else {
+            mu_assert(crypto1_is_weak_prng_nonce(nested.nt_nested), "Nested nonce stuck");
+        }
+    }
+}
+
+MU_TEST(mf_classic_nonce_mode_static_encrypted_test) {
+    NfcTestMfClassicEmu emu;
+    mf_classic_test_emu_start(&emu, true, MfClassicListenerNonceModeStaticEncrypted, 0);
+    const NfcTestMfClassicSession first = mf_classic_test_emu_session(&emu, 4, MfClassicKeyTypeA);
+    const uint32_t nt_after = mf_classic_test_emu_nt(&emu);
+    const NfcTestMfClassicSession same_key =
+        mf_classic_test_emu_session(&emu, 7, MfClassicKeyTypeA);
+    const NfcTestMfClassicSession other_key =
+        mf_classic_test_emu_session(&emu, 5, MfClassicKeyTypeB);
+    const NfcTestMfClassicSession other_sector =
+        mf_classic_test_emu_session(&emu, 8, MfClassicKeyTypeA);
+    mf_classic_test_emu_stop(&emu);
+
+    mu_assert(!emu.session_failed, "Reader transaction failed");
+    mu_assert(crypto1_is_weak_prng_nonce(first.nt), "Nonce not an LFSR nonce");
+    // The LFSR continues from the nested nonce
+    mu_assert(nt_after == mf_classic_test_nt_next(first.nt_nested), "Nonce off the chain");
+    mu_assert(same_key.nt == mf_classic_test_nt_next(nt_after), "Nonce off the chain");
+
+    // Each nested nonce is the generator's for its sector and key, whatever the block
+    const uint64_t key_default =
+        bit_lib_bytes_to_num_be(mf_classic_test_key_default.data, sizeof(MfClassicKey));
+    const uint64_t key_b1 =
+        bit_lib_bytes_to_num_be(mf_classic_test_key_b1.data, sizeof(MfClassicKey));
+    const uint16_t seed_1 = mf_classic_nonce_static_enc_seed(emu.cuid, 1);
+    mu_assert(
+        first.nt_nested == mf_classic_nonce_static_enc(seed_1, key_default),
+        "Nested nonce not the sector's");
+    mu_assert(same_key.nt_nested == first.nt_nested, "Nested nonce not static");
+    mu_assert(
+        other_key.nt_nested == mf_classic_nonce_static_enc(seed_1, key_b1),
+        "Nested nonce not the key's");
+    mu_assert(
+        other_sector.nt_nested == mf_classic_nonce_static_enc(
+                                      mf_classic_nonce_static_enc_seed(emu.cuid, 2), key_default),
+        "Nested nonce not the sector's");
+}
+
+MU_TEST(mf_classic_nonce_static_enc_paper_test) {
+    // Nonce pairs measured on FM11RF08S cards (Teuwen, eprint 2024/1275, Listing 28), each with
+    // the sector seed its first nonce gives: the second nonce, under another key, is predicted
+    static const struct {
+        uint16_t seed;
+        uint64_t key1;
+        uint32_t nt1;
+        uint64_t key2;
+        uint32_t nt2;
+    } vectors[] = {
+        {0xC375, 0xFF467310CA5E, 0x5D17DB68, 0x1EBED8BB9707, 0x6CA11170}, // block 22
+        {0xB16B, 0xFF467310CA5E, 0x9E5E1EF0, 0x1EBED8BB9707, 0xAFE8D4E8}, // block 57
+        {0x0B2B, 0xFF467310CA5E, 0x442E6F79, 0x1EBED8BB9707, 0x7598A561}, // block 27
+        {0x7EC7, 0x45E5DF1D29A2, 0x9F348F66, 0xDB1EA8E5588F, 0x9B68EAEC}, // block 12
+        {0x7E84, 0x45E5DF1D29A2, 0xEC91256B, 0xDB1EA8E5588F, 0xE8CD40E1}, // block 61
+        {0x702D, 0x45E5DF1D29A2, 0x9162734D, 0xDB1EA8E5588F, 0x953E16C7}, // block 36
+        {0xDBE3, 0x45E5DF1D29A2, 0xDC55BEF8, 0xDB1EA8E5588F, 0xD809DB72}, // block 5
+        {0x0637, 0x1D90EAB2955A, 0x9247B89C, 0x122C1C40B1CD, 0xEF6A5ECE}, // block 31
+        {0xB16B, 0x1D90EAB2955A, 0xD2707A71, 0x122C1C40B1CD, 0xAF5D9C23}, // block 57
+        {0x1FB3, 0x1D90EAB2955A, 0xA8BE2253, 0x122C1C40B1CD, 0xD593C401}, // block 43
+        {0x7E84, 0x1D90EAB2955A, 0x0663BFAC, 0x122C1C40B1CD, 0x7B4E59FE}, // block 60
+        {0x72C1, 0xA014881C0283, 0xEBFE7BA1, 0xCAA77E4E3F31, 0x31DB4220}, // block 45
+        {0x7EC7, 0xA014881C0283, 0x9EAC4EA7, 0xCAA77E4E3F31, 0x44897726}, // block 13
+        {0xDBE3, 0xA014881C0283, 0xDDCD7F39, 0xCAA77E4E3F31, 0x07E846B8}, // block 7
+        {0xB16B, 0xA014881C0283, 0x391A2177, 0xCAA77E4E3F31, 0xE33F18F6}, // block 56
+    };
+
+    for(size_t i = 0; i < COUNT_OF(vectors); i++) {
+        mu_assert(
+            mf_classic_nonce_static_enc(vectors[i].seed, vectors[i].key1) == vectors[i].nt1,
+            "Measured nonce not reproduced");
+        mu_assert(
+            mf_classic_nonce_static_enc(vectors[i].seed, vectors[i].key2) == vectors[i].nt2,
+            "Measured nonce not predicted");
+    }
+
+    // Seed to state is a bijection, so exactly one seed per key gives the stuck 0: for this key
+    // 4B90, which takes its neighbour's nonce instead
+    const uint64_t key = 0xFFFFFFFFFFFF;
+    const uint32_t nt = mf_classic_nonce_static_enc(0x4B90, key);
+    mu_assert(crypto1_is_weak_prng_nonce(nt), "Zero state not replaced");
+    mu_assert(nt == mf_classic_nonce_static_enc(0x4B91, key), "Zero state not replaced");
 }
 
 MU_TEST(mf_classic_send_frame_test) {
@@ -1661,6 +2130,7 @@ MU_TEST_SUITE(nfc) {
     nfc_test_alloc();
 
     MU_RUN_TEST(iso14443_3a_reader);
+    MU_RUN_TEST(iso14443_3a_sak_cl1_reader);
     MU_RUN_TEST(mf_ultralight_11_reader);
     MU_RUN_TEST(mf_ultralight_21_reader);
     MU_RUN_TEST(ntag_215_reader);
@@ -1672,6 +2142,9 @@ MU_TEST_SUITE(nfc) {
 
     MU_RUN_TEST(iso14443_3a_4b_file_test);
     MU_RUN_TEST(iso14443_3a_7b_file_test);
+    MU_RUN_TEST(iso14443_3a_sak_cl1_file_test);
+    MU_RUN_TEST(iso14443_3a_sak_cl1_load_test);
+    MU_RUN_TEST(mf_desfire_sak_cl1_default_test);
 
     MU_RUN_TEST(mf_ultralight_file_test);
     MU_RUN_TEST(mf_ultralight_ev1_11_file_test);
@@ -1697,6 +2170,13 @@ MU_TEST_SUITE(nfc) {
     MU_RUN_TEST(mf_classic_write);
     MU_RUN_TEST(mf_classic_value_block);
     MU_RUN_TEST(mf_classic_send_frame_test);
+    MU_RUN_TEST(mf_classic_nonce_mode_hard_test);
+    MU_RUN_TEST(mf_classic_nonce_mode_weak_test);
+    // After Weak, so a mode leaking into a new listener would show
+    MU_RUN_TEST(mf_classic_nonce_mode_default_test);
+    MU_RUN_TEST(mf_classic_nonce_mode_static_test);
+    MU_RUN_TEST(mf_classic_nonce_mode_static_encrypted_test);
+    MU_RUN_TEST(mf_classic_nonce_static_enc_paper_test);
     MU_RUN_TEST(mf_classic_dict_test);
     MU_RUN_TEST(felica_read);
     MU_RUN_TEST(felica_read_auth);

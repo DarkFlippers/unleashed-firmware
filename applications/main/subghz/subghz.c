@@ -130,6 +130,13 @@ SubGhz* subghz_alloc(bool alloc_for_tx_only) {
             subghz->view_dispatcher,
             SubGhzViewIdReceiver,
             subghz_view_receiver_get_view(subghz->subghz_receiver));
+
+        // Receiver Info
+        subghz->subghz_receiver_info = subghz_view_receiver_info_alloc();
+        view_dispatcher_add_view(
+            subghz->view_dispatcher,
+            SubGhzViewIdReceiverInfo,
+            subghz_view_receiver_info_get_view(subghz->subghz_receiver_info));
     }
     // Popup
     subghz->popup = popup_alloc();
@@ -149,6 +156,13 @@ SubGhz* subghz_alloc(bool alloc_for_tx_only) {
             subghz->view_dispatcher,
             SubGhzViewIdByteInput,
             byte_input_get_view(subghz->byte_input));
+
+        // Wheel Input
+        subghz->wheel_input = wheel_input_alloc();
+        view_dispatcher_add_view(
+            subghz->view_dispatcher,
+            SubGhzViewIdWheelInput,
+            wheel_input_get_view(subghz->wheel_input));
 
         // Custom Widget
         subghz->widget = widget_alloc();
@@ -237,6 +251,10 @@ SubGhz* subghz_alloc(bool alloc_for_tx_only) {
 #endif
     //Init Error_str
     subghz->error_str = furi_string_alloc();
+    if(alloc_for_tx_only) {
+        subghz->wheel_input = NULL;
+        subghz->subghz_receiver_info = NULL;
+    }
 
     return subghz;
 }
@@ -244,12 +262,13 @@ SubGhz* subghz_alloc(bool alloc_for_tx_only) {
 void subghz_free(SubGhz* subghz, bool alloc_for_tx_only) {
     furi_assert(subghz);
 
-    // Its scene drops it on exit, but a kill signals the event loop directly and runs no scene
-    // handler, leaving a registered view that view_dispatcher_free furi_checks on. Must stay
-    // above the view dispatcher, last settings and notification teardown - the plugin uses them.
+    // Backstop: its scene's on_exit drops it, and scene_manager_stop() runs that on loader close.
+    // Keep above the view dispatcher, last settings and notifications: the plugin uses them.
     subghz_frequency_analyzer_plugin_unload(subghz);
-    // Ditto for Add Manually, which has a byte_input header to take back.
+    // Only Start unmaps it, and loader close never gets there; byte_input's header points into it
     subghz_add_manually_plugin_unload(subghz);
+    // Kept for Receiver Info and Save; only Back and Save Success free it, loader close does not
+    subghz_decode_raw_worker_free(subghz);
 
     if(subghz->rpc_ctx) {
         rpc_system_app_set_callback(subghz->rpc_ctx, NULL, NULL);
@@ -267,6 +286,10 @@ void subghz_free(SubGhz* subghz, bool alloc_for_tx_only) {
         view_dispatcher_remove_view(subghz->view_dispatcher, SubGhzViewIdReceiver);
         subghz_view_receiver_free(subghz->subghz_receiver);
 
+        // Receiver Info
+        view_dispatcher_remove_view(subghz->view_dispatcher, SubGhzViewIdReceiverInfo);
+        subghz_view_receiver_info_free(subghz->subghz_receiver_info);
+
         // TextInput
         view_dispatcher_remove_view(subghz->view_dispatcher, SubGhzViewIdTextInput);
         text_input_free(subghz->text_input);
@@ -274,6 +297,10 @@ void subghz_free(SubGhz* subghz, bool alloc_for_tx_only) {
         // ByteInput
         view_dispatcher_remove_view(subghz->view_dispatcher, SubGhzViewIdByteInput);
         byte_input_free(subghz->byte_input);
+
+        // WheelInput
+        view_dispatcher_remove_view(subghz->view_dispatcher, SubGhzViewIdWheelInput);
+        wheel_input_free(subghz->wheel_input);
 
         // Custom Widget
         view_dispatcher_remove_view(subghz->view_dispatcher, SubGhzViewIdWidget);
@@ -408,6 +435,8 @@ int32_t subghz_app(void* p) {
     furi_hal_power_suppress_charge_enter();
 
     view_dispatcher_run(subghz->view_dispatcher);
+    // loader close stops the loop without leaving the current scene
+    scene_manager_stop(subghz->scene_manager);
 
     furi_hal_power_suppress_charge_exit();
 

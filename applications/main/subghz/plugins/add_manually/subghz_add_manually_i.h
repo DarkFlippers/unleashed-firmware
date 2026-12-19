@@ -16,3 +16,6 @@ void subghz_scene_set_type_fill(SubGhz* subghz, SetType type);
 /** Generate the protocol from gen_info, or ask for the first of its fields in Advanced.
  *  Returns whether the event was consumed; a failed generation puts up its own error screen. */
 bool subghz_scene_set_type_proceed(SubGhz* subghz);
+
+/** Generate the protocol from gen_info and advance to save or error. */
+bool subghz_scene_set_type_generate_protocol_from_infos(SubGhz* subghz);

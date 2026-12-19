@@ -7,6 +7,7 @@ enum SubmenuIndex {
     SubmenuIndexSaved,
     SubmenuIndexExtraAction,
     SubmenuIndexAddManually,
+    SubmenuIndexSettings,
     SubmenuIndexDebug,
 };
 
@@ -39,6 +40,8 @@ void nfc_scene_start_on_enter(void* context) {
         submenu, "Extra Actions", SubmenuIndexExtraAction, nfc_scene_start_submenu_callback, nfc);
     submenu_add_item(
         submenu, "Add Manually", SubmenuIndexAddManually, nfc_scene_start_submenu_callback, nfc);
+    submenu_add_item(
+        submenu, "Settings", SubmenuIndexSettings, nfc_scene_start_submenu_callback, nfc);
 
     if(furi_hal_rtc_is_flag_set(FuriHalRtcFlagDebug)) {
         submenu_add_item(
@@ -68,6 +71,8 @@ bool nfc_scene_start_on_event(void* context, SceneManagerEvent event) {
             scene_manager_next_scene(nfc->scene_manager, NfcSceneExtraActions);
         } else if(event.event == SubmenuIndexAddManually) {
             scene_manager_next_scene(nfc->scene_manager, NfcSceneSetType);
+        } else if(event.event == SubmenuIndexSettings) {
+            scene_manager_next_scene(nfc->scene_manager, NfcSceneSettings);
         } else if(event.event == SubmenuIndexDebug) {
             scene_manager_next_scene(nfc->scene_manager, NfcSceneDebug);
         } else {

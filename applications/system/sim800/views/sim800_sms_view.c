@@ -194,13 +194,12 @@ void sim800_sms_view_set_inbox(
             model->inbox = inbox;
             model->entry = NULL;
             model->text = NULL;
-            model->selected = (inbox && inbox->count > 0 && selected < inbox->count) ? selected : 0;
+            model->selected = (inbox && inbox->count > 0 && selected < inbox->count) ? selected :
+                                                                                       0;
             model->scroll_line = 0;
             model->total_lines = 0;
             strlcpy(
-                model->status_text,
-                status_text ? status_text : "",
-                sizeof(model->status_text));
+                model->status_text, status_text ? status_text : "", sizeof(model->status_text));
         },
         true);
 }
@@ -215,14 +214,13 @@ void sim800_sms_view_set_reader(Sim800SmsView* instance, const Sim800SmsEntry* e
             model->entry = entry;
             model->text = NULL;
             model->scroll_line = 0;
-            model->total_lines = (model->plugin && entry) ?
-                                     model->plugin->draw_reader(
-                                         NULL,
-                                         furi_string_get_cstr(entry->from),
-                                         furi_string_get_cstr(entry->date),
-                                         furi_string_get_cstr(entry->body),
-                                         0) :
-                                     1;
+            model->total_lines = (model->plugin && entry) ? model->plugin->draw_reader(
+                                                                NULL,
+                                                                furi_string_get_cstr(entry->from),
+                                                                furi_string_get_cstr(entry->date),
+                                                                furi_string_get_cstr(entry->body),
+                                                                0) :
+                                                            1;
         },
         true);
 }

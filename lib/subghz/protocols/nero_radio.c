@@ -5,6 +5,7 @@
 #include "../blocks/encoder.h"
 #include "../blocks/generic.h"
 #include "../blocks/math.h"
+#include "../blocks/custom_btn_i.h"
 #include "common.h"
 
 #define TAG "SubGhzProtocolNeroRadio"
@@ -89,11 +90,22 @@ struct SubGhzProtocolDecoderNeroRadio {
 };
 SUBGHZ_ASSERT_DECODER_COMMON_LAYOUT(SubGhzProtocolDecoderNeroRadio);
 
+#define NERO_RADIO_STATIC_CRC_POLY        0xC9DA
+#define NERO_RADIO_HOLD_FIRST_FRAMES      9
+#define NERO_RADIO_HOLD_STEP_FRAMES       8
+#define NERO_RADIO_HOLD_MAX               0xD
+#define NERO_RADIO_HOLD_STEP_GAP_EXTRA_US 320U
+
 struct SubGhzProtocolEncoderNeroRadio {
     SubGhzProtocolEncoderBase base;
 
     SubGhzProtocolBlockEncoder encoder;
     SubGhzBlockGeneric generic;
+
+    uint8_t hold_cnt;
+    uint8_t hold_frame;
+    uint8_t hold_base_crc_lo;
+    bool hold_enabled;
 };
 SUBGHZ_ASSERT_ENCODER_GENERIC_LAYOUT(SubGhzProtocolEncoderNeroRadio);
 
@@ -127,6 +139,47 @@ static SubGhzProtocolStatus subghz_protocol_decoder_nero_radio_serialize(
     void* context,
     FlipperFormat* flipper_format,
     SubGhzRadioPreset* preset);
+static LevelDuration subghz_protocol_encoder_nero_radio_yield(void* context);
+static void subghz_protocol_nero_radio_parse_data(SubGhzBlockGeneric* instance);
+
+/**
+ * Compute the 16-bit wire CRC (bytes 5..6) for a 56-bit static Nero Radio frame.
+ * Unaugmented LSB-first CRC-16 (poly 0xC9DA, init 0) over bytes 0..4:
+ * bytes 0..2 shift through the LFSR, bytes 3..4 XOR into the lo/hi register bytes,
+ * and each result byte is stored bit-reversed on the wire.
+ */
+static uint16_t subghz_protocol_nero_radio_crc16(uint64_t data56) {
+    uint16_t crc = 0;
+    for(int shift = 48; shift >= 32; shift -= 8) {
+        crc ^= (uint8_t)(data56 >> shift);
+        for(uint8_t bit = 0; bit < 8; bit++) {
+            crc = (crc & 1) ? ((crc >> 1) ^ NERO_RADIO_STATIC_CRC_POLY) : (crc >> 1);
+        }
+    }
+    uint8_t b3 = (uint8_t)(data56 >> 24);
+    uint8_t b4 = (uint8_t)(data56 >> 16);
+    crc ^= ((uint16_t)b4 << 8) | b3;
+    return (uint16_t)((subghz_protocol_blocks_reverse_key(crc >> 8, 8) << 8) |
+                      subghz_protocol_blocks_reverse_key(crc & 0xFF, 8));
+}
+
+static uint8_t subghz_protocol_nero_radio_get_btn_code(uint8_t fallback) {
+    uint8_t custom_btn_id = subghz_custom_btn_get();
+    uint8_t original_btn_code = subghz_custom_btn_get_original();
+    uint8_t btn = fallback;
+
+    if((custom_btn_id == SUBGHZ_CUSTOM_BTN_OK) && (original_btn_code != 0)) {
+        btn = original_btn_code;
+    } else if(custom_btn_id == SUBGHZ_CUSTOM_BTN_UP) {
+        btn = (original_btn_code == 0x1) ? 0x2 : 0x1;
+    } else if(custom_btn_id == SUBGHZ_CUSTOM_BTN_DOWN) {
+        btn = ((original_btn_code == 0x1) || (original_btn_code == 0x2)) ? 0x3 : 0x2;
+    } else if(custom_btn_id == SUBGHZ_CUSTOM_BTN_LEFT) {
+        btn = (original_btn_code == 0x4) ? 0x3 : 0x4;
+    }
+
+    return btn;
+}
 
 const SubGhzProtocolDecoder subghz_protocol_nero_radio_decoder = {
     .alloc = subghz_protocol_decoder_nero_radio_alloc,
@@ -148,7 +201,7 @@ const SubGhzProtocolEncoder subghz_protocol_nero_radio_encoder = {
 
     .deserialize = subghz_protocol_encoder_nero_radio_deserialize,
     .stop = subghz_protocol_encoder_common_stop,
-    .yield = subghz_protocol_encoder_common_yield,
+    .yield = subghz_protocol_encoder_nero_radio_yield,
 };
 
 const SubGhzProtocol subghz_protocol_nero_radio = {
@@ -305,6 +358,55 @@ static bool
     return true;
 }
 
+static void
+    nero_radio_upload_set_nibble(LevelDuration* upload, size_t bit_offset, uint8_t nibble) {
+    const uint32_t te_short = NERO_RADIO_DYN_TE;
+    const uint32_t te_long = NERO_RADIO_DYN_TE * 2;
+    size_t idx = (49 * 2 + 2) + bit_offset * 2;
+    for(int8_t b = 3; b >= 0; b--) {
+        if((nibble >> b) & 1) {
+            upload[idx++] = level_duration_make(true, te_long);
+            upload[idx++] = level_duration_make(false, te_short);
+        } else {
+            upload[idx++] = level_duration_make(true, te_short);
+            upload[idx++] = level_duration_make(false, te_long);
+        }
+    }
+}
+
+static LevelDuration subghz_protocol_encoder_nero_radio_yield(void* context) {
+    SubGhzProtocolEncoderNeroRadio* instance = context;
+
+    if(instance->encoder.repeat == 0 || !instance->encoder.is_running) {
+        instance->encoder.is_running = false;
+        return level_duration_reset();
+    }
+
+    LevelDuration ret = instance->encoder.upload[instance->encoder.front];
+
+    if(++instance->encoder.front == instance->encoder.size_upload) {
+        if(!subghz_block_generic_global.endless_tx) instance->encoder.repeat--;
+        instance->encoder.front = 0;
+
+        if(instance->hold_enabled && (instance->hold_cnt < NERO_RADIO_HOLD_MAX)) {
+            uint8_t limit = (instance->hold_cnt == 0) ? NERO_RADIO_HOLD_FIRST_FRAMES :
+                                                        NERO_RADIO_HOLD_STEP_FRAMES;
+            if(++instance->hold_frame >= limit) {
+                instance->hold_frame = 0;
+                instance->hold_cnt++;
+                nero_radio_upload_set_nibble(instance->encoder.upload, 32, instance->hold_cnt);
+                uint8_t crc_lo =
+                    instance->hold_base_crc_lo ^
+                    (uint8_t)subghz_protocol_blocks_reverse_key(instance->hold_cnt, 4);
+                nero_radio_upload_set_nibble(instance->encoder.upload, 44, crc_lo);
+                ret.duration += NERO_RADIO_HOLD_STEP_GAP_EXTRA_US;
+            }
+        }
+    }
+
+    return ret;
+}
+
 /**
  * Generating an upload from data.
  * @param instance Pointer to a SubGhzProtocolEncoderNeroRadio instance
@@ -313,6 +415,7 @@ static bool
 static bool
     subghz_protocol_encoder_nero_radio_get_upload(SubGhzProtocolEncoderNeroRadio* instance) {
     furi_assert(instance);
+    instance->hold_enabled = false;
     if(instance->generic.data_count_bit == NERO_RADIO_DYN_COUNT_BIT) {
         return subghz_protocol_encoder_nero_radio_get_upload_dyn(instance);
     }
@@ -328,56 +431,52 @@ static bool
         instance->encoder.size_upload = size_upload;
     }
 
+    // If the key carries a valid CRC-16, start every press at hold counter 0 and step it
+    // every 8 frames while held (matching original remotes). Non-CRC keys replay verbatim.
+    uint8_t trail_shift = instance->generic.data_count_bit - 56;
+    uint64_t data56 = instance->generic.data >> trail_shift;
+    uint64_t tx_data = instance->generic.data;
+    if((uint16_t)(data56 & 0xFFFF) == subghz_protocol_nero_radio_crc16(data56)) {
+        uint64_t tx56 = data56 & ~(0xFULL << 20);
+        tx56 = (tx56 & ~0xFFFFULL) | subghz_protocol_nero_radio_crc16(tx56);
+        tx_data = (tx56 << trail_shift) | (instance->generic.data & ((1ULL << trail_shift) - 1));
+        instance->hold_enabled = true;
+        instance->hold_cnt = 0;
+        instance->hold_frame = 0;
+        instance->hold_base_crc_lo = (uint8_t)((tx56 >> 8) & 0xF);
+    }
+
+    // Static 56/57-bit remotes run on the same 4800 baud clock as the rolling ones
+    // (1/4800 s = 208 us TE, 416 us 2*TE, 832 us start, ~6 ms inter-frame gap).
+    const uint32_t te_short = NERO_RADIO_DYN_TE;
+    const uint32_t te_long = NERO_RADIO_DYN_TE * 2;
+
     //Send header
     for(uint8_t i = 0; i < 49; i++) {
-        instance->encoder.upload[index++] =
-            level_duration_make(true, (uint32_t)subghz_protocol_nero_radio_const.te_short);
-        instance->encoder.upload[index++] =
-            level_duration_make(false, (uint32_t)subghz_protocol_nero_radio_const.te_short);
+        instance->encoder.upload[index++] = level_duration_make(true, te_short);
+        instance->encoder.upload[index++] = level_duration_make(false, te_short);
     }
 
     //Send start bit
-    instance->encoder.upload[index++] = level_duration_make(true, (uint32_t)830);
-    instance->encoder.upload[index++] =
-        level_duration_make(false, (uint32_t)subghz_protocol_nero_radio_const.te_short);
+    instance->encoder.upload[index++] = level_duration_make(true, te_short * 4);
+    instance->encoder.upload[index++] = level_duration_make(false, te_short);
 
     //Send key data
     for(uint8_t i = instance->generic.data_count_bit; i > 1; i--) {
-        if(bit_read(instance->generic.data, i - 1)) {
+        if(bit_read(tx_data, i - 1)) {
             //send bit 1
-            instance->encoder.upload[index++] =
-                level_duration_make(true, (uint32_t)subghz_protocol_nero_radio_const.te_long);
-            instance->encoder.upload[index++] =
-                level_duration_make(false, (uint32_t)subghz_protocol_nero_radio_const.te_short);
+            instance->encoder.upload[index++] = level_duration_make(true, te_long);
+            instance->encoder.upload[index++] = level_duration_make(false, te_short);
         } else {
             //send bit 0
-            instance->encoder.upload[index++] =
-                level_duration_make(true, (uint32_t)subghz_protocol_nero_radio_const.te_short);
-            instance->encoder.upload[index++] =
-                level_duration_make(false, (uint32_t)subghz_protocol_nero_radio_const.te_long);
+            instance->encoder.upload[index++] = level_duration_make(true, te_short);
+            instance->encoder.upload[index++] = level_duration_make(false, te_long);
         }
     }
-    if(bit_read(instance->generic.data, 0)) {
-        //send bit 1
-        instance->encoder.upload[index++] =
-            level_duration_make(true, (uint32_t)subghz_protocol_nero_radio_const.te_long);
-        if(instance->generic.data_count_bit == 57) {
-            instance->encoder.upload[index++] = level_duration_make(false, (uint32_t)1300);
-        } else {
-            instance->encoder.upload[index++] = level_duration_make(
-                false, (uint32_t)subghz_protocol_nero_radio_const.te_short * 23);
-        }
-    } else {
-        //send bit 0
-        instance->encoder.upload[index++] =
-            level_duration_make(true, (uint32_t)subghz_protocol_nero_radio_const.te_short);
-        if(instance->generic.data_count_bit == 57) {
-            instance->encoder.upload[index++] = level_duration_make(false, (uint32_t)1300);
-        } else {
-            instance->encoder.upload[index++] = level_duration_make(
-                false, (uint32_t)subghz_protocol_nero_radio_const.te_short * 23);
-        }
-    }
+    const uint32_t stop_gap = (instance->generic.data_count_bit == 57) ? 1300U : (te_short * 29);
+    instance->encoder.upload[index++] =
+        level_duration_make(true, bit_read(tx_data, 0) ? te_long : te_short);
+    instance->encoder.upload[index++] = level_duration_make(false, stop_gap);
     return true;
 }
 
@@ -403,15 +502,10 @@ static SubGhzProtocolStatus subghz_protocol_nero_radio_deserialize_key(
         return ret;
     }
 
-    uint8_t key_data[sizeof(uint64_t)] = {0};
     if(!flipper_format_rewind(flipper_format) ||
-       !flipper_format_read_hex(flipper_format, "Data", key_data, sizeof(uint64_t))) {
+       !subghz_block_generic_read_hex_u64(flipper_format, "Data", &generic->data_2)) {
         FURI_LOG_E(TAG, "Missing Data");
         return SubGhzProtocolStatusErrorParserOthers;
-    }
-    generic->data_2 = 0;
-    for(uint8_t i = 0; i < sizeof(uint64_t); i++) {
-        generic->data_2 = generic->data_2 << 8 | key_data[i];
     }
     return SubGhzProtocolStatusOk;
 }
@@ -426,6 +520,29 @@ SubGhzProtocolStatus
         if(ret != SubGhzProtocolStatusOk) {
             break;
         }
+        // Static 56/57-bit remotes send ~8-9 frames (~550ms) per click vs 3x 210ms for rolling
+        if((instance->generic.data_count_bit != NERO_RADIO_DYN_COUNT_BIT) &&
+           (instance->generic.data_count_bit != NERO_RADIO_NORM_COUNT_BIT)) {
+            instance->encoder.repeat = 6;
+            subghz_protocol_nero_radio_parse_data(&instance->generic);
+
+            uint8_t btn = subghz_protocol_nero_radio_get_btn_code(instance->generic.btn);
+            bool btn_changed = subghz_block_generic_global_button_override_get(&btn);
+            if(btn_changed || (btn != instance->generic.btn)) {
+                uint8_t trail_shift = instance->generic.data_count_bit - 56;
+                uint64_t data56 = instance->generic.data >> trail_shift;
+                data56 = (data56 & ~(0xFFULL << 24)) | ((uint64_t)btn << 24);
+                data56 = (data56 & ~0xFFFFULL) | subghz_protocol_nero_radio_crc16(data56);
+                instance->generic.data = (data56 << trail_shift) |
+                                         (instance->generic.data & ((1ULL << trail_shift) - 1));
+                instance->generic.btn = btn;
+
+                if(flipper_format_rewind(flipper_format)) {
+                    subghz_block_generic_update_hex_u64(
+                        flipper_format, "Key", instance->generic.data);
+                }
+            }
+        }
         // Optional value
         flipper_format_rewind(flipper_format);
         flipper_format_read_uint32(
@@ -435,6 +552,7 @@ SubGhzProtocolStatus
             ret = SubGhzProtocolStatusErrorEncoderGetUpload;
             break;
         }
+        instance->encoder.front = 0;
         instance->encoder.is_running = true;
     } while(false);
 
@@ -822,35 +940,31 @@ static uint8_t subghz_protocol_decoder_nero_radio_get_hash_data(void* context) {
  * @param instance Pointer to a SubGhzBlockGeneric* instance
  */
 static void subghz_protocol_nero_radio_parse_data(SubGhzBlockGeneric* instance) {
-    // Key samples from unit tests
-    // 57250501049DD3
-    // 57250502049D13
+    // Static 56-bit frame (57-bit adds one trailing bit):
+    //   bytes 0..2 (24 bits): serial
+    //   byte  3    ( 8 bits): button (0x01..0x04 on 4-button remotes)
+    //   byte  4    ( 8 bits): (hold_cnt << 4) | type_nibble (0x4 or 0x1 seen)
+    //                         hold_cnt steps 0..D every ~8 frames while button is held
+    //   bytes 5..6 (16 bits): CRC-16 (poly 0xC9DA, init 0, unaugmented LSB-first over b0..b4,
+    //                         each output byte stored bit-reversed on the wire)
     //
-    // Samples from remote
-    // 36E4E80104A644
-    // 36E4E80204A684
-    // 36E4E80304A604
-    // 36E4E80404A6E4
-    //
-    // Held button, one remote (n = hold counter, steps every ~8 frames, restarts per press)
-    // F6C18102 n1 6r E5   r = n bit reversed: 0160 1168 2164 316C ... D16B F16F
-    // F6C18101 n1 6r 25
-    // 57 bit remote, extra bit trails: B2230602 n4 Br 96 + 1, r = 2 for n = 1
-    // So r = bit reversed n ^ per remote const (0, A, D seen)
-
-    // possible contents
-    // serial  button  hold cnt  ?    check
-    // 5725050 1       0         49D  D3
-    // 5725050 2       0         49D  13
-    // 36E4E80 1       0         4A6  44
-    // F6C1810 2       D         16B  E5
-    // check depends on serial and button only, not a CRC8 or sum
+    // Samples:
+    //   57 25 05 | 01 | 04 | 9D D3   (unit test)
+    //   57 25 05 | 02 | 04 | 9D 13   (unit test)
+    //   36 E4 E8 | 01..04 | 04 | A6 44/84/04/E4
+    //   F6 C1 81 | 02 | n1 | 6r E5   (n=0..D, F; r = bitrev4(n))
+    //   B2 23 06 | 02 | n4 | Br 96 + 1 (57-bit)
 
     // 57 bit frames carry one extra trailing bit
     uint64_t data = instance->data >> (instance->data_count_bit - 56);
-    instance->serial = data >> 28;
-    instance->btn = (data >> 24) & 0xF;
+    instance->serial = (data >> 32) & 0xFFFFFF;
+    instance->btn = (data >> 24) & 0xFF;
     instance->cnt = (data >> 20) & 0xF;
+
+    if(subghz_custom_btn_get_original() == 0) {
+        subghz_custom_btn_set_original(instance->btn);
+    }
+    subghz_custom_btn_set_max(3);
 }
 
 void subghz_protocol_decoder_nero_radio_get_string(void* context, FuriString* output) {
@@ -902,10 +1016,14 @@ void subghz_protocol_decoder_nero_radio_get_string(void* context, FuriString* ou
 
     subghz_protocol_nero_radio_parse_data(&instance->generic);
 
+    uint64_t data56 = instance->generic.data >> (instance->generic.data_count_bit - 56);
+    uint16_t crc = (uint16_t)(data56 & 0xFFFF);
+    bool crc_ok = (crc == subghz_protocol_nero_radio_crc16(data56));
+
     // push protocol data to global variable
-    subghz_block_generic_global.btn_is_available = false;
+    subghz_block_generic_global.btn_is_available = true;
     subghz_block_generic_global.current_btn = instance->generic.btn;
-    subghz_block_generic_global.btn_length_bit = 4;
+    subghz_block_generic_global.btn_length_bit = 8;
     //
 
     furi_string_cat_printf(
@@ -913,8 +1031,8 @@ void subghz_protocol_decoder_nero_radio_get_string(void* context, FuriString* ou
         "%s %dbit\r\n"
         "Key:0x%lX%08lX\r\n"
         "Yek:0x%lX%08lX\r\n"
-        "Sn:0x%07lX Btn:%X\r\n"
-        "Hold:%lX Chk:0x%02X\r\n",
+        "Sn:0x%06lX Btn:%X\r\n"
+        "Hold:%lX CRC:%04X %s\r\n",
         instance->generic.protocol_name,
         instance->generic.data_count_bit,
         code_found_hi,
@@ -924,7 +1042,8 @@ void subghz_protocol_decoder_nero_radio_get_string(void* context, FuriString* ou
         instance->generic.serial,
         instance->generic.btn,
         instance->generic.cnt,
-        (uint8_t)(instance->generic.data >> (instance->generic.data_count_bit - 56)));
+        crc,
+        crc_ok ? "OK" : "BAD");
 }
 
 SubGhzProtocolType subghz_protocol_decoder_nero_radio_get_type(void* context) {

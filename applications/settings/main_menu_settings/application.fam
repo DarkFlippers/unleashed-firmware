@@ -1,0 +1,15 @@
+App(
+    appid="main_menu_settings",
+    name="Main Menu",
+    apptype=FlipperAppType.EXTSETTINGS,
+    entry_point="main_menu_settings_app",
+    requires=[
+        "desktop",
+        "gui",
+    ],
+    stack_size=2 * 1024,
+    order=75,
+    fap_libs=["assets"],
+    fap_icon_assets="icons",
+    fap_category="assets",
+)

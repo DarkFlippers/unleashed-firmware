@@ -21,8 +21,8 @@ typedef enum {
 typedef enum {
     MfClassicListenerStateIdle,
     MfClassicListenerStateAuthComplete,
-    // After a 7-bit 0x50: ATQA the next REQA/WUPA, then go IDLE, not READY
-    // (as RfidResearchGroup/ChameleonUltra#576)
+    // After a 7-bit 0x50, or a REQA with nothing since the select: ATQA the next REQA/WUPA, then
+    // go IDLE, not READY (the 0x50 case as RfidResearchGroup/ChameleonUltra#576)
     MfClassicListenerStateProbe,
 } MfClassicListenerState;
 
@@ -35,6 +35,7 @@ struct MfClassicListener {
     Iso14443_3aListener* iso14443_3a_listener;
     MfClassicListenerState state;
     MfClassicListenerCommState comm_state;
+    MfClassicListenerNonceMode nonce_mode; // In comm_state's padding: no field below moves
 
     MfClassicData* data;
     BitBuffer* tx_plain_buffer;
@@ -63,6 +64,13 @@ struct MfClassicListener {
     size_t current_cmd_handler_idx;
 
     size_t total_block_num;
+
+    // New fields go last: anything added above pushes current_cmd_idx and current_cmd_handler_idx
+    // past 124, the reach of a 16-bit Thumb LDR
+    uint32_t static_nonce;
+    // The LFSR's next nonce, never 0 once a mode is set. Kept across field resets: it does not
+    // run with time like a card's, so restarting it would send the same first nonce on every select
+    uint32_t prng;
 };
 
 #ifdef __cplusplus

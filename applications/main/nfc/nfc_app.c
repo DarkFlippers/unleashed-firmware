@@ -5,6 +5,14 @@
 #include <dolphin/dolphin.h>
 #include <loader/firmware_api/firmware_api.h>
 
+#define TAG "NfcApp"
+
+static bool nfc_app_rpc_data_is(const RpcAppSystemEventData* data, const char* command) {
+    const size_t size = strlen(command);
+    return data->type == RpcAppSystemEventDataTypeBytes && data->bytes.size == size &&
+           memcmp(data->bytes.ptr, command, size) == 0;
+}
+
 bool nfc_custom_event_callback(void* context, uint32_t event) {
     furi_assert(context);
     NfcApp* nfc = context;
@@ -33,6 +41,23 @@ static void nfc_app_rpc_command_callback(const RpcAppSystemEvent* event, void* c
         furi_assert(event->data.type == RpcAppSystemEventDataTypeString);
         furi_string_set(nfc->file_path, event->data.string);
         view_dispatcher_send_custom_event(nfc->view_dispatcher, NfcCustomEventRpcLoadFile);
+    } else if(event->type == RpcAppEventTypeDataExchange) {
+        // Both act as emulation or the read starts, so not once emulating. A host waits for
+        // LoadFile's answer, which the scene sends after setting rpc_state
+        const bool emulating = nfc->rpc_state == NfcRpcStateEmulating;
+        const bool read_uid = !emulating &&
+                              nfc_app_rpc_data_is(&event->data, NFC_APP_RPC_READ_UID);
+        const bool live = !emulating &&
+                          nfc_app_rpc_data_is(&event->data, NFC_APP_RPC_MFC_EMULATION_LIVE);
+        const bool log = live || nfc_app_rpc_data_is(&event->data, NFC_APP_RPC_MFC_EMULATION_LOG);
+        if(log) nfc->rpc_mfc_emulation_log = true;
+        if(live) nfc->rpc_mfc_emulation_live = true;
+        // Here, not in the scene: the session may close before the scene sees the event
+        rpc_system_app_confirm(nfc->rpc_ctx, read_uid || log);
+        // The scene owns the poller: it starts the read, and answers once a card is held
+        if(read_uid) {
+            view_dispatcher_send_custom_event(nfc->view_dispatcher, NfcCustomEventRpcReadUid);
+        }
     } else {
         rpc_system_app_confirm(nfc->rpc_ctx, false);
     }
@@ -61,6 +86,7 @@ NfcApp* nfc_app_alloc(void) {
     instance->slix_unlock = slix_unlock_alloc();
     instance->mfc_key_cache = mf_classic_key_cache_alloc();
     instance->nfc_supported_cards = nfc_supported_cards_alloc(instance->api_resolver);
+    instance->trace_mode = nfc_trace_mode_load();
 
     // Nfc device
     instance->nfc_device = nfc_device_alloc();
@@ -152,6 +178,8 @@ void nfc_app_free(NfcApp* instance) {
     }
 
     nfc_free(instance->nfc);
+    // Extract MFC Keys hands it to the next scene, so loader close there leaves it behind
+    if(instance->mfkey32_logger) mfkey32_logger_free(instance->mfkey32_logger);
 
     nfc_detected_protocols_free(instance->detected_protocols);
     felica_auth_free(instance->felica_auth);
@@ -170,6 +198,12 @@ void nfc_app_free(NfcApp* instance) {
     // Submenu
     view_dispatcher_remove_view(instance->view_dispatcher, NfcViewMenu);
     submenu_free(instance->submenu);
+
+    // Variable Item List: only allocated if the Debug or Settings menu was opened
+    if(instance->variable_item_list) {
+        view_dispatcher_remove_view(instance->view_dispatcher, NfcViewVarItemList);
+        variable_item_list_free(instance->variable_item_list);
+    }
 
     // DialogEx
     view_dispatcher_remove_view(instance->view_dispatcher, NfcViewDialogEx);
@@ -243,6 +277,22 @@ void nfc_text_store_set(NfcApp* nfc, const char* text, ...) {
     va_end(args);
 }
 
+VariableItemList* nfc_get_variable_item_list(NfcApp* nfc) {
+    // Allocated on first use and freed with the app, never on exit: removing the current view
+    // stops the view dispatcher
+    if(!nfc->variable_item_list) {
+        nfc->variable_item_list = variable_item_list_alloc();
+        view_dispatcher_add_view(
+            nfc->view_dispatcher,
+            NfcViewVarItemList,
+            variable_item_list_get_view(nfc->variable_item_list));
+    }
+    variable_item_list_reset(nfc->variable_item_list);
+    // reset() keeps the cursor, which may be past the end of the next scene's list
+    variable_item_list_set_selected_item(nfc->variable_item_list, 0);
+    return nfc->variable_item_list;
+}
+
 void nfc_text_store_clear(NfcApp* nfc) {
     memset(nfc->text_store, 0, sizeof(nfc->text_store));
 }
@@ -263,11 +313,21 @@ void nfc_blink_stop(NfcApp* nfc) {
     notification_message(nfc->notifications, &sequence_blink_stop);
 }
 
+// Under RPC the dialog would wait for a button press nobody at the app makes,
+// holding the exit's answer, which now follows the saves
+static void nfc_show_storage_error(NfcApp* instance, const char* message) {
+    if(instance->rpc_ctx) {
+        FURI_LOG_E(TAG, "Storage error: %s", message);
+    } else {
+        dialog_message_show_storage_error(instance->dialogs, message);
+    }
+}
+
 static void nfc_make_app_folders(NfcApp* instance) {
     furi_assert(instance);
 
     if(!storage_simply_mkdir(instance->storage, NFC_APP_FOLDER)) {
-        dialog_message_show_storage_error(instance->dialogs, "Cannot create\napp folder");
+        nfc_show_storage_error(instance, "Cannot create\napp folder");
     }
 }
 
@@ -278,7 +338,7 @@ bool nfc_save_file(NfcApp* instance, FuriString* path) {
     bool result = nfc_device_save(instance->nfc_device, furi_string_get_cstr(path));
 
     if(!result) {
-        dialog_message_show_storage_error(instance->dialogs, "Cannot save\nkey file");
+        nfc_show_storage_error(instance, "Cannot save\nkey file");
     }
 
     return result;
@@ -479,6 +539,14 @@ void nfc_show_loading_popup(void* context, bool show) {
     nfc_show_loading_view(nfc, NfcViewLoading, show);
 }
 
+void nfc_show_hold_card_popup(NfcApp* nfc, const char* header) {
+    popup_reset(nfc->popup);
+    popup_set_header(nfc->popup, header, 97, 15, AlignCenter, AlignTop);
+    popup_set_text(nfc->popup, "Hold card next\nto Flipper's back", 94, 27, AlignCenter, AlignTop);
+    popup_set_icon(nfc->popup, 0, 8, &I_NFC_manual_60x50);
+    view_dispatcher_switch_to_view(nfc->view_dispatcher, NfcViewPopup);
+}
+
 void nfc_show_loading_label_popup(void* context, const char* text, bool show) {
     NfcApp* nfc = context;
     if(show) {
@@ -590,6 +658,8 @@ int32_t nfc_app(void* p) {
     }
 
     view_dispatcher_run(nfc->view_dispatcher);
+    // nfc_free() requires an idle Nfc: a scene left running holds its poller or listener
+    scene_manager_stop(nfc->scene_manager);
 
     nfc_app_free(nfc);
 

@@ -6,6 +6,7 @@
 #include "../blocks/encoder.h"
 #include "../blocks/generic.h"
 #include "../blocks/math.h"
+#include "../blocks/custom_btn_i.h"
 #include "common.h"
 
 /*
@@ -35,11 +36,40 @@
 #define CAME_TWEE_FRAME_PREFIX      0x3FFF72UL
 #define CAME_TWEE_FRAME_PREFIX_MASK 0x3FFFFFUL
 #define CAME_TWEE_FRAME_PREFIX_SH   32
+#define CAME_TWEE_MIN_BITS          46
+#define CAME_TWEE_MAX_BITS          56
+#define CAME_TWEE_MAX_TRAIL_BITS    2
+#define CAME_TWEE_PARCEL_COUNT      15
+#define CAME_TWEE_MIN_PARCELS       4
+#define CAME_TWEE_BTN_MASK          0x0FU
+#define CAME_TWEE_BTN_SHIFT         4U
+#define CAME_TWEE_CH_MASK           0x3FFFFUL
+
+// Known full 18-bit channel banks (bits 17..0 of decrypted serial, low 4 bits always 0).
+// Each bank lists all buttons captured from a physical remote sharing a DIP Key Code.
+static const uint32_t came_twee_ch_bank_3btn[] = {
+    0x36000UL,
+    0x18050UL,
+    0x33A00UL,
+};
+
+// CAME TW4EE (4-button) capture channel bank: Btn 1..4
+static const uint32_t came_twee_ch_bank_tw4ee[] = {
+    0x30F00UL,
+    0x30F50UL,
+    0x241E0UL,
+    0x241F0UL,
+};
+
+static uint32_t came_twee_orig_serial = 0;
+static bool came_twee_orig_valid = false;
+static bool came_twee_temp_active = false;
 
 /** 
- * Rainbow table Came Twee.
+ * Rainbow table Came Twee (parcels 0x0..0xF).
+ * Real TW4EE remotes emit 0xF (0xFFFFFFFF) on the first frame after reset, then loop 0xE..0x0.
  */
-static const uint32_t came_twee_magic_numbers_xor[15] = {
+static const uint32_t came_twee_magic_numbers_xor[16] = {
     0x0E0E0E00,
     0x1D1D1D11,
     0x2C2C2C22,
@@ -55,6 +85,7 @@ static const uint32_t came_twee_magic_numbers_xor[15] = {
     0xC2C2C2CC,
     0xD1D1D1DD,
     0xE0E0E0EE,
+    0xFFFFFFFF,
 };
 
 static const SubGhzBlockConst subghz_protocol_came_twee_const = {
@@ -78,6 +109,9 @@ struct SubGhzProtocolEncoderCameTwee {
 
     SubGhzProtocolBlockEncoder encoder;
     SubGhzBlockGeneric generic;
+    uint16_t min_front;
+    bool min_reached;
+    bool stop_on_release;
 };
 SUBGHZ_ASSERT_ENCODER_GENERIC_LAYOUT(SubGhzProtocolEncoderCameTwee);
 
@@ -86,6 +120,8 @@ typedef enum {
     CameTweeDecoderStepDecoderData,
 } CameTweeDecoderStep;
 
+static uint8_t subghz_protocol_decoder_came_twee_get_hash_data(void* context);
+
 const SubGhzProtocolDecoder subghz_protocol_came_twee_decoder = {
     .alloc = subghz_protocol_decoder_came_twee_alloc,
     .free = subghz_protocol_decoder_common_free,
@@ -93,11 +129,13 @@ const SubGhzProtocolDecoder subghz_protocol_came_twee_decoder = {
     .feed = subghz_protocol_decoder_came_twee_feed,
     .reset = subghz_protocol_decoder_came_twee_reset,
 
-    .get_hash_data = subghz_protocol_decoder_common_get_hash_data,
+    .get_hash_data = subghz_protocol_decoder_came_twee_get_hash_data,
     .serialize = subghz_protocol_decoder_common_serialize,
     .deserialize = subghz_protocol_decoder_came_twee_deserialize,
     .get_string = subghz_protocol_decoder_came_twee_get_string,
 };
+
+static LevelDuration subghz_protocol_encoder_came_twee_yield(void* context);
 
 const SubGhzProtocolEncoder subghz_protocol_came_twee_encoder = {
     .alloc = subghz_protocol_encoder_came_twee_alloc,
@@ -105,14 +143,15 @@ const SubGhzProtocolEncoder subghz_protocol_came_twee_encoder = {
 
     .deserialize = subghz_protocol_encoder_came_twee_deserialize,
     .stop = subghz_protocol_encoder_came_twee_stop,
-    .yield = subghz_protocol_encoder_common_yield,
+    .yield = subghz_protocol_encoder_came_twee_yield,
 };
 
 const SubGhzProtocol subghz_protocol_came_twee = {
     .name = SUBGHZ_PROTOCOL_CAME_TWEE_NAME,
     .type = SubGhzProtocolTypeStatic,
-    .flag = SubGhzProtocolFlag_433 | SubGhzProtocolFlag_AM | SubGhzProtocolFlag_Decodable |
-            SubGhzProtocolFlag_Load | SubGhzProtocolFlag_Save | SubGhzProtocolFlag_Send,
+    .flag = SubGhzProtocolFlag_433 | SubGhzProtocolFlag_AM | SubGhzProtocolFlag_FM |
+            SubGhzProtocolFlag_Decodable | SubGhzProtocolFlag_Load | SubGhzProtocolFlag_Save |
+            SubGhzProtocolFlag_Send,
 
     .decoder = &subghz_protocol_came_twee_decoder,
     .encoder = &subghz_protocol_came_twee_encoder,
@@ -166,7 +205,7 @@ static void subghz_protocol_encoder_came_twee_get_upload(SubGhzProtocolEncoderCa
 
     uint64_t temp_parcel = 0x003FFF7200000000; //parcel mask
 
-    for(int i = 14; i >= 0; i--) {
+    for(int i = CAME_TWEE_PARCEL_COUNT - 1; i >= 0; i--) {
         temp_parcel = (temp_parcel & 0xFFFFFFFF00000000) |
                       (instance->generic.serial ^ came_twee_magic_numbers_xor[i]);
 
@@ -186,8 +225,68 @@ static void subghz_protocol_encoder_came_twee_get_upload(SubGhzProtocolEncoderCa
         }
         instance->encoder.upload[index++] =
             level_duration_make(false, (uint32_t)subghz_protocol_came_twee_const.te_long * 51);
+        if(i == (CAME_TWEE_PARCEL_COUNT - CAME_TWEE_MIN_PARCELS)) {
+            instance->min_front = (uint16_t)index;
+        }
     }
     instance->encoder.size_upload = index;
+}
+
+static LevelDuration subghz_protocol_encoder_came_twee_yield(void* context) {
+    SubGhzProtocolEncoderCameTwee* instance = context;
+
+    // Original CAME TWEE remotes loop 0xE..0x0 while held and cut off on release instead of
+    // finishing the whole 15-parcel (~1.58 s) pack, with at least 4 full parcels (~424 ms)
+    // on a quick tap so async TX DMA prefill never cuts off mid-3rd parcel (2.9 parcels).
+    // Keep full-pack transmission when endless_tx was never active (CLI / one-shot TX).
+    if(subghz_block_generic_global.endless_tx) {
+        instance->stop_on_release = true;
+    } else if(instance->stop_on_release && instance->min_reached) {
+        instance->encoder.is_running = false;
+        return level_duration_reset();
+    }
+
+    if(instance->encoder.repeat == 0 || !instance->encoder.is_running) {
+        instance->encoder.is_running = false;
+        return level_duration_reset();
+    }
+
+    LevelDuration ret = instance->encoder.upload[instance->encoder.front];
+
+    if(++instance->encoder.front >= instance->min_front) {
+        instance->min_reached = true;
+    }
+    if(instance->encoder.front == instance->encoder.size_upload) {
+        if(!subghz_block_generic_global.endless_tx) instance->encoder.repeat--;
+        instance->encoder.front = 0;
+    }
+
+    return ret;
+}
+
+static const uint32_t* subghz_protocol_came_twee_find_bank(uint32_t low18, size_t* size_out) {
+    for(size_t i = 0; i < COUNT_OF(came_twee_ch_bank_3btn); i++) {
+        if(came_twee_ch_bank_3btn[i] == low18) {
+            *size_out = COUNT_OF(came_twee_ch_bank_3btn);
+            return came_twee_ch_bank_3btn;
+        }
+    }
+    for(size_t i = 0; i < COUNT_OF(came_twee_ch_bank_tw4ee); i++) {
+        if(came_twee_ch_bank_tw4ee[i] == low18) {
+            *size_out = COUNT_OF(came_twee_ch_bank_tw4ee);
+            return came_twee_ch_bank_tw4ee;
+        }
+    }
+    *size_out = 0;
+    return NULL;
+}
+
+static uint8_t subghz_protocol_came_twee_get_max_btns(uint32_t orig_low18) {
+    size_t bank_size = 0;
+    if(subghz_protocol_came_twee_find_bank(orig_low18, &bank_size) != NULL) {
+        return (uint8_t)(bank_size - 1U);
+    }
+    return 4U;
 }
 
 /** 
@@ -196,7 +295,7 @@ static void subghz_protocol_encoder_came_twee_get_upload(SubGhzProtocolEncoderCa
  */
 static void subghz_protocol_came_twee_remote_controller(SubGhzBlockGeneric* instance) {
     /*      Came Twee 54 bit, rolling code 15 parcels with
-    *       a decreasing counter from 0xE to 0x0
+    *       a decreasing counter from 0xE to 0x0 (0xF on first frame after reset)
     *       with originally coded dip switches on the console 10 bit code
     * 
     *  0x003FFF72E04A6FEE
@@ -216,37 +315,120 @@ static void subghz_protocol_came_twee_remote_controller(SubGhzBlockGeneric* inst
     *  0x003FFF720EA48100
     * 
     *   decryption
-    * the last 32 bits, do XOR by the desired number, divide the result by 4,
-    * convert the first 16 bits of the resulting 32-bit number to bin and do
-    * bit-by-bit mirroring, adding up to 10 bits
+    * the last 32 bits, do XOR by the desired number:
+    *   bits 31..28 = 0
+    *   bits 27..18 = 10-bit DIP Key Code (bit-reversed)
+    *   bits 17..4  = 14-bit channel code (Ch), low nibble bits 7..4 = 4-bit button code (Btn)
+    *   bits 3..0   = 0 (parcel XOR counter slot)
     * 
     * Example
     * Step 1. 0x003FFF721DB79211        => 0x1DB79211
-    * Step 4. 0x1DB79211 xor 0x1D1D1D11 => 0x00AA8F00
-    * Step 4. 0x00AA8F00 / 4            => 0x002AA3C0
-    * Step 5. 0x002AA3C0                => 0x002A
-    * Step 6. 0x002A    bin             => b101010
-    * Step 7. b101010                   => b0101010000
-    * Step 8. b0101010000               => (Dip) Off ON Off ON Off ON Off Off Off Off
+    * Step 2. 0x1DB79211 xor 0x1D1D1D11 => 0x00AA8F00
+    * Step 3. 0x00AA8F00 >> 18          => 0x002A (b101010 -> rev10 b0101010000 DIP)
+    * Step 4. (0x00AA8F00 >> 4) & 0x3FFF => 0x28F0 (Ch), low nibble 0x0 (Btn)
     */
 
-    uint8_t cnt_parcel = (uint8_t)(instance->data & 0xF);
-    uint32_t data = (uint32_t)(instance->data & 0x0FFFFFFFF);
-
-    // The parcel counter only ever runs 0xE..0x0, so the rainbow table has 15 entries.
-    // A noisy 54 bit frame or a hand-edited key can still carry 0xF here - clamp to
-    // stay inside the table instead of reading past its end.
-    if(cnt_parcel >= COUNT_OF(came_twee_magic_numbers_xor)) {
-        cnt_parcel = COUNT_OF(came_twee_magic_numbers_xor) - 1;
-    }
+    uint8_t cnt_parcel = (uint8_t)(instance->data & 0xFU);
+    uint32_t data = (uint32_t)(instance->data & 0x0FFFFFFFFUL);
 
     data = (data ^ came_twee_magic_numbers_xor[cnt_parcel]);
     instance->serial = data;
-    data /= 4;
-    instance->btn = (data >> 4) & 0x0F;
-    data >>= 16;
-    data = (uint16_t)subghz_protocol_blocks_reverse_key(data, 16);
+    instance->btn = (data >> CAME_TWEE_BTN_SHIFT) & CAME_TWEE_BTN_MASK;
+    data = (uint16_t)subghz_protocol_blocks_reverse_key(data >> 18, 16);
     instance->cnt = data >> 6;
+}
+
+static inline uint8_t subghz_protocol_came_twee_orig_btn_tag(uint8_t btn) {
+    // 0 means "unset" in custom_btn; map 0x0 -> 0x10 and keep 0x1..0xF as-is for UI display.
+    return (btn == 0U) ? 0x10U : btn;
+}
+
+static void subghz_protocol_came_twee_sync_orig(uint32_t serial, uint8_t btn) {
+    // Latch the saved signal on fresh load (after subghz_custom_btns_reset) or whenever idle
+    // on OK without an active arrow override, never from background RX hash callbacks.
+    if((subghz_custom_btn_get_original() == 0) || !came_twee_orig_valid ||
+       (!came_twee_temp_active && (subghz_custom_btn_get() == SUBGHZ_CUSTOM_BTN_OK))) {
+        came_twee_orig_serial = serial;
+        came_twee_orig_valid = true;
+        came_twee_temp_active = false;
+        subghz_custom_btn_set_original(subghz_protocol_came_twee_orig_btn_tag(btn));
+    }
+    subghz_custom_btn_set_max(
+        subghz_protocol_came_twee_get_max_btns(came_twee_orig_serial & CAME_TWEE_CH_MASK));
+}
+
+static uint8_t subghz_protocol_came_twee_get_generic_btn(uint8_t orig_btn, uint8_t custom_btn_id) {
+    if(custom_btn_id == SUBGHZ_CUSTOM_BTN_OK) {
+        return orig_btn;
+    }
+
+    static const uint8_t candidates_default[] = {0x0U, 0x5U, 0xAU, 0xFU, 0xDU};
+    static const uint8_t candidates_adf[] = {0xAU, 0xDU, 0xFU, 0x0U, 0x5U};
+
+    const uint8_t* list = candidates_default;
+    size_t list_len = COUNT_OF(candidates_default);
+    if((orig_btn == 0xAU) || (orig_btn == 0xDU)) {
+        list = candidates_adf;
+        list_len = COUNT_OF(candidates_adf);
+    }
+
+    uint8_t slot = 0;
+    for(size_t i = 0; i < list_len; i++) {
+        if(list[i] == orig_btn) {
+            continue;
+        }
+        slot++;
+        if(slot == custom_btn_id) {
+            return list[i];
+        }
+    }
+    return orig_btn;
+}
+
+static uint32_t subghz_protocol_came_twee_get_custom_low18(uint32_t orig_low18) {
+    const uint8_t custom_btn_id = subghz_custom_btn_get();
+    if(custom_btn_id == SUBGHZ_CUSTOM_BTN_OK) {
+        return orig_low18;
+    }
+
+    size_t bank_size = 0;
+    const uint32_t* bank = subghz_protocol_came_twee_find_bank(orig_low18, &bank_size);
+    if(bank != NULL) {
+        uint8_t slot = 0;
+        for(size_t i = 0; i < bank_size; i++) {
+            if(bank[i] == orig_low18) {
+                continue;
+            }
+            slot++;
+            if(slot == custom_btn_id) {
+                return bank[i];
+            }
+        }
+        return orig_low18;
+    }
+
+    const uint8_t orig_btn = (uint8_t)((orig_low18 >> CAME_TWEE_BTN_SHIFT) & CAME_TWEE_BTN_MASK);
+    const uint8_t target_btn = subghz_protocol_came_twee_get_generic_btn(orig_btn, custom_btn_id);
+    return (orig_low18 & ~((uint32_t)CAME_TWEE_BTN_MASK << CAME_TWEE_BTN_SHIFT)) |
+           ((uint32_t)target_btn << CAME_TWEE_BTN_SHIFT);
+}
+
+static uint32_t subghz_protocol_came_twee_apply_override_btn(uint32_t serial, uint8_t btn) {
+    const uint32_t low18 = serial & CAME_TWEE_CH_MASK;
+    if(((low18 >> CAME_TWEE_BTN_SHIFT) & CAME_TWEE_BTN_MASK) == btn) {
+        return serial;
+    }
+    size_t bank_size = 0;
+    const uint32_t* bank = subghz_protocol_came_twee_find_bank(low18, &bank_size);
+    if(bank != NULL) {
+        for(size_t i = 0; i < bank_size; i++) {
+            if(((bank[i] >> CAME_TWEE_BTN_SHIFT) & CAME_TWEE_BTN_MASK) == btn) {
+                return (serial & ~CAME_TWEE_CH_MASK) | bank[i];
+            }
+        }
+    }
+    return (serial & ~((uint32_t)CAME_TWEE_BTN_MASK << CAME_TWEE_BTN_SHIFT)) |
+           ((uint32_t)(btn & CAME_TWEE_BTN_MASK) << CAME_TWEE_BTN_SHIFT);
 }
 
 SubGhzProtocolStatus
@@ -267,8 +449,66 @@ SubGhzProtocolStatus
             flipper_format, "Repeat", (uint32_t*)&instance->encoder.repeat, 1);
 
         subghz_protocol_came_twee_remote_controller(&instance->generic);
+
+        uint32_t target_serial = instance->generic.serial;
+        uint8_t override_btn = instance->generic.btn;
+        const bool btn_changed = subghz_block_generic_global_button_override_get(&override_btn);
+        if(btn_changed) {
+            override_btn &= CAME_TWEE_BTN_MASK;
+            const uint32_t base_serial = (came_twee_orig_valid && came_twee_temp_active) ?
+                                             came_twee_orig_serial :
+                                             instance->generic.serial;
+            target_serial =
+                subghz_protocol_came_twee_apply_override_btn(base_serial, override_btn);
+            came_twee_orig_serial = target_serial;
+            came_twee_orig_valid = true;
+            came_twee_temp_active = false;
+            subghz_custom_btn_set_original(subghz_protocol_came_twee_orig_btn_tag(override_btn));
+            subghz_custom_btn_set_max(
+                subghz_protocol_came_twee_get_max_btns(target_serial & CAME_TWEE_CH_MASK));
+            FURI_LOG_D(TAG, "Button changed to 0x%X", override_btn);
+        } else {
+            subghz_protocol_came_twee_sync_orig(instance->generic.serial, instance->generic.btn);
+            const uint8_t custom_btn_id = subghz_custom_btn_get();
+            if(custom_btn_id == SUBGHZ_CUSTOM_BTN_OK) {
+                target_serial = came_twee_orig_serial;
+                came_twee_temp_active = false;
+            } else {
+                const uint32_t orig_low18 = came_twee_orig_serial & CAME_TWEE_CH_MASK;
+                const uint32_t target_low18 =
+                    subghz_protocol_came_twee_get_custom_low18(orig_low18);
+                target_serial = (came_twee_orig_serial & ~CAME_TWEE_CH_MASK) | target_low18;
+                came_twee_temp_active = true;
+            }
+        }
+
+        if(btn_changed || (target_serial != instance->generic.serial)) {
+            uint8_t cnt_parcel = (uint8_t)(instance->generic.data & 0xFU);
+            instance->generic.serial = target_serial;
+            instance->generic.btn =
+                (uint8_t)((target_serial >> CAME_TWEE_BTN_SHIFT) & CAME_TWEE_BTN_MASK);
+            instance->generic.data =
+                ((uint64_t)CAME_TWEE_FRAME_PREFIX << CAME_TWEE_FRAME_PREFIX_SH) |
+                (uint64_t)(instance->generic.serial ^ came_twee_magic_numbers_xor[cnt_parcel]);
+
+            if(!flipper_format_rewind(flipper_format)) {
+                FURI_LOG_E(TAG, "Rewind error");
+                res = SubGhzProtocolStatusErrorParserOthers;
+                break;
+            }
+
+            if(!subghz_block_generic_update_hex_u64(
+                   flipper_format, "Key", instance->generic.data)) {
+                FURI_LOG_E(TAG, "Unable to update Key");
+                res = SubGhzProtocolStatusErrorParserKey;
+                break;
+            }
+        }
+
         subghz_protocol_encoder_came_twee_get_upload(instance);
         instance->encoder.front = 0; // reset position before start
+        instance->min_reached = false;
+        instance->stop_on_release = subghz_block_generic_global.endless_tx;
         instance->encoder.is_running = true;
     } while(false);
 
@@ -279,124 +519,145 @@ void subghz_protocol_encoder_came_twee_stop(void* context) {
     SubGhzProtocolEncoderCameTwee* instance = context;
     instance->encoder.is_running = false;
     instance->encoder.front = 0; // reset position
+    instance->min_reached = false;
+    instance->stop_on_release = false;
 }
 
 void* subghz_protocol_decoder_came_twee_alloc(SubGhzEnvironment* environment) {
     UNUSED(environment);
-    return subghz_protocol_decoder_common_alloc(
+    SubGhzProtocolDecoderCameTwee* instance = subghz_protocol_decoder_common_alloc(
         sizeof(SubGhzProtocolDecoderCameTwee), &subghz_protocol_came_twee);
+    subghz_protocol_decoder_came_twee_reset(instance);
+    return instance;
 }
 
 void subghz_protocol_decoder_came_twee_reset(void* context) {
     furi_assert(context);
     SubGhzProtocolDecoderCameTwee* instance = context;
-    instance->decoder.parser_step = CameTweeDecoderStepReset;
-    manchester_advance(
-        instance->manchester_saved_state,
-        ManchesterEventReset,
-        &instance->manchester_saved_state,
-        NULL);
+    instance->decoder.parser_step = CameTweeDecoderStepDecoderData;
+    instance->decoder.decode_data = 0;
+    instance->decoder.decode_count_bit = 0;
+    instance->manchester_saved_state = ManchesterStateStart0;
+}
+
+static void
+    subghz_protocol_decoder_came_twee_check_frame(SubGhzProtocolDecoderCameTwee* instance) {
+    // On FM238 (CAME TWIN), carrier-off squelch noise can shift 1..2 extra Manchester bits
+    // onto the tail before breaking out, and AFC lock can eat leading preamble bits down to 46.
+    for(uint8_t trail = 0; trail <= CAME_TWEE_MAX_TRAIL_BITS; trail++) {
+        if(instance->decoder.decode_count_bit < (CAME_TWEE_MIN_BITS + trail)) {
+            break;
+        }
+        const uint8_t bits = instance->decoder.decode_count_bit - trail;
+        if(bits > CAME_TWEE_MAX_BITS) {
+            continue;
+        }
+        const uint64_t shifted = instance->decoder.decode_data >> trail;
+        uint8_t prefix_bits = bits - CAME_TWEE_FRAME_PREFIX_SH;
+        if(prefix_bits > 22) {
+            prefix_bits = 22;
+        }
+        const uint32_t prefix_mask = (1UL << prefix_bits) - 1UL;
+        if(((shifted >> CAME_TWEE_FRAME_PREFIX_SH) & prefix_mask) ==
+           (CAME_TWEE_FRAME_PREFIX & prefix_mask)) {
+            const uint32_t lo = (uint32_t)(shifted & 0xFFFFFFFFULL);
+            const uint32_t serial = lo ^ came_twee_magic_numbers_xor[lo & 0xFU];
+            if((serial >> 28) != 0U) {
+                continue;
+            }
+            instance->generic.data =
+                ((uint64_t)CAME_TWEE_FRAME_PREFIX << CAME_TWEE_FRAME_PREFIX_SH) | lo;
+            instance->generic.data_count_bit =
+                subghz_protocol_came_twee_const.min_count_bit_for_found;
+
+            if(instance->base.callback) {
+                instance->base.callback(&instance->base, instance->base.context);
+            }
+            return;
+        }
+    }
 }
 
 void subghz_protocol_decoder_came_twee_feed(void* context, bool level, uint32_t duration) {
     furi_assert(context);
     SubGhzProtocolDecoderCameTwee* instance = context;
+    if(instance->decoder.parser_step == CameTweeDecoderStepReset) {
+        subghz_protocol_decoder_came_twee_reset(instance);
+    }
+
     ManchesterEvent event = ManchesterEventReset;
-    switch(instance->decoder.parser_step) {
-    case CameTweeDecoderStepReset:
-        if((!level) && ((DURATION_DIFF(duration, subghz_protocol_came_twee_const.te_long * 51) <
-                         subghz_protocol_came_twee_const.te_delta * 20) ||
-                        (DURATION_DIFF(duration, subghz_protocol_came_twee_const.te_long * 12) <
-                         subghz_protocol_came_twee_const.te_delta * 10))) {
-            // Found header CAME
-            // Original TWEE uses 51k us delay
-            // TOP44FGN uses 12k us delay
-            instance->decoder.parser_step = CameTweeDecoderStepDecoderData;
+    if(!level) {
+        if(DURATION_DIFF(duration, subghz_protocol_came_twee_const.te_short) <=
+           subghz_protocol_came_twee_const.te_delta) {
+            event = ManchesterEventShortLow;
+        } else if(
+            DURATION_DIFF(duration, subghz_protocol_came_twee_const.te_long) <=
+            subghz_protocol_came_twee_const.te_delta) {
+            event = ManchesterEventLongLow;
+        } else {
+            subghz_protocol_decoder_came_twee_check_frame(instance);
             instance->decoder.decode_data = 0;
             instance->decoder.decode_count_bit = 0;
-            manchester_advance(
-                instance->manchester_saved_state,
-                ManchesterEventLongLow,
-                &instance->manchester_saved_state,
-                NULL);
-            manchester_advance(
-                instance->manchester_saved_state,
-                ManchesterEventLongHigh,
-                &instance->manchester_saved_state,
-                NULL);
-            manchester_advance(
-                instance->manchester_saved_state,
-                ManchesterEventShortLow,
-                &instance->manchester_saved_state,
-                NULL);
+            instance->manchester_saved_state = ManchesterStateStart0;
+            return;
         }
-        break;
-    case CameTweeDecoderStepDecoderData:
-        if(!level) {
-            if(DURATION_DIFF(duration, subghz_protocol_came_twee_const.te_short) <
-               subghz_protocol_came_twee_const.te_delta) {
-                event = ManchesterEventShortLow;
-            } else if(
-                DURATION_DIFF(duration, subghz_protocol_came_twee_const.te_long) <
-                subghz_protocol_came_twee_const.te_delta) {
-                event = ManchesterEventLongLow;
-            } else if(
-                duration >= ((uint32_t)subghz_protocol_came_twee_const.te_long * 2 +
-                             subghz_protocol_came_twee_const.te_delta)) {
-                if((instance->decoder.decode_count_bit ==
-                    subghz_protocol_came_twee_const.min_count_bit_for_found) &&
-                   (((instance->decoder.decode_data >> CAME_TWEE_FRAME_PREFIX_SH) &
-                     CAME_TWEE_FRAME_PREFIX_MASK) == CAME_TWEE_FRAME_PREFIX)) {
-                    instance->generic.data = instance->decoder.decode_data;
-                    instance->generic.data_count_bit = instance->decoder.decode_count_bit;
-
-                    if(instance->base.callback)
-                        instance->base.callback(&instance->base, instance->base.context);
-                }
+    } else {
+        if(DURATION_DIFF(duration, subghz_protocol_came_twee_const.te_short) <=
+           subghz_protocol_came_twee_const.te_delta) {
+            event = ManchesterEventShortHigh;
+        } else if(
+            DURATION_DIFF(duration, subghz_protocol_came_twee_const.te_long) <=
+            subghz_protocol_came_twee_const.te_delta) {
+            event = ManchesterEventLongHigh;
+        } else {
+            subghz_protocol_decoder_came_twee_check_frame(instance);
+            if(duration > (uint32_t)(subghz_protocol_came_twee_const.te_long +
+                                     subghz_protocol_came_twee_const.te_delta)) {
+                // Idle HIGH merged with bit 53's leading +500 us HIGH: anchor at mid-bit of `1`.
+                instance->decoder.decode_data = 1;
+                instance->decoder.decode_count_bit = 1;
+                instance->manchester_saved_state = ManchesterStateMid0;
+            } else {
+                // Sub-half-bit HIGH glitch (< 250 us): stay in Start0 so a following LongLow
+                // cannot invert Manchester half-bit phase or shift in a phantom 55th bit.
                 instance->decoder.decode_data = 0;
                 instance->decoder.decode_count_bit = 0;
-                manchester_advance(
-                    instance->manchester_saved_state,
-                    ManchesterEventLongLow,
-                    &instance->manchester_saved_state,
-                    NULL);
-                manchester_advance(
-                    instance->manchester_saved_state,
-                    ManchesterEventLongHigh,
-                    &instance->manchester_saved_state,
-                    NULL);
-                manchester_advance(
-                    instance->manchester_saved_state,
-                    ManchesterEventShortLow,
-                    &instance->manchester_saved_state,
-                    NULL);
-            } else {
-                instance->decoder.parser_step = CameTweeDecoderStepReset;
+                instance->manchester_saved_state = ManchesterStateStart0;
             }
-        } else {
-            if(DURATION_DIFF(duration, subghz_protocol_came_twee_const.te_short) <
-               subghz_protocol_came_twee_const.te_delta) {
-                event = ManchesterEventShortHigh;
-            } else if(
-                DURATION_DIFF(duration, subghz_protocol_came_twee_const.te_long) <
-                subghz_protocol_came_twee_const.te_delta) {
-                event = ManchesterEventLongHigh;
-            } else {
-                instance->decoder.parser_step = CameTweeDecoderStepReset;
-            }
+            return;
         }
-        if(event != ManchesterEventReset) {
-            bool data;
-            bool data_ok = manchester_advance(
-                instance->manchester_saved_state, event, &instance->manchester_saved_state, &data);
-
-            if(data_ok) {
-                instance->decoder.decode_data = (instance->decoder.decode_data << 1) | !data;
-                instance->decoder.decode_count_bit++;
-            }
-        }
-        break;
     }
+
+    bool data;
+    if(manchester_advance(
+           instance->manchester_saved_state, event, &instance->manchester_saved_state, &data)) {
+        instance->decoder.decode_data = (instance->decoder.decode_data << 1) | !data;
+        if(instance->decoder.decode_count_bit < 64) {
+            instance->decoder.decode_count_bit++;
+        }
+    } else if(instance->manchester_saved_state == ManchesterStateMid1) {
+        // Manchester violation: check any completed frame (e.g. FM squelch noise right after
+        // bit 0) before discarding partial bits and re-anchoring on this edge.
+        subghz_protocol_decoder_came_twee_check_frame(instance);
+        if(level) {
+            instance->decoder.decode_data = 1;
+            instance->decoder.decode_count_bit = 1;
+            instance->manchester_saved_state = ManchesterStateMid0;
+        } else {
+            instance->decoder.decode_data = 0;
+            instance->decoder.decode_count_bit = 0;
+            instance->manchester_saved_state = ManchesterStateStart0;
+        }
+    }
+}
+
+/* The parcel counter counts down 0xE..0x0 while held, changing every raw frame in one
+ * burst. Decode first and hash the invariant decrypted serial so one press logs once. */
+static uint8_t subghz_protocol_decoder_came_twee_get_hash_data(void* context) {
+    furi_assert(context);
+    SubGhzProtocolDecoderCameTwee* instance = context;
+    subghz_protocol_came_twee_remote_controller(&instance->generic);
+    return subghz_protocol_decoder_common_get_hash_data_serial(context);
 }
 
 SubGhzProtocolStatus
@@ -413,25 +674,30 @@ void subghz_protocol_decoder_came_twee_get_string(void* context, FuriString* out
     furi_assert(context);
     SubGhzProtocolDecoderCameTwee* instance = context;
     subghz_protocol_came_twee_remote_controller(&instance->generic);
+    subghz_protocol_came_twee_sync_orig(instance->generic.serial, instance->generic.btn);
     uint32_t code_found_hi = instance->generic.data >> 32;
     uint32_t code_found_lo = instance->generic.data & 0x00000000ffffffff;
 
     // push protocol data to global variable
-    subghz_block_generic_global.btn_is_available = false;
+    subghz_block_generic_global.btn_is_available = true;
     subghz_block_generic_global.current_btn = instance->generic.btn;
     subghz_block_generic_global.btn_length_bit = 4;
     //
+
+    uint16_t channel = (uint16_t)((instance->generic.serial >> 4) & 0x3FFFU);
 
     furi_string_cat_printf(
         output,
         "%s %db\r\n"
         "Key:0x%lX%08lX\r\n"
-        "Btn:%X\r\n"
+        "Sn:%03lX Btn:%X Ch:%04X\r\n"
         "DIP:" DIP_PATTERN "\r\n",
         instance->generic.protocol_name,
         instance->generic.data_count_bit,
         code_found_hi,
         code_found_lo,
+        instance->generic.cnt,
         instance->generic.btn,
+        channel,
         CNT_TO_DIP(instance->generic.cnt));
 }
