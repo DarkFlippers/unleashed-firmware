@@ -9,7 +9,9 @@ IconAnimation* icon_animation_alloc(const Icon* icon) {
     IconAnimation* instance = malloc(sizeof(IconAnimation));
     instance->icon = icon;
     instance->timer =
-        furi_timer_alloc(icon_animation_timer_callback, FuriTimerTypePeriodic, instance);
+        icon->frame_count > 1 ?
+            furi_timer_alloc(icon_animation_timer_callback, FuriTimerTypePeriodic, instance) :
+            NULL;
 
     return instance;
 }
@@ -18,7 +20,7 @@ void icon_animation_free(IconAnimation* instance) {
     furi_check(instance);
 
     icon_animation_stop(instance);
-    furi_timer_free(instance->timer);
+    if(instance->timer) furi_timer_free(instance->timer);
 
     free(instance);
 }
@@ -70,7 +72,7 @@ uint8_t icon_animation_get_height(const IconAnimation* instance) {
 void icon_animation_start(IconAnimation* instance) {
     furi_check(instance);
 
-    if(!instance->animating) {
+    if(instance->timer && !instance->animating) {
         instance->animating = true;
         furi_assert(instance->icon->frame_rate);
         furi_check(

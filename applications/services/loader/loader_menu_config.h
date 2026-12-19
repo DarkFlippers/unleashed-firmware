@@ -58,26 +58,47 @@ typedef enum {
     LoaderMenuConfigReadFailed, /**< Nothing could be read of the file: the default menu */
 } LoaderMenuConfigRead;
 
-/** Built-in slots: Apps, the internal apps, the menu .faps and Settings, in default order */
+// A single table determines order and labels in the launcher and the companion FAP.
+// This port targets the F7 default application set, which includes Archive.
+#define LOADER_MENU_CATEGORY_ROWS(X)   \
+    X("Archive", A_FileManager_14)    \
+    X("Bluetooth", A_Menu2Bluetooth_14) \
+    X("Games", A_Menu2Games_14)        \
+    X("GPIO", A_GPIO_14)               \
+    X("iButton", A_iButton_14)         \
+    X("Infrared", A_Infrared_14)       \
+    X("Media", A_Menu2Media_14)        \
+    X("NFC", A_NFC_14)                 \
+    X("RFID", A_125khz_14)             \
+    X("Scripts", A_Menu2Scripts_14)    \
+    X("Sub-GHz", A_Sub1ghz_14)         \
+    X("Tools", A_Menu2Tools_14)        \
+    X("USB", A_BadUsb_14)
+
+#define LOADER_MENU_CATEGORY_LABEL(name, icon) name,
+static const char* const loader_menu_category_labels[] = {
+    LOADER_MENU_CATEGORY_ROWS(LOADER_MENU_CATEGORY_LABEL)
+};
+#undef LOADER_MENU_CATEGORY_LABEL
+
+/** Built-in slots: Archive, the twelve categories and Settings, in default order */
 static inline size_t loader_menu_config_slot_count(void) {
-    return 1 + FLIPPER_APPS_COUNT + FLIPPER_EXTERNAL_APPS_COUNT + 1;
+    return COUNT_OF(loader_menu_category_labels) + 1;
 }
 
-/** Name of a built-in slot, and its icon unless the slot is Apps or Settings */
 static inline const char* loader_menu_config_slot(size_t slot, const Icon** icon) {
+#ifdef LOADER_MENU_CATEGORY_ICONS
+#define LOADER_MENU_CATEGORY_ICON(name, icon) &icon,
+    static const Icon* const icons[] = {
+        LOADER_MENU_CATEGORY_ROWS(LOADER_MENU_CATEGORY_ICON)
+    };
+#undef LOADER_MENU_CATEGORY_ICON
+    *icon = slot < COUNT_OF(icons) ? icons[slot] : NULL;
+#else
     *icon = NULL;
-    if(slot == 0) return LOADER_APPLICATIONS_NAME;
-    slot--;
-    if(slot < FLIPPER_APPS_COUNT) {
-        *icon = FLIPPER_APPS[slot].icon;
-        return FLIPPER_APPS[slot].name;
-    }
-    slot -= FLIPPER_APPS_COUNT;
-    if(slot < FLIPPER_EXTERNAL_APPS_COUNT) {
-        *icon = FLIPPER_EXTERNAL_APPS[slot].icon;
-        return FLIPPER_EXTERNAL_APPS[slot].name;
-    }
-    return LOADER_MENU_CONFIG_SETTINGS_NAME;
+#endif
+    return slot < COUNT_OF(loader_menu_category_labels) ? loader_menu_category_labels[slot] :
+                                                          LOADER_MENU_CONFIG_SETTINGS_NAME;
 }
 
 typedef struct {
@@ -112,8 +133,12 @@ static inline void loader_menu_config_release_settings(LoaderMenuConfigReader* r
 static inline void
     loader_menu_config_read_builtin(LoaderMenuConfigReader* reader, const char* line) {
     const Icon* icon;
+    const char* name = line + 1;
+    // Legacy direct app names map to the equivalent category without discarding pins.
+    if(strcmp(name, "125 kHz RFID") == 0) name = "RFID";
+    if(strcmp(name, "Bad USB") == 0) name = "USB";
     for(size_t slot = 0; slot < reader->slots; slot++) {
-        if(reader->seen[slot] || strcmp(loader_menu_config_slot(slot, &icon), line + 1) != 0) {
+        if(reader->seen[slot] || strcmp(loader_menu_config_slot(slot, &icon), name) != 0) {
             continue;
         }
         reader->seen[slot] = true;
