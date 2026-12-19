@@ -1,6 +1,6 @@
 ## Main changes
 - Current API: 88.39
-- Apps: Build tag (**19dec2026**) - **Check out more Apps updates and fixes by following** [this link](https://github.com/xMasterX/all-the-plugins/commits/dev)
+- Apps: Build tag (**19dec2026p2**) - **Check out more Apps updates and fixes by following** [this link](https://github.com/xMasterX/all-the-plugins/commits/dev)
 - GUI: Add reusable `WheelInput` big-digit numeric picker module to firmware API
 - SubGHz: Add manual frequency entry in Read Config (Debug) and frequency/modulation editing in Signal Settings
 - SubGHz: Add **PPA** protocol with Add Manually support (56-bit dynamic)
