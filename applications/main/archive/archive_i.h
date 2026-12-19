@@ -2,6 +2,7 @@
 
 #include "archive.h"
 #include <stdint.h>
+#include <stdatomic.h>
 #include <furi.h>
 #include <gui/gui_i.h>
 #include <gui/view_dispatcher.h>
@@ -36,6 +37,7 @@ struct ArchiveApp {
     DialogsApp* dialogs;
     Loading* loading;
     FuriPubSubSubscription* loader_stop_subscription;
+    atomic_bool loader_refresh_pending;
 
     FuriString* fav_move_str;
     FuriString* dst_path;

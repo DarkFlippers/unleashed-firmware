@@ -7,6 +7,7 @@ extern "C" {
 
 #define RECORD_LOADER            "loader"
 #define LOADER_APPLICATIONS_NAME "Apps"
+#define LOADER_RECENT_NAME       "Recent"
 /**
  * @brief Where menu style plugins live
  *

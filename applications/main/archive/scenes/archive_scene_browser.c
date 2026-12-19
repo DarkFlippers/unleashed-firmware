@@ -54,8 +54,9 @@ static void archive_loader_callback(const void* message, void* context) {
     ArchiveApp* archive = (ArchiveApp*)context;
 
     if(event->type == LoaderEventTypeNoMoreAppsInQueue) {
-        view_dispatcher_send_custom_event(
-            archive->view_dispatcher, ArchiveBrowserEventListRefresh);
+        // Loader must not wait on a dispatcher that may be waiting on Loader.
+        // One idempotent refresh on the Archive thread is enough for any burst.
+        atomic_store(&archive->loader_refresh_pending, true);
     }
 }
 

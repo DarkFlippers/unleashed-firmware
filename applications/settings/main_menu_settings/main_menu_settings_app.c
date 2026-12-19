@@ -167,12 +167,12 @@ static const Icon* main_menu_settings_icon_for_name(const char* name) {
     if(strcmp(name, LOADER_APPLICATIONS_NAME) == 0) return &I_Apps_10px;
     if(strcmp(name, "Sub-GHz") == 0) return &I_sub1_10px;
     if(strcmp(name, "Sub-GHz Remote") == 0) return &I_subrem_10px;
-    if(strcmp(name, "125 kHz RFID") == 0) return &I_125_10px;
+    if(strcmp(name, "RFID") == 0) return &I_125_10px;
     if(strcmp(name, "NFC") == 0) return &I_Nfc_10px;
     if(strcmp(name, "Infrared") == 0) return &I_ir_10px;
     if(strcmp(name, "GPIO") == 0) return &I_gpio_10px;
     if(strcmp(name, "iButton") == 0) return &I_ibutt_10px;
-    if(strcmp(name, "Bad USB") == 0) return &I_badusb_10px;
+    if(strcmp(name, "USB") == 0) return &I_badusb_10px;
     if(strcmp(name, "U2F") == 0) return &I_u2f_10px;
     if(strcmp(name, "Clock") == 0) return &I_clock_10px;
     if(strcmp(name, LOADER_MENU_CONFIG_SETTINGS_NAME) == 0) return &I_settings_10px;
