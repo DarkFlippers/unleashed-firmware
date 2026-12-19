@@ -3225,6 +3225,7 @@ Function,+,notification_internal_message_block,void,"NotificationApp*, const Not
 Function,+,notification_message,void,"NotificationApp*, const NotificationSequence*"
 Function,+,notification_message_block,void,"NotificationApp*, const NotificationSequence*"
 Function,+,notification_message_save_settings,void,NotificationApp*
+Function,-,notification_message_set_locked,void,"NotificationApp*, _Bool"
 Function,+,notification_messages_notes_frequency_from_name,float,const char*
 Function,-,nrand48,long,unsigned short[3]
 Function,+,ntag4xx_alloc,Ntag4xxData*,

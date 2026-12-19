@@ -10,8 +10,10 @@
 #include "notification_messages.h"
 #include "notification_app.h"
 
-#define TAG         "NotificationSrv"
-#define COLOR_COUNT (sizeof(colors) / sizeof(RGBBacklightColor))
+#define TAG                              "NotificationSrv"
+#define COLOR_COUNT                      (sizeof(colors) / sizeof(RGBBacklightColor))
+#define NOTIFICATION_USB_CHECK_PERIOD_MS 1000
+#define NOTIFICATION_USB_VBUS_THRESHOLD  4.5f
 
 static const uint8_t minimal_delay = 100;
 static const uint8_t led_off_values[NOTIFICATION_LED_COUNT] = {0x00, 0x00, 0x00};
@@ -32,6 +34,8 @@ static void notification_sound_off(void);
 static uint8_t notification_settings_get_display_brightness(NotificationApp* app, uint8_t value);
 static uint8_t notification_settings_get_rgb_led_brightness(NotificationApp* app, uint8_t value);
 static uint32_t notification_settings_display_off_delay_ticks(NotificationApp* app);
+static uint8_t notification_get_locked_backlight_value(NotificationApp* app);
+static void notification_apply_locked_backlight(NotificationApp* app);
 
 // status of lcd backlight
 // used to ignore backlight_on event if backlight active now
@@ -294,6 +298,14 @@ void notification_message_save_settings(NotificationApp* app) {
     furi_event_flag_free(m.back_event);
 }
 
+void notification_message_set_locked(NotificationApp* app, bool locked) {
+    NotificationAppMessage m = {
+        .type = DesktopStatusMessage,
+        .desktop_locked = locked,
+    };
+    furi_message_queue_put(app->queue, &m, furi_ms_to_ticks(100));
+}
+
 // internal layer
 static void
     notification_apply_internal_led_layer(NotificationLedLayer* layer, uint8_t layer_value) {
@@ -530,10 +542,12 @@ static void notification_process_notification_message(
         case NotificationMessageTypeLedDisplayBacklightEnforceAuto:
             if(app->display_led_lock) {
                 app->display_led_lock = false;
-                notification_apply_internal_led_layer(
-                    &app->display,
-                    notification_message->data.led.value * display_brightness_setting *
-                        app->current_night_shift * 1.0f);
+                const uint8_t base_value =
+                    app->desktop_locked ?
+                        notification_get_locked_backlight_value(app) :
+                        (uint8_t)(notification_message->data.led.value *
+                                  display_brightness_setting * app->current_night_shift * 1.0f);
+                notification_apply_internal_led_layer(&app->display, base_value);
                 // --- NIGHT SHIFT END ---
             } else {
                 FURI_LOG_E(TAG, "Incorrect BacklightEnforceAuto usage");
@@ -725,31 +739,42 @@ static void
     }
 }
 
+static bool notification_save_settings(NotificationApp* app);
+
 static bool notification_load_settings(NotificationApp* app) {
     NotificationSettings settings;
     File* file = storage_file_alloc(furi_record_open(RECORD_STORAGE));
     const size_t settings_size = sizeof(NotificationSettings);
+    const size_t settings_v5_size = sizeof(NotificationSettingsV5);
+    bool migrated = false;
 
-    FURI_LOG_I(TAG, "Loading \"%s\"", NOTIFICATION_SETTINGS_PATH);
     bool fs_result =
         storage_file_open(file, NOTIFICATION_SETTINGS_PATH, FSAM_READ, FSOM_OPEN_EXISTING);
 
     if(fs_result) {
         size_t bytes_count = storage_file_read(file, &settings, settings_size);
-
-        if(bytes_count != settings_size) {
-            fs_result = false;
+        const bool is_v5 = (bytes_count == settings_v5_size) &&
+                           (settings.version == NOTIFICATION_SETTINGS_VERSION_V5);
+        if(is_v5) {
+            // Clear new v6 tail fields and struct padding in place before persisting
+            memset((uint8_t*)&settings + settings_v5_size, 0, settings_size - settings_v5_size);
+            settings.version = NOTIFICATION_SETTINGS_VERSION;
+            migrated = true;
         }
-    }
 
-    if(fs_result) {
-        if(settings.version != NOTIFICATION_SETTINGS_VERSION) {
-            FURI_LOG_E(
-                TAG, "version(%d != %d) mismatch", settings.version, NOTIFICATION_SETTINGS_VERSION);
-        } else {
+        if((bytes_count == settings_size && settings.version == NOTIFICATION_SETTINGS_VERSION) ||
+           is_v5) {
+            if(settings.locked_backlight > 100) settings.locked_backlight = 100;
+            if(settings.locked_backlight_mode >= LockedBacklightModeCount) {
+                settings.locked_backlight_mode = LockedBacklightModeAlways;
+            }
             furi_kernel_lock();
             memcpy(&app->settings, &settings, settings_size);
             furi_kernel_unlock();
+        } else {
+            FURI_LOG_E(
+                TAG, "version(%d != %d) mismatch", settings.version, NOTIFICATION_SETTINGS_VERSION);
+            fs_result = false;
         }
     } else {
         FURI_LOG_E(TAG, "Load failed, %s", storage_file_get_error_desc(file));
@@ -761,6 +786,10 @@ static bool notification_load_settings(NotificationApp* app) {
 
     // "kostyl" for update old setting to new without change settings version
     if(app->settings.display_off_delay_ms < 2000) app->settings.display_off_delay_ms = 2000;
+
+    if(migrated) {
+        notification_save_settings(app);
+    }
 
     return fs_result;
 }
@@ -806,11 +835,56 @@ static void input_event_callback(const void* value, void* context) {
     notification_message(app, &sequence_display_backlight_on);
 }
 
+static uint8_t notification_get_locked_backlight_value(NotificationApp* app) {
+    if(!app->desktop_locked || app->settings.locked_backlight == 0) {
+        return 0x00;
+    }
+
+    if(app->settings.locked_backlight_mode == LockedBacklightModeUsbOnly) {
+        // Check VBUS voltage instead of is_charging so backlight stays active at 100% battery
+        const bool usb_connected =
+            !furi_hal_power_is_otg_enabled() &&
+            (furi_hal_power_get_usb_voltage() >= NOTIFICATION_USB_VBUS_THRESHOLD);
+        if(!usb_connected) {
+            return 0x00;
+        }
+    }
+
+    return (uint8_t)((app->settings.locked_backlight * 0xFFU + 50U) / 100U);
+}
+
+static void notification_apply_locked_backlight(NotificationApp* app) {
+    if(!app->display_led_lock) {
+        const uint8_t target_value = notification_get_locked_backlight_value(app);
+        if(app->display.value[LayerInternal] != target_value) {
+            notification_apply_internal_led_layer(&app->display, target_value);
+        }
+    }
+
+    const bool need_usb_timer =
+        app->desktop_locked && (app->settings.locked_backlight > 0) &&
+        (app->settings.locked_backlight_mode == LockedBacklightModeUsbOnly);
+    const bool timer_running = furi_timer_is_running(app->usb_check_timer);
+    if(need_usb_timer && !timer_running) {
+        furi_timer_start(app->usb_check_timer, furi_ms_to_ticks(NOTIFICATION_USB_CHECK_PERIOD_MS));
+    } else if(!need_usb_timer && timer_running) {
+        furi_timer_stop(app->usb_check_timer);
+    }
+}
+
+static void notification_usb_check_timer(void* ctx) {
+    NotificationApp* app = ctx;
+    static const NotificationAppMessage m = {.type = UsbCheckMessage};
+    furi_message_queue_put(app->queue, &m, 0);
+}
+
 // App alloc
 static NotificationApp* notification_app_alloc(void) {
-    NotificationApp* app = malloc(sizeof(NotificationApp));
+    NotificationApp* app = calloc(1, sizeof(NotificationApp));
     app->queue = furi_message_queue_alloc(8, sizeof(NotificationAppMessage));
     app->display_timer = furi_timer_alloc(notification_display_timer, FuriTimerTypeOnce, app);
+    app->usb_check_timer =
+        furi_timer_alloc(notification_usb_check_timer, FuriTimerTypePeriodic, app);
 
     app->settings.speaker_volume = 1.0f;
     app->settings.display_brightness = 1.0f;
@@ -818,24 +892,9 @@ static NotificationApp* notification_app_alloc(void) {
     app->settings.display_off_delay_ms = 30000;
     app->settings.vibro_on = true;
 
-    app->display.value[LayerInternal] = 0x00;
-    app->display.value[LayerNotification] = 0x00;
-    app->display.index = LayerInternal;
     app->display.light = LightBacklight;
-
-    app->led[0].value[LayerInternal] = 0x00;
-    app->led[0].value[LayerNotification] = 0x00;
-    app->led[0].index = LayerInternal;
     app->led[0].light = LightRed;
-
-    app->led[1].value[LayerInternal] = 0x00;
-    app->led[1].value[LayerNotification] = 0x00;
-    app->led[1].index = LayerInternal;
     app->led[1].light = LightGreen;
-
-    app->led[2].value[LayerInternal] = 0x00;
-    app->led[2].value[LayerNotification] = 0x00;
-    app->led[2].index = LayerInternal;
     app->led[2].light = LightBlue;
 
     app->settings.version = NOTIFICATION_SETTINGS_VERSION;
@@ -847,7 +906,6 @@ static NotificationApp* notification_app_alloc(void) {
 
     // --- NIGHT SHIFT ---
     app->current_night_shift = 1.0f;
-    app->current_night_shift = 1.0f;
     app->settings.night_shift = 1.0f;
     app->settings.night_shift_start = 1020;
     app->settings.night_shift_end = 300;
@@ -857,20 +915,12 @@ static NotificationApp* notification_app_alloc(void) {
 
     // init working variables
     app->rainbow_hue = 1;
-    app->current_night_shift = 1.0f;
 
     // init rgb.segings values
-    app->settings.rgb.rgb_backlight_installed = 0;
-    app->settings.rgb.led_2_color_index = 0;
-    app->settings.rgb.led_1_color_index = 0;
-    app->settings.rgb.led_0_color_index = 0;
     app->settings.rgb.rainbow_speed_ms = 100;
     app->settings.rgb.rainbow_step = 1;
     app->settings.rgb.rainbow_saturation = 255;
     app->settings.rgb.rainbow_wide = 50;
-
-    // set inital value, later it will be rewriten by loading settings from file
-    app->settings.lcd_inversion = false;
 
     return app;
 }
@@ -977,6 +1027,13 @@ int32_t notification_srv(void* p) {
         furi_check(furi_message_queue_get(app->queue, &message, FuriWaitForever) == FuriStatusOk);
 
         switch(message.type) {
+        case DesktopStatusMessage:
+            app->desktop_locked = message.desktop_locked;
+            notification_apply_locked_backlight(app);
+            if(message.desktop_locked) break;
+            // Fall through on unlock so the service thread wakes the screen without re-queueing
+            message.sequence = &sequence_display_backlight_on;
+            /* fall through */
         case NotificationLayerMessage:
             notification_process_notification_message(app, &message);
             break;
@@ -988,6 +1045,9 @@ int32_t notification_srv(void* p) {
             break;
         case LoadSettingsMessage:
             notification_load_settings(app);
+            break;
+        case UsbCheckMessage:
+            notification_apply_locked_backlight(app);
             break;
         }
 
