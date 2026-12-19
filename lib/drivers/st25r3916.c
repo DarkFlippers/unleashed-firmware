@@ -68,7 +68,11 @@ bool st25r3916_read_fifo(
              ST25R3916_REG_FIFO_STATUS2_fifo_lb_shift);
 
         if(bytes == 0) break;
-        if(bytes > buff_size) break;
+        if(bytes > buff_size) {
+            // Drop a frame too long for buff: left in the FIFO, it could break the next read
+            st25r3916_direct_cmd(handle, ST25R3916_CMD_CLEAR_FIFO);
+            break;
+        }
 
         st25r3916_reg_read_fifo(handle, buff, bytes);
 

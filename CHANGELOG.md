@@ -47,6 +47,11 @@
 - HID: **Mouse Jiggler can stop itself after 15 min to 12 h, with the time left on screen** (Up/Down while stopped; Off by default) (by @kwaadrat & @mishamyte | PR #1283)
 - NFC: **Fix MIFARE Classic emulation failing IronLogic readers with OTP 1 on and ZERO off** (by @mishamyte | PR #1298)
 - NFC: **Fix MIFARE Ultralight and NTAG emulation still answering REQA after a reader halts it; only WUPA wakes it, as on a real card** (by @mishamyte | PR #1299 | Fixes #1275)
+- NFC: **Fix ISO14443-4A, DESFire, NTAG 4xx, MIFARE Plus and Type 4 Tag emulation still answering REQA after a reader halts or deselects it; only WUPA wakes it** (by @mishamyte | PR #TBD | Fixes #1300)
+- NFC: **Fix a crash when a reader sends AUTHENTICATE with a non-zero argument to an emulated MIFARE Ultralight or NTAG** (by @mishamyte | PR #TBD | Fixes #1302)
+- NFC: **MIFARE Ultralight C and AES emulation now NAK an AUTHENTICATE with the wrong key, as a real card does** (by @mishamyte | PR #TBD | Fixes #1303)
+- NFC: **ISO14443-A and FeliCa emulation no longer miss a field drop during a reply, which kept the card's session into the next field** (by @mishamyte | PR #TBD | Fixes #1301)
+- NFC: **Emulation ignores a reader frame it failed to read instead of handling the previous frame again** (by @mishamyte | PR #TBD | Fixes #1278)
 ## Other changes
 - NFC: **RPC exit answers once emulation has saved its files (the shadow and .mfc_emulation.log), so a companion app can read them right after** (by @mishamyte | PR #1285)
 - OFW: NFC: emit genuine-NXP CL1 SAK `0x24` for 7-byte UID DESFire tag emulation

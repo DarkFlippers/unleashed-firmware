@@ -100,7 +100,8 @@ static NfcCommand iso14443_4a_listener_run(NfcGenericEvent event, void* context)
                     instance->iso14443_4a_event.type = Iso14443_4aListenerEventTypeHalted;
                     instance->callback(instance->generic_event, instance->context);
                 }
-                command = NfcCommandSleep;
+                // S(DESELECT) puts the card in HALT (ISO/IEC 14443-4 §8)
+                command = NfcCommandHalt;
             }
             if(status & Iso14443_4LayerResultData) {
                 instance->iso14443_4a_event.type = Iso14443_4aListenerEventTypeReceivedData;
@@ -116,14 +117,13 @@ static NfcCommand iso14443_4a_listener_run(NfcGenericEvent event, void* context)
         iso14443_3a_event->type == Iso14443_3aListenerEventTypeFieldOff) {
         iso14443_4a_listener_reset(instance);
 
-        instance->iso14443_4a_event.type = iso14443_3a_event->type ==
-                                                   Iso14443_3aListenerEventTypeHalted ?
-                                               Iso14443_4aListenerEventTypeHalted :
-                                               Iso14443_4aListenerEventTypeFieldOff;
+        const bool halted = iso14443_3a_event->type == Iso14443_3aListenerEventTypeHalted;
+        instance->iso14443_4a_event.type = halted ? Iso14443_4aListenerEventTypeHalted :
+                                                    Iso14443_4aListenerEventTypeFieldOff;
 
-        if(instance->callback) {
-            command = instance->callback(instance->generic_event, instance->context);
-        }
+        // 3A ignores our command on FieldOff; after HLTA only WUPA may wake the card
+        if(instance->callback) instance->callback(instance->generic_event, instance->context);
+        if(halted) command = NfcCommandHalt;
     }
 
     return command;

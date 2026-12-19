@@ -94,6 +94,10 @@ FuriHalNfcEvent furi_hal_nfc_wait_event_common(uint32_t timeout_ms) {
             event |= FuriHalNfcEventTimerBlockTxExpired;
             furi_thread_flags_clear(FuriHalNfcEventInternalTypeTimerBlockTxExpired);
         }
+        if(event_flag & FuriHalNfcEventInternalTypeFieldOff) {
+            event |= FuriHalNfcEventFieldOff;
+            furi_thread_flags_clear(FuriHalNfcEventInternalTypeFieldOff);
+        }
         if(event_flag & FuriHalNfcEventInternalTypeAbort) {
             event |= FuriHalNfcEventAbortRequest;
             furi_thread_flags_clear(FuriHalNfcEventInternalTypeAbort);
@@ -105,7 +109,7 @@ FuriHalNfcEvent furi_hal_nfc_wait_event_common(uint32_t timeout_ms) {
     return event;
 }
 
-bool furi_hal_nfc_event_wait_for_specific_irq(
+uint32_t furi_hal_nfc_event_wait_for_specific_irq(
     const FuriHalSpiBusHandle* handle,
     uint32_t mask,
     uint32_t timeout_ms) {
@@ -125,5 +129,5 @@ bool furi_hal_nfc_event_wait_for_specific_irq(
         irq |= furi_hal_nfc_get_irq(handle);
     }
 
-    return (irq & mask) == mask;
+    return irq;
 }
