@@ -367,8 +367,10 @@ FuriHalNfcError furi_hal_nfc_iso4443a_listener_tx(
     FuriHalNfcError error = FuriHalNfcErrorNone;
 
     const uint32_t irq = furi_hal_nfc_common_fifo_tx(handle, tx_data, tx_bits);
+    // TXE comes once the frame is on air: 9 bits per byte (parity) of 128/fc, plus 10 ms margin
+    const uint32_t tx_ms = 10 + tx_bits * 9 / 8 * 128 / 13560;
     const uint32_t tx_irq =
-        furi_hal_nfc_event_wait_for_specific_irq(handle, ST25R3916_IRQ_MASK_TXE, 10);
+        furi_hal_nfc_event_wait_for_specific_irq(handle, ST25R3916_IRQ_MASK_TXE, tx_ms);
     if(!(tx_irq & ST25R3916_IRQ_MASK_TXE)) error = FuriHalNfcErrorCommunicationTimeout;
     // The TX wait eats IRQs too
     furi_hal_nfc_listener_tx_check_field(irq | tx_irq);
