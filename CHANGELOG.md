@@ -56,6 +56,7 @@
 - NFC: **MIFARE Ultralight AES emulation picks the AUTHENTICATE key by its key number instead of always using DataProtKey**; OriginalityKey always fails, as no dump holds it (by @mishamyte | PR #1310 | Fixes #1306)
 - NFC: **Fix ISO14443-A emulation treating a reply over ~117 bytes as a failed TX, which left it out of Emu Trace** (by @mishamyte | PR #1313 | Fixes #1307)
 - NFC: **Fix a 64-page FAST_READ crashing NTAG215/216 and NTAG I2C emulation** (by @mishamyte | PR #1313 | Fixes #1312)
+- SubGHz: Fix KeeLoq showing a wrong or empty manufacturer name after a KeeLoq key was freed (by @marco8154 | PR #1291)
 ## Other changes
 - NFC: **RPC exit answers once emulation has saved its files (the shadow and .mfc_emulation.log), so a companion app can read them right after** (by @mishamyte | PR #1285)
 - OFW: NFC: emit genuine-NXP CL1 SAK `0x24` for 7-byte UID DESFire tag emulation
@@ -64,6 +65,7 @@
 - OFW: FuriHal: RTC: keep the running second on boot instead of resetting it
 - OFW: FatFs: store `seconds / 2` in `get_fattime()` to fix SD card file modification timestamps
 - OFW: LFRFID: add `PyramidExt` protocol for non-26-bit Pyramid cards
+- OFW: SubGHz: reject BinRAW signals that do not fit the upload buffer instead of crashing
 <br><br>
 
 ----
