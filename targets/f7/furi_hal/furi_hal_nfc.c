@@ -512,17 +512,25 @@ FuriHalNfcError furi_hal_nfc_poller_tx_common(
     return err;
 }
 
-FuriHalNfcError furi_hal_nfc_common_fifo_tx(
+uint32_t furi_hal_nfc_common_fifo_tx(
     const FuriHalSpiBusHandle* handle,
     const uint8_t* tx_data,
     size_t tx_bits) {
-    FuriHalNfcError err = FuriHalNfcErrorNone;
-
+    const uint32_t irq = furi_hal_nfc_get_irq(handle);
     st25r3916_direct_cmd(handle, ST25R3916_CMD_CLEAR_FIFO);
     st25r3916_write_fifo(handle, tx_data, tx_bits);
     st25r3916_direct_cmd(handle, ST25R3916_CMD_TRANSMIT_WITHOUT_CRC);
 
-    return err;
+    return irq;
+}
+
+void furi_hal_nfc_listener_tx_check_field(uint32_t irq) {
+    // A drop the worker never sees keeps the card's session into the next field. EON alone: a
+    // reader reset ended during a TX begun without a field
+    if((irq & (ST25R3916_IRQ_MASK_EOF | ST25R3916_IRQ_MASK_EON)) ||
+       !furi_hal_nfc_field_is_present()) {
+        furi_hal_nfc_event_set(FuriHalNfcEventInternalTypeFieldOff);
+    }
 }
 
 FuriHalNfcError furi_hal_nfc_poller_tx(const uint8_t* tx_data, size_t tx_bits) {

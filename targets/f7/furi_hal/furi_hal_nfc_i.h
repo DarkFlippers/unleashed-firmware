@@ -35,6 +35,8 @@ typedef enum {
         (1U << 3), /**< Transmission block timeout has expired. */
     FuriHalNfcEventInternalTypeTransparentDataReceived =
         (1U << 4), /**< Data was received in transparent mode. */
+    FuriHalNfcEventInternalTypeFieldOff =
+        (1U << 5), /**< Raised by furi_hal_nfc_listener_tx_check_field(). */
 } FuriHalNfcEventInternalType;
 
 /** @brief Special bitmask value of all internal events. */
@@ -42,7 +44,7 @@ typedef enum {
     ((FuriHalNfcEventInternalTypeAbort | FuriHalNfcEventInternalTypeIrq | \
       FuriHalNfcEventInternalTypeTimerFwtExpired |                        \
       FuriHalNfcEventInternalTypeTimerBlockTxExpired |                    \
-      FuriHalNfcEventInternalTypeTransparentDataReceived))
+      FuriHalNfcEventInternalTypeTransparentDataReceived | FuriHalNfcEventInternalTypeFieldOff))
 
 /**
  * @brief NFC HAL internal event structure.
@@ -141,9 +143,10 @@ uint32_t furi_hal_nfc_get_irq(const FuriHalSpiBusHandle* handle);
  * @param[in,out] handle pointer to the SPI handle associated with the NFC chip.
  * @param[in] mask bitmask of one or more interrupts to wait for.
  * @param[in] timeout_ms maximum time to wait for an interrupt, in milliseconds.
- * @returns true if specified interrupt(s) have occured within timeout, false otherwise.
+ * @returns all interrupts read (and so cleared) while waiting: the wait succeeded if they
+ *          include every bit of mask.
  */
-bool furi_hal_nfc_event_wait_for_specific_irq(
+uint32_t furi_hal_nfc_event_wait_for_specific_irq(
     const FuriHalSpiBusHandle* handle,
     uint32_t mask,
     uint32_t timeout_ms);
@@ -176,19 +179,24 @@ bool furi_hal_nfc_iso14443a_listener_is_unanswered_rx(void);
 FuriHalNfcError furi_hal_nfc_common_listener_rx_start(const FuriHalSpiBusHandle* handle);
 
 /**
- * @brief Transmit data using on-chip FIFO.
- *
- * This function is common to all technologies.
+ * @brief Transmit listener data using on-chip FIFO.
  *
  * @param[in,out] handle pointer to the SPI handle associated with the NFC chip.
  * @param[in] tx_data pointer to a byte array containing the data to be transmitted.
  * @param[in] tx_bits transmit data size, in bits.
- * @returns FuriHalNfcErrorNone on success, any other error code on failure.
+ * @returns unmasked IRQs pending before the transmission: the FIFO clear wipes the IRQ status.
  */
-FuriHalNfcError furi_hal_nfc_common_fifo_tx(
+uint32_t furi_hal_nfc_common_fifo_tx(
     const FuriHalSpiBusHandle* handle,
     const uint8_t* tx_data,
     size_t tx_bits);
+
+/**
+ * @brief Raise FieldOff for the next event wait if a listener TX hid a field change.
+ *
+ * @param[in] irq IRQs the TX read, and so cleared.
+ */
+void furi_hal_nfc_listener_tx_check_field(uint32_t irq);
 
 /**
  * @brief Receive data using on-chip FIFO.

@@ -645,7 +645,6 @@ static MfUltralightCommand
     mf_ultralight_c_authenticate_handler_p2(MfUltralightListener* instance, BitBuffer* buffer) {
     MfUltralightCommand command = MfUltralightCommandNotProcessedNAK;
     FURI_LOG_T(TAG, "CMD_ULC_AUTH_2");
-    UNUSED(instance);
     do {
         if(bit_buffer_get_byte(buffer, 0) != 0xAF ||
            bit_buffer_get_size_bytes(buffer) != MF_ULTRALIGHT_C_ENCRYPTED_PACK_SIZE ||
@@ -666,9 +665,9 @@ static MfUltralightCommand
 
         mf_ultralight_3des_shift_data(rndA);
         mf_ultralight_3des_shift_data(instance->rndB);
-        if(memcmp(decoded_shifted_rndB, instance->rndB, sizeof(instance->rndB)) == 0) {
-            instance->auth_state = MfUltralightListenerAuthStateSuccess;
-        }
+        // A wrong RndB' gets a NAK, not ek(RndA') (MF0ICU2 §7.5.5)
+        if(memcmp(decoded_shifted_rndB, instance->rndB, sizeof(instance->rndB)) != 0) break;
+        instance->auth_state = MfUltralightListenerAuthStateSuccess;
 
         mf_ultralight_3des_encrypt(
             &instance->des_context, ck, iv, rndA, MF_ULTRALIGHT_C_AUTH_RND_BLOCK_SIZE, rndA);
@@ -690,9 +689,10 @@ static MfUltralightCommand
     MfUltralightCommand command = MfUltralightCommandNotProcessedNAK;
     FURI_LOG_T(TAG, "CMD_ULC_AUTH_1");
     do {
+        // Only UL-C has a 3DES key; its argument is fixed at 00h (MF0ICU2 §9.5)
         if(!mf_ultralight_support_feature(
-               instance->features, MfUltralightFeatureSupportAuthenticate) &&
-           bit_buffer_get_byte(buffer, 1) == 0x00)
+               instance->features, MfUltralightFeatureSupportAuthenticate) ||
+           bit_buffer_get_byte(buffer, 1) != 0x00)
             break;
 
         bit_buffer_reset(instance->tx_buffer);
@@ -758,31 +758,29 @@ static MfUltralightCommand
         uint8_t* rnd_a = dec;
         const uint8_t* rnd_b_prime = dec + MF_ULTRALIGHT_AES_BLOCK_SIZE;
 
-        // Verify the reader's RndB' equals our RndB rotated left by one byte.
+        // A wrong RndB' gets a NAK, not ek(RndA') (MF0AES20 §8.6.1)
         uint8_t expected[MF_ULTRALIGHT_AES_BLOCK_SIZE];
         memcpy(expected, instance->aes_rnd_b, sizeof(expected));
         mf_ultralight_aes_rol16(expected);
-        if(memcmp(rnd_b_prime, expected, sizeof(expected)) == 0) {
-            instance->auth_state = MfUltralightListenerAuthStateSuccess;
+        if(memcmp(rnd_b_prime, expected, sizeof(expected)) != 0) break;
+        instance->auth_state = MfUltralightListenerAuthStateSuccess;
 
-            // If the card enables secure messaging, derive the session key (same RndA/RndB the
-            // reader used) and enter MAC mode for all subsequent commands. derive expects the
-            // randoms rotated once (it un-rotates them), so rotate the originals here.
-            if(instance->data->page[MF_ULTRALIGHT_AES_CFG_PAGE].data[0] &
-               MF_ULTRALIGHT_AES_CFG_SEC_MSG_ACT) {
-                uint8_t ra_rot[MF_ULTRALIGHT_AES_BLOCK_SIZE];
-                uint8_t rb_rot[MF_ULTRALIGHT_AES_BLOCK_SIZE];
-                memcpy(ra_rot, rnd_a, sizeof(ra_rot));
-                memcpy(rb_rot, instance->aes_rnd_b, sizeof(rb_rot));
-                mf_ultralight_aes_rol16(ra_rot);
-                mf_ultralight_aes_rol16(rb_rot);
-                mf_ultralight_aes_derive_session_key(key, ra_rot, rb_rot, instance->aes_cmac_key);
-                instance->aes_cmac_ctr = 0;
-                instance->aes_sec_msg = true;
-            }
+        // If the card enables secure messaging, derive the session key (same RndA/RndB the
+        // reader used) and enter MAC mode for all subsequent commands. derive expects the
+        // randoms rotated once (it un-rotates them), so rotate the originals here.
+        if(instance->data->page[MF_ULTRALIGHT_AES_CFG_PAGE].data[0] &
+           MF_ULTRALIGHT_AES_CFG_SEC_MSG_ACT) {
+            uint8_t ra_rot[MF_ULTRALIGHT_AES_BLOCK_SIZE];
+            uint8_t rb_rot[MF_ULTRALIGHT_AES_BLOCK_SIZE];
+            memcpy(ra_rot, rnd_a, sizeof(ra_rot));
+            memcpy(rb_rot, instance->aes_rnd_b, sizeof(rb_rot));
+            mf_ultralight_aes_rol16(ra_rot);
+            mf_ultralight_aes_rol16(rb_rot);
+            mf_ultralight_aes_derive_session_key(key, ra_rot, rb_rot, instance->aes_cmac_key);
+            instance->aes_cmac_ctr = 0;
+            instance->aes_sec_msg = true;
         }
 
-        // Respond with ek(RndA') regardless: a wrong key yields an RndA' the reader will reject.
         mf_ultralight_aes_rol16(rnd_a);
         uint8_t enc_a[MF_ULTRALIGHT_AES_BLOCK_SIZE];
         mf_ultralight_aes_listener_crypt(key, MBEDTLS_AES_ENCRYPT, sizeof(enc_a), rnd_a, enc_a);
