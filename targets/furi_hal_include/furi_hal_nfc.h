@@ -490,6 +490,17 @@ void furi_hal_nfc_iso14443a_listener_set_raw_rx_parity(bool enable);
 bool furi_hal_nfc_iso14443a_listener_is_raw_rx_parity(void);
 
 /**
+ * @brief Check whether a WUPA woke the ISO14443-3A listener from HALT (ACTIVE* state).
+ *
+ * A card woken from HALT goes back to HALT on an error, but GOTO_SENSE
+ * (furi_hal_nfc_listener_idle()) takes the chip from ACTIVE* to IDLE: use
+ * furi_hal_nfc_listener_sleep() then.
+ *
+ * @returns true if the chip is in ACTIVE*.
+ */
+bool furi_hal_nfc_iso14443a_listener_is_woken_from_halt(void);
+
+/**
  * @brief Report the reader frames the chip receives and leaves unanswered in listener mode.
  *
  * Outside ACTIVE the chip runs the anticollision by itself and drops any other frame without

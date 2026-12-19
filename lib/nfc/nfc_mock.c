@@ -442,6 +442,13 @@ NfcError nfc_listener_tx(Nfc* instance, const BitBuffer* tx_buffer) {
     return NfcErrorNone;
 }
 
+bool nfc_iso14443a_listener_is_woken_from_halt(Nfc* instance) {
+    furi_check(instance);
+
+    // The mock ignores the listener's NfcCommand, so it is never in ACTIVE*
+    return false;
+}
+
 NfcError nfc_iso14443a_listener_tx_custom_parity(Nfc* instance, const BitBuffer* tx_buffer) {
     return nfc_listener_tx(instance, tx_buffer);
 }

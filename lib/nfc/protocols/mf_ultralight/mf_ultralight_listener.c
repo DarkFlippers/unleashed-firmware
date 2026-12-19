@@ -919,6 +919,13 @@ static void mf_ultralight_listener_prepare_emulation(MfUltralightListener* insta
     mf_ultralight_dynamic_lock_bytes_prepare(instance);
 }
 
+// Woken from HALT, a card returns to HALT on an error (MF0ULx1 §8.4); NfcCommandSleep idles it
+static NfcCommand mf_ultralight_error_command(const MfUltralightListener* instance) {
+    return nfc_iso14443a_listener_is_woken_from_halt(instance->iso14443_3a_listener->nfc) ?
+               NfcCommandHalt :
+               NfcCommandSleep;
+}
+
 static NfcCommand mf_ultralight_command_postprocess(
     MfUltralightCommand mfu_command,
     MfUltralightListener* instance) {
@@ -940,13 +947,14 @@ static NfcCommand mf_ultralight_command_postprocess(
         instance->auth_state = MfUltralightListenerAuthStateIdle;
         // Any error in secure messaging drops the authenticated session; the NAK carries no MAC.
         instance->aes_sec_msg = false;
-        command = NfcCommandSleep;
 
         if(mfu_command == MfUltralightCommandNotProcessedNAK) {
             mf_ultralight_listener_send_short_resp(instance, MF_ULTRALIGHT_CMD_NACK);
         } else if(mfu_command == MfUltralightCommandNotProcessedAuthNAK) {
             mf_ultralight_listener_send_short_resp(instance, MF_ULTRALIGHT_CMD_AUTH_NAK);
         }
+        // Read the chip state after the NAK so the SPI read cannot delay it
+        command = mf_ultralight_error_command(instance);
     }
 
     return command;
@@ -960,7 +968,14 @@ static NfcCommand mf_ultralight_reset_listener_state(
     instance->sector = 0;
     instance->auth_state = MfUltralightListenerAuthStateIdle;
     instance->aes_sec_msg = false;
-    return NfcCommandSleep;
+
+    NfcCommand command = NfcCommandSleep;
+    if(event_type == Iso14443_3aListenerEventTypeHalted) {
+        command = NfcCommandHalt; // Only WUPA wakes the card (MF0ULx1 §8.4.1)
+    } else if(event_type == Iso14443_3aListenerEventTypeReceivedData) {
+        command = mf_ultralight_error_command(instance);
+    }
+    return command;
 }
 
 MfUltralightListener* mf_ultralight_listener_alloc(
