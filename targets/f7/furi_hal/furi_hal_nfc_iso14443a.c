@@ -173,6 +173,11 @@ static uint8_t furi_hal_nfc_iso14443a_listener_pta_state(const FuriHalSpiBusHand
     return pta_state & ST25R3916_REG_PASSIVE_TARGET_STATUS_pta_state_mask;
 }
 
+bool furi_hal_nfc_iso14443a_listener_is_woken_from_halt(void) {
+    return furi_hal_nfc_iso14443a_listener_pta_state(&furi_hal_spi_bus_handle_nfc) ==
+           ST25R3916_REG_PASSIVE_TARGET_STATUS_pta_st_active_x;
+}
+
 static FuriHalNfcEvent furi_hal_nfc_iso14443_3a_listener_wait_event(uint32_t timeout_ms) {
     const FuriHalSpiBusHandle* handle = &furi_hal_spi_bus_handle_nfc;
     furi_hal_nfc_iso14443a_listener_apply_unanswered_rx(
@@ -198,8 +203,7 @@ static FuriHalNfcEvent furi_hal_nfc_iso14443_3a_listener_wait_event(uint32_t tim
             // Woken from HALT (Active*), the chip silently drops the first frame after a
             // transparent TX when it does not check parity, and stops receiving until field off.
             // Checking parity only around the TX does not help
-            if(furi_hal_nfc_iso14443a_listener_pta_state(handle) !=
-               ST25R3916_REG_PASSIVE_TARGET_STATUS_pta_st_active_x) {
+            if(!furi_hal_nfc_iso14443a_listener_is_woken_from_halt()) {
                 furi_hal_nfc_iso14443a_listener_apply_raw_rx_parity(handle, true);
             }
         }

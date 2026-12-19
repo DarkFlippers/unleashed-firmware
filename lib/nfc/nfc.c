@@ -874,6 +874,12 @@ NfcError nfc_iso14443a_poller_trx_sdd_frame(
     return ret;
 }
 
+bool nfc_iso14443a_listener_is_woken_from_halt(Nfc* instance) {
+    furi_check(instance);
+
+    return furi_hal_nfc_iso14443a_listener_is_woken_from_halt();
+}
+
 NfcError nfc_iso14443a_listener_tx_custom_parity(Nfc* instance, const BitBuffer* tx_buffer) {
     furi_check(instance);
     furi_check(tx_buffer);

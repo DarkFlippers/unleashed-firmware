@@ -418,6 +418,17 @@ NfcError nfc_iso14443a_poller_trx_custom_parity(
 NfcError nfc_iso14443a_listener_tx_custom_parity(Nfc* instance, const BitBuffer* tx_buffer);
 
 /**
+ * @brief Check whether the ISO14443-3A listener is in ACTIVE*, selected after a WUPA from HALT.
+ *
+ * A card in ACTIVE* goes back to HALT on an error, so the listener should return
+ * NfcCommandHalt then: NfcCommandSleep leaves the chip in IDLE.
+ *
+ * @param[in] instance pointer to the instance to be checked.
+ * @returns true if the listener is in ACTIVE*.
+ */
+bool nfc_iso14443a_listener_is_woken_from_halt(Nfc* instance);
+
+/**
  * @brief Set ISO14443-3A collision resolution parameters in listener mode.
  *
  * Configures the NFC hardware for automatic collision resolution.

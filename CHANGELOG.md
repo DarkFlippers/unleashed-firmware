@@ -46,6 +46,7 @@
 - Settings: **Main Menu settings: reorder and hide menu items, add external `.fap` apps with a choice of icon rendering, choose the menu style (moved from Desktop); long names scroll in the default menu** (by @xMasterX & @mishamyte | PR #1296)
 - HID: **Mouse Jiggler can stop itself after 15 min to 12 h, with the time left on screen** (Up/Down while stopped; Off by default) (by @kwaadrat & @mishamyte | PR #1283)
 - NFC: **Fix MIFARE Classic emulation failing IronLogic readers with OTP 1 on and ZERO off** (by @mishamyte | PR #1298)
+- NFC: **Fix MIFARE Ultralight and NTAG emulation still answering REQA after a reader halts it; only WUPA wakes it, as on a real card** (by @mishamyte | PR #TBD | Fixes #1275)
 ## Other changes
 - NFC: **RPC exit answers once emulation has saved its files (the shadow and .mfc_emulation.log), so a companion app can read them right after** (by @mishamyte | PR #1285)
 - OFW: NFC: emit genuine-NXP CL1 SAK `0x24` for 7-byte UID DESFire tag emulation
