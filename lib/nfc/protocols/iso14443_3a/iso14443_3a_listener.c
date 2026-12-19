@@ -99,7 +99,7 @@ NfcCommand iso14443_3a_listener_run(NfcGenericEvent event, void* context) {
         command = NfcCommandSleep;
     } else if(nfc_event->type == NfcEventTypeRxEnd) {
         if(iso14443_3a_listener_halt_received(nfc_event->data.buffer)) {
-            // HALT (only WUPA wakes it) unless an upper protocol is there and does not opt in
+            // HALT (only WUPA wakes it) unless a callback is set and does not return Halt
             command = NfcCommandHalt;
             if(instance->callback) {
                 instance->iso14443_3a_event.type = Iso14443_3aListenerEventTypeHalted;
