@@ -738,17 +738,29 @@ static void mf_ultralight_aes_listener_crypt(
     mbedtls_aes_free(&ctx);
 }
 
+// No read captures UIDRetrKey, so a dump holds the all-zero default unless edited
+static void
+    mf_ultralight_aes_listener_get_key(const MfUltralightListener* instance, uint8_t* key) {
+    // DataProtKey at pages 30h-33h, UIDRetrKey at 34h-37h, both in card byte order
+    const uint8_t* stored =
+        instance->data->page[MF_ULTRALIGHT_AES_DATA_KEY_PAGE + 4 * instance->aes_key_type].data;
+    for(size_t i = 0; i < MF_ULTRALIGHT_AES_KEY_SIZE; i++) {
+        key[i] = stored[MF_ULTRALIGHT_AES_KEY_SIZE - 1 - i];
+    }
+}
+
 static MfUltralightCommand
     mf_ultralight_aes_authenticate_handler_p2(MfUltralightListener* instance, BitBuffer* buffer) {
     MfUltralightCommand command = MfUltralightCommandNotProcessedNAK;
     FURI_LOG_T(TAG, "CMD_ULAES_AUTH_2");
     do {
         if(bit_buffer_get_byte(buffer, 0) != 0xAF ||
-           bit_buffer_get_size_bytes(buffer) != MF_ULTRALIGHT_AES_AUTH_P2_CMD_SIZE)
+           bit_buffer_get_size_bytes(buffer) != MF_ULTRALIGHT_AES_AUTH_P2_CMD_SIZE ||
+           instance->aes_key_type == MfUltralightAesKeyTypeOriginality)
             break;
 
         uint8_t key[MF_ULTRALIGHT_AES_KEY_SIZE];
-        mf_ultralight_aes_get_key(instance->data, key);
+        mf_ultralight_aes_listener_get_key(instance, key);
 
         // Decrypt ek(RndA || RndB') -> RndA || RndB'
         const uint8_t* enc = bit_buffer_get_data(buffer) + 1;
@@ -763,7 +775,10 @@ static MfUltralightCommand
         memcpy(expected, instance->aes_rnd_b, sizeof(expected));
         mf_ultralight_aes_rol16(expected);
         if(memcmp(rnd_b_prime, expected, sizeof(expected)) != 0) break;
-        instance->auth_state = MfUltralightListenerAuthStateSuccess;
+        // UIDRetrKey gives TRACEABLE, which unlocks no protected pages (MF0AES20 §8.4.5)
+        if(instance->aes_key_type == MfUltralightAesKeyTypeData) {
+            instance->auth_state = MfUltralightListenerAuthStateSuccess;
+        }
 
         // If the card enables secure messaging, derive the session key (same RndA/RndB the
         // reader used) and enter MAC mode for all subsequent commands. derive expects the
@@ -799,21 +814,28 @@ static MfUltralightCommand
     mf_ultralight_aes_authenticate_handler_p1(MfUltralightListener* instance, BitBuffer* buffer) {
     MfUltralightCommand command = MfUltralightCommandNotProcessedNAK;
     FURI_LOG_T(TAG, "CMD_ULAES_AUTH_1");
-    UNUSED(buffer); // key number argument is ignored; only DataProtKey is emulated
     do {
         // A new authentication drops any prior authenticated state (and secure messaging) until
         // part 2 succeeds.
         instance->auth_state = MfUltralightListenerAuthStateIdle;
         instance->aes_sec_msg = false;
 
-        uint8_t key[MF_ULTRALIGHT_AES_KEY_SIZE];
-        mf_ultralight_aes_get_key(instance->data, key);
-
-        furi_hal_random_fill_buf(instance->aes_rnd_b, sizeof(instance->aes_rnd_b));
+        // Arg 00h DataProtKey, 01h UIDRetrKey, 02h OriginalityKey (MF0AES20 Table 52)
+        const uint8_t key_type = bit_buffer_get_byte(buffer, 1);
+        if(key_type > MfUltralightAesKeyTypeOriginality) break;
+        instance->aes_key_type = key_type;
 
         uint8_t enc_b[MF_ULTRALIGHT_AES_BLOCK_SIZE];
-        mf_ultralight_aes_listener_crypt(
-            key, MBEDTLS_AES_ENCRYPT, sizeof(enc_b), instance->aes_rnd_b, enc_b);
+        if(key_type == MfUltralightAesKeyTypeOriginality) {
+            // No dump holds NXP's OriginalityKey: answer noise, and part 2 NAKs
+            furi_hal_random_fill_buf(enc_b, sizeof(enc_b));
+        } else {
+            uint8_t key[MF_ULTRALIGHT_AES_KEY_SIZE];
+            mf_ultralight_aes_listener_get_key(instance, key);
+            furi_hal_random_fill_buf(instance->aes_rnd_b, sizeof(instance->aes_rnd_b));
+            mf_ultralight_aes_listener_crypt(
+                key, MBEDTLS_AES_ENCRYPT, sizeof(enc_b), instance->aes_rnd_b, enc_b);
+        }
 
         bit_buffer_reset(instance->tx_buffer);
         bit_buffer_append_byte(instance->tx_buffer, 0xAF);
