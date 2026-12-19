@@ -9,7 +9,8 @@
 
 #define TAG "Iso14443_3aListener"
 
-#define ISO14443_3A_LISTENER_MAX_BUFFER_SIZE (256)
+// Room for the CRC appended to a 256-byte reply (a 64-page FAST_READ)
+#define ISO14443_3A_LISTENER_MAX_BUFFER_SIZE (256 + ISO14443_CRC_SIZE)
 
 static bool iso14443_3a_listener_halt_received(BitBuffer* buf) {
     bool halt_cmd_received = false;

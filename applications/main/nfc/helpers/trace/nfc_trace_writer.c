@@ -15,7 +15,7 @@
 // ~150 frames (an MFC 1K dump is ~5 KB): covers an SD write stall while the writer drains it
 #define NFC_TRACE_STREAM_SIZE (4096U)
 #define NFC_TRACE_MAX_RECORD \
-    (sizeof(NfcTraceRecord) + NFC_TRACE_RECORD_MAX_DATA + NFC_TRACE_RECORD_MAX_DATA / 8U)
+    (sizeof(NfcTraceRecord) + NFC_TRACE_RECORD_MAX_DATA + (NFC_TRACE_RECORD_MAX_DATA + 7U) / 8U)
 #define NFC_TRACE_OUT_SIZE     (1024U)
 #define NFC_TRACE_POLL_MS      (100U)
 #define NFC_TRACE_THREAD_STACK (2048U)
