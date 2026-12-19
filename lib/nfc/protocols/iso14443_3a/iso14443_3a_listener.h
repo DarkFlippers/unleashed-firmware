@@ -11,7 +11,8 @@ typedef struct Iso14443_3aListener Iso14443_3aListener;
 
 typedef enum {
     Iso14443_3aListenerEventTypeFieldOff,
-    Iso14443_3aListenerEventTypeHalted, /**< Return NfcCommandHalt to enter HALT, else IDLE. */
+    /** Return NfcCommandHalt to enter HALT, else IDLE. With no callback the listener halts. */
+    Iso14443_3aListenerEventTypeHalted,
 
     Iso14443_3aListenerEventTypeReceivedStandardFrame,
     Iso14443_3aListenerEventTypeReceivedData,

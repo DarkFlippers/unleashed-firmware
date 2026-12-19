@@ -52,6 +52,7 @@
 - NFC: **MIFARE Ultralight C and AES emulation now NAK an AUTHENTICATE with the wrong key, as a real card does** (by @mishamyte | PR #1304 | Fixes #1303)
 - NFC: **ISO14443-A and FeliCa emulation no longer miss a field drop during a reply, which kept the card's session into the next field** (by @mishamyte | PR #1304 | Fixes #1301)
 - NFC: **Emulation ignores a reader frame it failed to read instead of handling the previous frame again** (by @mishamyte | PR #1304 | Fixes #1278)
+- NFC: **Fix ISO14443-3A emulation still answering REQA after a reader halts it; only WUPA wakes it** (by @mishamyte | PR #1309 | Fixes #1305)
 ## Other changes
 - NFC: **RPC exit answers once emulation has saved its files (the shadow and .mfc_emulation.log), so a companion app can read them right after** (by @mishamyte | PR #1285)
 - OFW: NFC: emit genuine-NXP CL1 SAK `0x24` for 7-byte UID DESFire tag emulation
