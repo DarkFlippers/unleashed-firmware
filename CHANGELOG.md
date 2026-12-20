@@ -57,6 +57,7 @@
 - NFC: **Fix ISO14443-A emulation treating a reply over ~117 bytes as a failed TX, which left it out of Emu Trace** (by @mishamyte | PR #1313 | Fixes #1307)
 - NFC: **Fix a 64-page FAST_READ crashing NTAG215/216 and NTAG I2C emulation** (by @mishamyte | PR #1313 | Fixes #1312)
 - SubGHz: Fix KeeLoq showing a wrong or empty manufacturer name after a KeeLoq key was freed (by @marco8154 | PR #1291)
+- iButton: **Fix some RW1990.1 blanks never getting written: Write ID stayed on "Writing ID" when the blank reset mid-write** (by @mishamyte | PR #1314 | Fixes #1143)
 ## Other changes
 - NFC: **RPC exit answers once emulation has saved its files (the shadow and .mfc_emulation.log), so a companion app can read them right after** (by @mishamyte | PR #1285)
 - OFW: NFC: emit genuine-NXP CL1 SAK `0x24` for 7-byte UID DESFire tag emulation
