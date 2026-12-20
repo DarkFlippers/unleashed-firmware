@@ -3,7 +3,7 @@
  * ABI between the app and the Extra Actions plugin (ibutton_extra.fal).
  *
  * Extra actions are rarely used, so their code is loaded on demand instead of sitting in the
- * app image. The app owns the screens and the thread; the plugin only drives the blank.
+ * app image. The app owns the screens and the polling; the plugin only drives the blank.
  */
 
 #pragma once

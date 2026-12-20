@@ -12,8 +12,8 @@
  * Cyfral and Metakom are written as a 36-bit frame with a 4-bit prefix and are
  * finalized into the matching mode. The frame is read back and compared before
  * the blank is finalized, so a blank that fails verification stays writable.
- * A finalized blank stops answering 1-Wire, so it cannot be written again; the
- * iButton app's Erase TM01x clears its Cyfral or Metakom flag.
+ * A finalized blank stops answering 1-Wire, so it cannot be written again until
+ * its Cyfral or Metakom flag is cleared.
  */
 
 /**

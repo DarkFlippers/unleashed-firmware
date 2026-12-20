@@ -9,38 +9,44 @@
 
 #define IBUTTON_EXTRA_PLUGIN_PATH APP_ASSETS_PATH("plugins/ibutton_extra.fal")
 
-#define IBUTTON_TM01X_ERASE_POLL_MS   100
-#define IBUTTON_TM01X_ERASE_FLAG_STOP (1U << 0)
-
 // The erase code lives in the plugin, so it is only in RAM while this scene is up.
 static PluginManager* extra_plugin_manager;
 static const iButtonExtraPlugin* extra_plugin;
-static FuriThread* erase_thread;
+// Polling on the app's 100 ms tick until something answers
+static bool erasing;
 
-static int32_t ibutton_scene_tm01x_erase_thread(void* context) {
-    iButton* ibutton = context;
+static void ibutton_scene_tm01x_erase_set_otg(bool enable) {
+    // The key on the contacts is powered from 5 V, as in reading and writing
+    Power* power = furi_record_open(RECORD_POWER);
+    power_enable_otg(power, enable);
+    furi_record_close(RECORD_POWER);
+}
 
-    iButtonTm01xEraseResult result;
-    while((result = extra_plugin->tm01x_erase()) == iButtonTm01xEraseResultNoKey) {
-        const uint32_t flags = furi_thread_flags_wait(
-            IBUTTON_TM01X_ERASE_FLAG_STOP, FuriFlagWaitAny, IBUTTON_TM01X_ERASE_POLL_MS);
-        if(flags == IBUTTON_TM01X_ERASE_FLAG_STOP) return 0;
-    }
-
-    iButtonCustomEvent event = iButtonCustomEventTm01xEraseFailed;
-    if(result == iButtonTm01xEraseResultErased) {
-        event = iButtonCustomEventTm01xErased;
-    } else if(result == iButtonTm01xEraseResultNotLocked) {
-        event = iButtonCustomEventTm01xNotLocked;
-    }
-    view_dispatcher_send_custom_event(ibutton->view_dispatcher, event);
-
-    return 0;
+static void ibutton_scene_tm01x_erase_stop(void) {
+    if(!erasing) return;
+    erasing = false;
+    ibutton_scene_tm01x_erase_set_otg(false);
 }
 
 static void ibutton_scene_tm01x_erase_popup_callback(void* context) {
     iButton* ibutton = context;
     view_dispatcher_send_custom_event(ibutton->view_dispatcher, iButtonCustomEventBack);
+}
+
+static void ibutton_scene_tm01x_erase_show_success(iButton* ibutton) {
+    Popup* popup = ibutton->popup;
+
+    popup_reset(popup);
+    popup_set_icon(popup, 0, 9, &I_iButtonDolphinVerySuccess_92x55);
+    popup_set_text(popup, "Successfully\nerased!", 90, 1, AlignCenter, AlignTop);
+    popup_set_callback(popup, ibutton_scene_tm01x_erase_popup_callback);
+    popup_set_context(popup, ibutton);
+    popup_set_timeout(popup, 1500);
+    popup_enable_timeout(popup);
+
+    ibutton_notification_message(ibutton, iButtonNotificationMessageBlinkStop);
+    ibutton_notification_message(ibutton, iButtonNotificationMessageSuccess);
+    ibutton_notification_message(ibutton, iButtonNotificationMessageGreenOn);
 }
 
 static void
@@ -102,65 +108,44 @@ void ibutton_scene_tm01x_erase_on_enter(void* context) {
 
     ibutton_notification_message(ibutton, iButtonNotificationMessageEmulateStart);
 
-    // The key on the contacts is powered from 5 V, as in reading and writing
-    Power* power = furi_record_open(RECORD_POWER);
-    power_enable_otg(power, true);
-    furi_record_close(RECORD_POWER);
-
-    erase_thread =
-        furi_thread_alloc_ex("iButtonTm01xErase", 2048, ibutton_scene_tm01x_erase_thread, ibutton);
-    furi_thread_start(erase_thread);
+    ibutton_scene_tm01x_erase_set_otg(true);
+    erasing = true;
 }
 
 bool ibutton_scene_tm01x_erase_on_event(void* context, SceneManagerEvent event) {
     iButton* ibutton = context;
-    Popup* popup = ibutton->popup;
 
-    if(event.type != SceneManagerEventTypeCustom) return false;
+    if(event.type == SceneManagerEventTypeTick) {
+        if(!erasing) return true;
 
-    if(event.event == iButtonCustomEventTm01xErased) {
-        popup_reset(popup);
-        popup_set_icon(popup, 0, 9, &I_iButtonDolphinVerySuccess_92x55);
-        popup_set_text(popup, "Successfully\nerased!", 90, 1, AlignCenter, AlignTop);
-        popup_set_callback(popup, ibutton_scene_tm01x_erase_popup_callback);
-        popup_set_context(popup, ibutton);
-        popup_set_timeout(popup, 1500);
-        popup_enable_timeout(popup);
+        const iButtonTm01xEraseResult result = extra_plugin->tm01x_erase();
+        if(result == iButtonTm01xEraseResultNoKey) return true;
 
-        ibutton_notification_message(ibutton, iButtonNotificationMessageBlinkStop);
-        ibutton_notification_message(ibutton, iButtonNotificationMessageSuccess);
-        ibutton_notification_message(ibutton, iButtonNotificationMessageGreenOn);
-    } else if(event.event == iButtonCustomEventTm01xNotLocked) {
-        ibutton_scene_tm01x_erase_show_error(
-            ibutton, "Nothing to Erase", "This key already\nanswers as Dallas");
-    } else if(event.event == iButtonCustomEventTm01xEraseFailed) {
-        ibutton_scene_tm01x_erase_show_error(
-            ibutton, "Cannot Erase", "Not a TM01x blank,\nor it did not answer");
-    } else if(event.event == iButtonCustomEventBack) {
-        scene_manager_previous_scene(ibutton->scene_manager);
-    } else {
-        return false;
+        ibutton_scene_tm01x_erase_stop();
+        if(result == iButtonTm01xEraseResultErased) {
+            ibutton_scene_tm01x_erase_show_success(ibutton);
+        } else if(result == iButtonTm01xEraseResultNotLocked) {
+            ibutton_scene_tm01x_erase_show_error(
+                ibutton, "Nothing to Erase", "This key already\nanswers as Dallas");
+        } else {
+            ibutton_scene_tm01x_erase_show_error(
+                ibutton, "Cannot Erase", "Not a TM01x blank,\nor it did not answer");
+        }
+        return true;
     }
 
-    return true;
+    if(event.type == SceneManagerEventTypeCustom && event.event == iButtonCustomEventBack) {
+        scene_manager_previous_scene(ibutton->scene_manager);
+        return true;
+    }
+
+    return false;
 }
 
 void ibutton_scene_tm01x_erase_on_exit(void* context) {
     iButton* ibutton = context;
 
-    if(erase_thread) {
-        furi_thread_flags_set(furi_thread_get_id(erase_thread), IBUTTON_TM01X_ERASE_FLAG_STOP);
-        furi_thread_join(erase_thread);
-        furi_thread_free(erase_thread);
-        erase_thread = NULL;
-
-        Power* power = furi_record_open(RECORD_POWER);
-        power_enable_otg(power, false);
-        furi_record_close(RECORD_POWER);
-    }
-
-    // Only after the thread: it runs code from the plugin
-    extra_plugin = NULL;
+    ibutton_scene_tm01x_erase_stop();
     if(extra_plugin_manager) {
         plugin_manager_free(extra_plugin_manager);
         extra_plugin_manager = NULL;

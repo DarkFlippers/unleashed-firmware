@@ -106,8 +106,8 @@ static void tm01x_send_unlock_word(uint32_t period) {
     const uint32_t start = DWT->CYCCNT;
     for(uint32_t i = 0; i < TM01X_UNLOCK_WORD_BITS; i++) {
         furi_hal_ibutton_pin_write((TM01X_UNLOCK_WORD >> i) & 1U);
-        while(DWT->CYCCNT - start < (i + 1) * period) {
-        }
+        furi_hal_cortex_timer_wait(
+            (FuriHalCortexTimer){.start = start, .value = (i + 1) * period});
     }
     furi_hal_ibutton_pin_write(true);
     FURI_CRITICAL_EXIT();
@@ -176,25 +176,24 @@ static iButtonTm01xEraseResult tm01x_unlock_and_clear(OneWireHost* host, uint32_
         return iButtonTm01xEraseResultFailed;
     }
 
-    bool lost = !tm01x_read_flag(host, TM01X_CMD_READ_METAKOM, &metakom);
-    if(!lost) {
-        FURI_LOG_I(
-            TAG, "Unlocked at %lu us a bit: Cyfral %d, Metakom %d", period_us, cyfral, metakom);
-
-        // It sent a code, so a flag must be set: none means the reads are not to be trusted
-        if(!cyfral && !metakom) {
-            FURI_LOG_W(TAG, "No mode flag set");
-            return iButtonTm01xEraseResultFailed;
-        }
-
-        lost = (cyfral && !tm01x_clear_flag(host, TM01X_CMD_FLAG_CYFRAL)) ||
-               (metakom && !tm01x_clear_flag(host, TM01X_CMD_FLAG_METAKOM)) ||
-               !tm01x_read_flag(host, TM01X_CMD_READ_CYFRAL, &cyfral) ||
-               !tm01x_read_flag(host, TM01X_CMD_READ_METAKOM, &metakom);
+    if(!tm01x_read_flag(host, TM01X_CMD_READ_METAKOM, &metakom)) {
+        FURI_LOG_W(TAG, "Lost the blank after the unlock");
+        return iButtonTm01xEraseResultFailed;
     }
 
-    if(lost) {
-        FURI_LOG_W(TAG, "Lost the blank after the unlock");
+    FURI_LOG_I(TAG, "Unlocked at %lu us a bit: Cyfral %d, Metakom %d", period_us, cyfral, metakom);
+
+    // It sent a code, so a flag must be set: none means the reads are not to be trusted
+    if(!cyfral && !metakom) {
+        FURI_LOG_W(TAG, "No mode flag set");
+        return iButtonTm01xEraseResultFailed;
+    }
+
+    if((cyfral && !tm01x_clear_flag(host, TM01X_CMD_FLAG_CYFRAL)) ||
+       (metakom && !tm01x_clear_flag(host, TM01X_CMD_FLAG_METAKOM)) ||
+       !tm01x_read_flag(host, TM01X_CMD_READ_CYFRAL, &cyfral) ||
+       !tm01x_read_flag(host, TM01X_CMD_READ_METAKOM, &metakom)) {
+        FURI_LOG_W(TAG, "Lost the blank while clearing");
         return iButtonTm01xEraseResultFailed;
     }
 

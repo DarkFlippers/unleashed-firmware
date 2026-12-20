@@ -9,8 +9,8 @@
 #define TM01X_CMD_WRITE_ROM 0xC5
 #define TM01X_CMD_READ_ROM  0x33
 
-#define TM01X_CMD_FINALIZE_CYFRAL  0xCA
-#define TM01X_CMD_FINALIZE_METAKOM 0xCB
+#define TM01X_CMD_FLAG_CYFRAL  0xCA
+#define TM01X_CMD_FLAG_METAKOM 0xCB
 
 #define TM01X_ROM_SIZE 8U
 
@@ -44,8 +44,8 @@ typedef struct {
 } Tm01xFrameInfo;
 
 static const Tm01xFrameInfo tm01x_frames[] = {
-    [Tm01xFrameCyfral] = {.frame_prefix = 0x01U, .finalize_command = TM01X_CMD_FINALIZE_CYFRAL},
-    [Tm01xFrameMetakom] = {.frame_prefix = 0x02U, .finalize_command = TM01X_CMD_FINALIZE_METAKOM},
+    [Tm01xFrameCyfral] = {.frame_prefix = 0x01U, .finalize_command = TM01X_CMD_FLAG_CYFRAL},
+    [Tm01xFrameMetakom] = {.frame_prefix = 0x02U, .finalize_command = TM01X_CMD_FLAG_METAKOM},
 };
 
 _Static_assert(
