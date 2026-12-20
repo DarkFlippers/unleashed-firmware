@@ -18,14 +18,14 @@ extern "C" {
 #define IBUTTON_EXTRA_PLUGIN_API_VERSION 1
 
 typedef enum {
-    iButtonTm01xEraseResultNoKey, /**< Nothing on the contacts yet */
+    iButtonTm01xEraseResultNoKey, /**< Nothing on the contacts sends a code or answers */
     iButtonTm01xEraseResultNotLocked, /**< The key answers 1-Wire: nothing to erase */
-    iButtonTm01xEraseResultErased, /**< Cyfral and Metakom flags read back cleared */
-    iButtonTm01xEraseResultFailed, /**< A Cyfral or Metakom key that did not switch back */
+    iButtonTm01xEraseResultErased, /**< The blank answers 1-Wire again after the clear */
+    iButtonTm01xEraseResultFailed, /**< A Cyfral or Metakom code that did not switch back */
 } iButtonTm01xEraseResult;
 
 typedef struct {
-    /** One erase attempt on whatever touches the contacts. Blocks for up to about 200 ms. */
+    /** One erase attempt on whatever touches the contacts. Blocks for up to about 1 s. */
     iButtonTm01xEraseResult (*tm01x_erase)(void);
 } iButtonExtraPlugin;
 

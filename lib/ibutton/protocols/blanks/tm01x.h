@@ -35,7 +35,7 @@ bool tm01x_write_dallas(OneWireHost* host, const uint8_t* data, size_t data_size
  *              order they go on the wire.
  *
  * @returns true if the code was written, read back without differences and the
- *          blank stopped answering 1-Wire after the finalize command.
+ *          finalize command was sent.
  */
 bool tm01x_write_cyfral(OneWireHost* host, uint32_t code);
 
@@ -47,6 +47,6 @@ bool tm01x_write_cyfral(OneWireHost* host, uint32_t code);
  *              order they go on the wire.
  *
  * @returns true if the code was written, read back without differences and the
- *          blank stopped answering 1-Wire after the finalize command.
+ *          finalize command was sent.
  */
 bool tm01x_write_metakom(OneWireHost* host, uint32_t code);

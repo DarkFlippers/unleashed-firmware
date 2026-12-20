@@ -1,6 +1,7 @@
 #include "../ibutton_i.h"
 #include "../plugins/extra/ibutton_extra_plugin.h"
 
+#include <furi_hal_rtc.h>
 #include <flipper_application/plugins/plugin_manager.h>
 #include <loader/firmware_api/firmware_api.h>
 #include <power/power_service/power.h>
@@ -11,9 +12,13 @@
 
 // The erase code lives in the plugin, so it is only in RAM while this scene is up.
 static PluginManager* extra_plugin_manager;
+// Set while polling on the app's 100 ms tick until something answers
 static const iButtonExtraPlugin* extra_plugin;
-// Polling on the app's 100 ms tick until something answers
-static bool erasing;
+// A blank that did not erase is tried again for this long, as a TMD-5S resends the word. RTC
+// seconds: the erase holds the tick interrupt off for milliseconds at a time.
+#define TM01X_ERASE_RETRY_S 5U
+static bool retrying;
+static uint32_t retry_since;
 
 static void ibutton_scene_tm01x_erase_set_otg(bool enable) {
     // The key on the contacts is powered from 5 V, as in reading and writing
@@ -22,10 +27,11 @@ static void ibutton_scene_tm01x_erase_set_otg(bool enable) {
     furi_record_close(RECORD_POWER);
 }
 
-static void ibutton_scene_tm01x_erase_stop(void) {
-    if(!erasing) return;
-    erasing = false;
+static void ibutton_scene_tm01x_erase_stop(iButton* ibutton) {
+    if(!extra_plugin) return;
+    extra_plugin = NULL;
     ibutton_scene_tm01x_erase_set_otg(false);
+    ibutton_notification_message(ibutton, iButtonNotificationMessageBlinkStop);
 }
 
 static void ibutton_scene_tm01x_erase_popup_callback(void* context) {
@@ -43,23 +49,24 @@ static void ibutton_scene_tm01x_erase_show_success(iButton* ibutton) {
     popup_set_context(popup, ibutton);
     popup_set_timeout(popup, 1500);
     popup_enable_timeout(popup);
-    // The timeout only starts when the view is entered, and it already is
+    // The timeout starts on view enter; the Popup is already current, so switch to it again
     view_dispatcher_switch_to_view(ibutton->view_dispatcher, iButtonViewPopup);
 
-    ibutton_notification_message(ibutton, iButtonNotificationMessageBlinkStop);
     ibutton_notification_message(ibutton, iButtonNotificationMessageSuccess);
     ibutton_notification_message(ibutton, iButtonNotificationMessageGreenOn);
 }
 
 static void
-    ibutton_scene_tm01x_erase_show_error(iButton* ibutton, const char* header, const char* text) {
-    Popup* popup = ibutton->popup;
-
+    ibutton_scene_tm01x_erase_set_error(Popup* popup, const char* header, const char* text) {
     popup_reset(popup);
-    popup_set_header(popup, header, 64, 4, AlignCenter, AlignTop);
-    popup_set_text(popup, text, 64, 20, AlignCenter, AlignTop);
+    popup_set_icon(popup, 83, 22, &I_WarningDolphinFlip_45x42);
+    popup_set_header(popup, header, 64, 3, AlignCenter, AlignTop);
+    popup_set_text(popup, text, 3, 19, AlignLeft, AlignTop);
+}
 
-    ibutton_notification_message(ibutton, iButtonNotificationMessageBlinkStop);
+static void
+    ibutton_scene_tm01x_erase_show_error(iButton* ibutton, const char* header, const char* text) {
+    ibutton_scene_tm01x_erase_set_error(ibutton->popup, header, text);
     ibutton_notification_message(ibutton, iButtonNotificationMessageError);
     ibutton_notification_message(ibutton, iButtonNotificationMessageRedOn);
 }
@@ -95,10 +102,8 @@ void ibutton_scene_tm01x_erase_on_enter(void* context) {
         plugin_manager_free(extra_plugin_manager);
         extra_plugin_manager = NULL;
 
-        popup_set_icon(popup, 83, 22, &I_WarningDolphinFlip_45x42);
-        popup_set_header(popup, "Error", 64, 3, AlignCenter, AlignTop);
-        popup_set_text(
-            popup, "Erase TM01x\nmissing.\nUpdate the\nSD resources", 3, 19, AlignLeft, AlignTop);
+        ibutton_scene_tm01x_erase_set_error(
+            popup, "Error", "Erase TM01x\nmissing.\nUpdate the\nSD resources");
         view_dispatcher_switch_to_view(ibutton->view_dispatcher, iButtonViewPopup);
         return;
     }
@@ -111,27 +116,38 @@ void ibutton_scene_tm01x_erase_on_enter(void* context) {
     ibutton_notification_message(ibutton, iButtonNotificationMessageEmulateStart);
 
     ibutton_scene_tm01x_erase_set_otg(true);
-    erasing = true;
+    retrying = false;
 }
 
 bool ibutton_scene_tm01x_erase_on_event(void* context, SceneManagerEvent event) {
     iButton* ibutton = context;
 
     if(event.type == SceneManagerEventTypeTick) {
-        if(!erasing) return true;
+        if(!extra_plugin) return true;
 
         const iButtonTm01xEraseResult result = extra_plugin->tm01x_erase();
-        if(result == iButtonTm01xEraseResultNoKey) return true;
+        if(result == iButtonTm01xEraseResultNoKey) {
+            // A blank lifted and pressed on again gets a new retry window
+            retrying = false;
+            return true;
+        }
+        if(result == iButtonTm01xEraseResultFailed) {
+            if(!retrying) {
+                retrying = true;
+                retry_since = furi_hal_rtc_get_timestamp();
+            }
+            if(furi_hal_rtc_get_timestamp() - retry_since < TM01X_ERASE_RETRY_S) return true;
+        }
 
-        ibutton_scene_tm01x_erase_stop();
+        ibutton_scene_tm01x_erase_stop(ibutton);
         if(result == iButtonTm01xEraseResultErased) {
             ibutton_scene_tm01x_erase_show_success(ibutton);
         } else if(result == iButtonTm01xEraseResultNotLocked) {
             ibutton_scene_tm01x_erase_show_error(
-                ibutton, "Nothing to Erase", "This key already\nanswers as Dallas");
+                ibutton, "Nothing to Erase", "This key\nalready answers\nas Dallas");
         } else {
             ibutton_scene_tm01x_erase_show_error(
-                ibutton, "Cannot Erase", "Not a TM01x blank,\nor it did not answer");
+                ibutton, "Cannot Erase", "Not a TM01x\nblank, or it\ndid not answer");
         }
         return true;
     }
@@ -147,7 +163,7 @@ bool ibutton_scene_tm01x_erase_on_event(void* context, SceneManagerEvent event) 
 void ibutton_scene_tm01x_erase_on_exit(void* context) {
     iButton* ibutton = context;
 
-    ibutton_scene_tm01x_erase_stop();
+    ibutton_scene_tm01x_erase_stop(ibutton);
     if(extra_plugin_manager) {
         plugin_manager_free(extra_plugin_manager);
         extra_plugin_manager = NULL;
@@ -155,7 +171,6 @@ void ibutton_scene_tm01x_erase_on_exit(void* context) {
 
     popup_reset(ibutton->popup);
 
-    ibutton_notification_message(ibutton, iButtonNotificationMessageBlinkStop);
     ibutton_notification_message(ibutton, iButtonNotificationMessageRedOff);
     ibutton_notification_message(ibutton, iButtonNotificationMessageGreenOff);
 }

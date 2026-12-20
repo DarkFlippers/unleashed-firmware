@@ -102,6 +102,8 @@ void ibutton_scene_write_on_enter(void* context) {
     }
 
     ibutton_scene_write_draw(ibutton, NULL);
+    // Blank types announced in the current pass, see the NoDetect event
+    scene_manager_set_scene_state(ibutton->scene_manager, iButtonSceneWrite, 0);
 
     ibutton_worker_write_set_callback(worker, ibutton_scene_write_callback, ibutton);
     ibutton_worker_set_write_targets(worker, enabled);
@@ -127,9 +129,14 @@ bool ibutton_scene_write_on_event(void* context, SceneManagerEvent event) {
            (event.event == iButtonCustomEventWorkerWriteSameKey)) {
             scene_manager_next_scene(scene_manager, iButtonSceneWriteSuccess);
         } else if(event.event == iButtonCustomEventWorkerWriteNoDetect) {
-            // The pass gave up, so drop the blank type it was last trying - leaving it up
-            // claims a write is in progress until the next tick a second later.
-            ibutton_scene_write_draw(ibutton, NULL);
+            // A pass over several blank types gave up, so drop the one it was last trying -
+            // leaving it up claims that type is being tried until the next tick a second later.
+            // A one-type pass keeps it: it is the only candidate, and an attempt with no blank
+            // fails at its first reset, so its name would only flash.
+            if(scene_manager_get_scene_state(scene_manager, iButtonSceneWrite) > 1) {
+                ibutton_scene_write_draw(ibutton, NULL);
+            }
+            scene_manager_set_scene_state(scene_manager, iButtonSceneWrite, 0);
             ibutton_notification_message(ibutton, iButtonNotificationMessageEmulateBlink);
         } else if(event.event == iButtonCustomEventWorkerWriteCannotWrite) {
             // The reason comes from the protocol, as on the read error screen.
@@ -139,6 +146,10 @@ bool ibutton_scene_write_on_event(void* context, SceneManagerEvent event) {
             ibutton_scene_write_show_error(ibutton, furi_string_get_cstr(reason));
             furi_string_free(reason);
         } else if(event.event == iButtonCustomEventWorkerWriteStartTarget) {
+            scene_manager_set_scene_state(
+                scene_manager,
+                iButtonSceneWrite,
+                scene_manager_get_scene_state(scene_manager, iButtonSceneWrite) + 1);
             ibutton_scene_write_draw(ibutton, ibutton_worker_get_write_chip_name(ibutton->worker));
         } else if(event.event == iButtonCustomEventWorkerWriteNoEnabledTarget) {
             ibutton_scene_write_show_error(ibutton, "No enabled blank\ncan write this key");
