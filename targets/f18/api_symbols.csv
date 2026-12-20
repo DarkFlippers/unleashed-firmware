@@ -2305,10 +2305,12 @@ Function,+,onewire_host_reset_search,void,OneWireHost*
 Function,+,onewire_host_search,_Bool,"OneWireHost*, uint8_t*, OneWireHostSearchMode"
 Function,+,onewire_host_set_overdrive,void,"OneWireHost*, _Bool"
 Function,+,onewire_host_set_timings_default,void,OneWireHost*
+Function,-,onewire_host_set_timings_short_write_0,void,OneWireHost*
 Function,+,onewire_host_set_timings_tm01x,void,OneWireHost*
 Function,+,onewire_host_start,void,OneWireHost*
 Function,+,onewire_host_stop,void,OneWireHost*
 Function,+,onewire_host_target_search,void,"OneWireHost*, uint8_t"
+Function,-,onewire_host_wait_for_low,_Bool,"OneWireHost*, uint32_t"
 Function,+,onewire_host_write,void,"OneWireHost*, uint8_t"
 Function,+,onewire_host_write_bit,void,"OneWireHost*, _Bool"
 Function,+,onewire_host_write_bytes,void,"OneWireHost*, const uint8_t*, uint16_t"

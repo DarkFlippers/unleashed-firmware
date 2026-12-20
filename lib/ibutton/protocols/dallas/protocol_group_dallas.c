@@ -175,14 +175,13 @@ static bool ibutton_protocol_group_dallas_write_id(
 
     for(iButtonWriteTarget target = 0; target < iButtonWriteTargetMax && !success; target++) {
         if(!(mask & IBUTTON_WRITE_TARGET_BIT(target))) continue;
+        if(write_ctx->abort_cb && write_ctx->abort_cb(write_ctx->context)) break;
 
-        // Announced outside the critical section, which masks the scheduler: the callback
-        // may block to let a listener repaint before the attempt starts.
+        // Announced before the write masks the scheduler: the callback may block to let a
+        // listener repaint before the attempt starts.
         if(write_ctx->target_cb) write_ctx->target_cb(target, write_ctx->context);
 
-        FURI_CRITICAL_ENTER();
-        success = ibutton_write_target_write(host, target, rom.ptr, rom.size);
-        FURI_CRITICAL_EXIT();
+        success = ibutton_write_target_write(host, target, rom.ptr, rom.size, write_ctx);
     }
 
     onewire_host_stop(host);

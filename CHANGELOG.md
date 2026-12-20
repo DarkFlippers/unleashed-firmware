@@ -1,6 +1,7 @@
 ## Main changes
 - Current API: 88.39
 - Apps: Build tag (**19dec2026p2**) - **Check out more Apps updates and fixes by following** [this link](https://github.com/xMasterX/all-the-plugins/commits/dev)
+- iButton: **Fix some RW1990.1 blanks never getting written: Write ID stayed on "Writing ID" when the blank reset mid-write** (by @mishamyte | PR #1314 | Fixes #1143)
 ## Other changes
 - None yet.
 <br><br>
