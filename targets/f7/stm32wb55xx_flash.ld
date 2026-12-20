@@ -40,8 +40,9 @@ SECTIONS {
     /* Constant data goes into FLASH */
     .rodata : {
         . = ALIGN(4);
-        *(.rodata)         /* .rodata sections (constants, strings, etc.) */
-        *(.rodata*)        /* .rodata* sections (constants, strings, etc.) */
+        /* Pack read-only input sections from largest alignment to smallest.
+         * Their contents and required alignment stay intact; only padding is reduced. */
+        *(SORT_BY_ALIGNMENT(.rodata*))
         . = ALIGN(4);
     } >FLASH
 
