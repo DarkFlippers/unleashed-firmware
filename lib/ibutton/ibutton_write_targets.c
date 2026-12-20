@@ -63,25 +63,42 @@ const char* ibutton_write_target_name(iButtonWriteTarget target) {
     return name;
 }
 
+typedef bool (*iButtonBlankWriter)(OneWireHost* host, const uint8_t* data, size_t data_size);
+
+static bool ibutton_write_target_write_masked(
+    iButtonBlankWriter writer,
+    OneWireHost* host,
+    const uint8_t* data,
+    size_t data_size) {
+    FURI_CRITICAL_ENTER();
+    const bool success = writer(host, data, data_size);
+    FURI_CRITICAL_EXIT();
+
+    return success;
+}
+
 bool ibutton_write_target_write(
     OneWireHost* host,
     iButtonWriteTarget target,
     const uint8_t* data,
-    size_t data_size) {
+    size_t data_size,
+    const iButtonWriteTargetContext* write_ctx) {
     furi_check(host);
     furi_check(data);
+    furi_check(write_ctx);
 
     // No default: -Wswitch is an error here, so a target appended to the enum fails the build
     // until it is wired to a writer, rather than silently doing nothing.
     switch(target) {
     case iButtonWriteTargetRW1990_1:
-        return rw1990_write_v1(host, data, data_size);
+        // Masks the scheduler itself
+        return rw1990_write_v1(host, data, data_size, write_ctx->abort_cb, write_ctx->context);
     case iButtonWriteTargetRW1990_2:
-        return rw1990_write_v2(host, data, data_size);
+        return ibutton_write_target_write_masked(rw1990_write_v2, host, data, data_size);
     case iButtonWriteTargetTM2004:
-        return tm2004_write(host, data, data_size);
+        return ibutton_write_target_write_masked(tm2004_write, host, data, data_size);
     case iButtonWriteTargetTM01x:
-        return tm01x_write_dallas(host, data, data_size);
+        return ibutton_write_target_write_masked(tm01x_write_dallas, host, data, data_size);
     case iButtonWriteTargetMax:
         break;
     }

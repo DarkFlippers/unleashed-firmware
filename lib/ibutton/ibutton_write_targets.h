@@ -55,31 +55,37 @@ const char* ibutton_write_target_name(iButtonWriteTarget target);
 
 /** What a write attempt may address, and who to tell about each try.
  *
- * target_cb runs on the worker thread and must not be called with the scheduler masked. It
- * may block, to let a listener repaint before the attempt starts.
+ * Both callbacks get context, run on the worker thread and are never called with the
+ * scheduler masked. target_cb may block, to let a listener repaint before the attempt starts.
  */
 typedef struct {
     iButtonWriteTargetMask mask;
     void (*target_cb)(iButtonWriteTarget target, void* context);
     void* context;
+    /** Polled between targets and during a long write; true stops it. May be NULL. */
+    bool (*abort_cb)(void* context);
 } iButtonWriteTargetContext;
 
 /** Write a ROM onto one specific blank type and verify it by reading back.
  *
  * Runs the whole command sequence for that blank, so the caller is responsible for the bus
- * being idle and for not interleaving anything else with it.
+ * being idle and for not interleaving anything else with it. Masks the scheduler while the
+ * timing matters, so call it with the scheduler running: an RW1990.1 blank that resets mid-write
+ * is retried for seconds.
  *
  * @param      host       OneWireHost instance
  * @param      target     Blank type to address
  * @param      data       ROM bytes to write
  * @param      data_size  Number of bytes
+ * @param      write_ctx  Not NULL; its abort_cb is polled during a long write
  * @return     true if the blank accepted the data and read it back unchanged
  */
 bool ibutton_write_target_write(
     OneWireHost* host,
     iButtonWriteTarget target,
     const uint8_t* data,
-    size_t data_size);
+    size_t data_size,
+    const iButtonWriteTargetContext* write_ctx);
 
 #ifdef __cplusplus
 }
