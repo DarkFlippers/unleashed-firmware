@@ -20,7 +20,7 @@ extern "C" {
 typedef enum {
     iButtonTm01xEraseResultNoKey, /**< Nothing on the contacts yet */
     iButtonTm01xEraseResultNotLocked, /**< The key answers 1-Wire: nothing to erase */
-    iButtonTm01xEraseResultErased, /**< Switched back into a writable Dallas blank */
+    iButtonTm01xEraseResultErased, /**< Cyfral and Metakom flags read back cleared */
     iButtonTm01xEraseResultFailed, /**< A Cyfral or Metakom key that did not switch back */
 } iButtonTm01xEraseResult;
 

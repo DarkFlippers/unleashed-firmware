@@ -3,6 +3,7 @@
 
 #include <flipper_application/plugins/plugin_manager.h>
 #include <loader/firmware_api/firmware_api.h>
+#include <power/power_service/power.h>
 
 #define TAG "iButtonTm01xErase"
 
@@ -71,7 +72,10 @@ void ibutton_scene_tm01x_erase_on_enter(void* context) {
     if(error == PluginManagerErrorNone) {
         extra_plugin = plugin_manager_get_ep(extra_plugin_manager, 0);
         // Version match does not promise the action is there.
-        if(extra_plugin && !extra_plugin->tm01x_erase) extra_plugin = NULL;
+        if(extra_plugin && !extra_plugin->tm01x_erase) {
+            FURI_LOG_E(TAG, "%s loaded but carries no erase", IBUTTON_EXTRA_PLUGIN_PATH);
+            extra_plugin = NULL;
+        }
     }
 
     // Reset first: the Popup is app-wide and other scenes leave an icon, a callback and a
@@ -86,7 +90,7 @@ void ibutton_scene_tm01x_erase_on_enter(void* context) {
         popup_set_icon(popup, 83, 22, &I_WarningDolphinFlip_45x42);
         popup_set_header(popup, "Error", 64, 3, AlignCenter, AlignTop);
         popup_set_text(
-            popup, "Erase page\nmissing.\nUpdate the\nSD resources", 3, 19, AlignLeft, AlignTop);
+            popup, "Erase TM01x\nmissing.\nUpdate the\nSD resources", 3, 19, AlignLeft, AlignTop);
         view_dispatcher_switch_to_view(ibutton->view_dispatcher, iButtonViewPopup);
         return;
     }
@@ -97,6 +101,11 @@ void ibutton_scene_tm01x_erase_on_enter(void* context) {
     view_dispatcher_switch_to_view(ibutton->view_dispatcher, iButtonViewPopup);
 
     ibutton_notification_message(ibutton, iButtonNotificationMessageEmulateStart);
+
+    // The key on the contacts is powered from 5 V, as in reading and writing
+    Power* power = furi_record_open(RECORD_POWER);
+    power_enable_otg(power, true);
+    furi_record_close(RECORD_POWER);
 
     erase_thread =
         furi_thread_alloc_ex("iButtonTm01xErase", 2048, ibutton_scene_tm01x_erase_thread, ibutton);
@@ -126,7 +135,7 @@ bool ibutton_scene_tm01x_erase_on_event(void* context, SceneManagerEvent event) 
             ibutton, "Nothing to Erase", "This key already\nanswers as Dallas");
     } else if(event.event == iButtonCustomEventTm01xEraseFailed) {
         ibutton_scene_tm01x_erase_show_error(
-            ibutton, "Cannot Erase", "Not a TM01x blank,\nor it did not answer.\nTry again");
+            ibutton, "Cannot Erase", "Not a TM01x blank,\nor it did not answer");
     } else if(event.event == iButtonCustomEventBack) {
         scene_manager_previous_scene(ibutton->scene_manager);
     } else {
@@ -144,6 +153,10 @@ void ibutton_scene_tm01x_erase_on_exit(void* context) {
         furi_thread_join(erase_thread);
         furi_thread_free(erase_thread);
         erase_thread = NULL;
+
+        Power* power = furi_record_open(RECORD_POWER);
+        power_enable_otg(power, false);
+        furi_record_close(RECORD_POWER);
     }
 
     // Only after the thread: it runs code from the plugin

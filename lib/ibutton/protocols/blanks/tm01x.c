@@ -119,7 +119,7 @@ static bool tm01x_begin_write(OneWireHost* host) {
         return false;
     }
 
-    // No write-flag command first: a TMD-5S goes straight to C5 and the blank takes it
+    // No C1 write flag before C5: a TMD-5S never sends one
     onewire_host_write(host, TM01X_CMD_WRITE_ROM);
 
     return true;
@@ -178,13 +178,16 @@ static bool tm01x_write_frame(OneWireHost* host, Tm01xFrame frame, uint32_t code
         return false;
     }
 
-    // A finalized blank answers only as a Cyfral or Metakom key until it is erased again
-    onewire_host_reset(host);
+    // CA/CB + 1 sets the Cyfral or Metakom flag
+    if(!onewire_host_reset(host)) {
+        return false;
+    }
     onewire_host_write(host, tm01x_frames[frame].finalize_command);
     onewire_host_write_bit(host, true);
     furi_delay_us(TM01X_FINALIZE_DELAY_US);
 
-    // Still answering 1-Wire means the blank did not switch
+    // Finalized means silent: a TMD-5S checks it this way, and the blank sends no code until
+    // it is powered again
     return !onewire_host_reset(host);
 }
 
