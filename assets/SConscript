@@ -11,10 +11,8 @@ assetsenv.ApplyLibFlags()
 icons = assetsenv.CompileIcons(
     assetsenv["ASSETS_WORK_DIR"],
     assetsenv["ASSETS_SRC_DIR"].Dir("icons"),
-    # Only legacy launcher aliases keep a single frame. Root categories retain
-    # their stock animations wherever they use stock assets.
-    static_animations="A_Clock_14,A_Plugins_14,A_SubGHzRemote_14,A_U2F_14",
 )
+assetsenv.Depends(icons, assetsenv.File("#/scripts/flipper/assets/icon.py"))
 assetsenv.Alias("icons", icons)
 
 
@@ -44,6 +42,10 @@ dolphin_blocking = assetsenv.DolphinSymBuilder(
     assetsenv["ASSETS_SRC_DIR"].Dir("dolphin"),
     DOLPHIN_RES_TYPE="blocking",
 )
+assetsenv.Depends([dolphin_internal, dolphin_blocking], [
+    assetsenv.File("#/scripts/flipper/assets/icon.py"),
+    assetsenv.File("#/scripts/flipper/assets/dolphin.py"),
+])
 assetsenv.Alias("dolphin_blocking", dolphin_blocking)
 
 

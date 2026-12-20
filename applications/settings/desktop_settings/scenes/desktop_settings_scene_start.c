@@ -1,4 +1,5 @@
 #include <applications.h>
+#include <loader/loader_menu_config.h>
 #include <lib/toolbox/value_index.h>
 
 #include "../desktop_settings_app.h"
@@ -181,8 +182,21 @@ void desktop_settings_scene_start_on_enter(void* context) {
 
     variable_item_list_add(variable_item_list, "Favorite App - Left Short", 1, NULL, NULL);
     variable_item_list_add(variable_item_list, "Favorite App - Left Long", 1, NULL, NULL);
-    variable_item_list_add(variable_item_list, "Right Short: Recent", 0, NULL, NULL);
-    variable_item_list_add(variable_item_list, "Right Long: Passport", 0, NULL, NULL);
+    Storage* storage = furi_record_open(RECORD_STORAGE);
+    const bool categories = loader_menu_config_categories(storage);
+    furi_record_close(RECORD_STORAGE);
+    variable_item_list_add(
+        variable_item_list,
+        categories ? "Right Short: Recent" : "Favorite App - Right Short",
+        !categories,
+        NULL,
+        NULL);
+    variable_item_list_add(
+        variable_item_list,
+        categories ? "Right Long: Passport" : "Favorite App - Right Long",
+        !categories,
+        NULL,
+        NULL);
     variable_item_list_add(variable_item_list, "Favorite App - Ok Long", 1, NULL, NULL);
 
     variable_item_list_add(variable_item_list, "DummyMode - Left", 1, NULL, NULL);
@@ -234,6 +248,22 @@ bool desktop_settings_scene_start_on_event(void* context, SceneManagerEvent even
                 SCENE_STATE_SET_FAVORITE_APP | FavoriteAppLeftLong);
             scene_manager_next_scene(app->scene_manager, DesktopSettingsAppSceneFavorite);
             break;
+        case DesktopSettingsFavoriteRightShort:
+        case DesktopSettingsFavoriteRightLong: {
+            Storage* storage = furi_record_open(RECORD_STORAGE);
+            bool categories = loader_menu_config_categories(storage);
+            furi_record_close(RECORD_STORAGE);
+            if(!categories) {
+                scene_manager_set_scene_state(
+                    app->scene_manager,
+                    DesktopSettingsAppSceneFavorite,
+                    SCENE_STATE_SET_FAVORITE_APP |
+                        (event.event == DesktopSettingsFavoriteRightShort ? FavoriteAppRightShort :
+                                                                            FavoriteAppRightLong));
+                scene_manager_next_scene(app->scene_manager, DesktopSettingsAppSceneFavorite);
+            }
+            break;
+        }
         case DesktopSettingsFavoriteOkLong:
             scene_manager_set_scene_state(
                 app->scene_manager,

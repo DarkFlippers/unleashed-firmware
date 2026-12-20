@@ -27,6 +27,24 @@
 /** A save's spare copy, read only while the file exists but is not whole */
 #define LOADER_MENU_CONFIG_TEMP_PATH INT_PATH(".main_menu.settings.tmp")
 #define LOADER_MENU_CONFIG_END       "!end"
+#define LOADER_MENU_CATEGORY_PATH    INT_PATH(".main_menu.categories")
+#define LOADER_MENU_CATEGORY_TEMP    INT_PATH(".main_menu.categories.tmp")
+#define LOADER_MENU_CATEGORY_MODE    INT_PATH(".main_menu.categories.enabled")
+
+// A missing marker selects the unmodified stock launcher. The two profiles keep
+// independently editable orders, visibility and pins, including across rollback.
+static inline bool loader_menu_config_categories(Storage* storage) {
+    return storage_file_exists(storage, LOADER_MENU_CATEGORY_MODE);
+}
+
+static inline bool loader_menu_config_set_categories(Storage* storage, bool enabled) {
+    if(!enabled) return storage_simply_remove(storage, LOADER_MENU_CATEGORY_MODE);
+    File* file = storage_file_alloc(storage);
+    bool ok = storage_file_open(file, LOADER_MENU_CATEGORY_MODE, FSAM_WRITE, FSOM_OPEN_ALWAYS);
+    ok = storage_file_close(file) && ok;
+    storage_file_free(file);
+    return ok;
+}
 
 /** Opens the settings list; it can be moved but not hidden, or the layout could never be undone */
 #define LOADER_MENU_CONFIG_SETTINGS_NAME "Settings"
@@ -60,38 +78,52 @@ typedef enum {
 
 // A single table determines order and labels in the launcher and the companion FAP.
 // This port targets the F7 default application set, which includes Archive.
-#define LOADER_MENU_CATEGORY_ROWS(X)   \
-    X("Archive", A_FileManager_14)    \
+#define LOADER_MENU_CATEGORY_ROWS(X)    \
+    X("Archive", A_FileManager_14)      \
     X("Bluetooth", A_Menu2Bluetooth_14) \
-    X("Games", A_Menu2Games_14)        \
-    X("GPIO", A_GPIO_14)               \
-    X("iButton", A_iButton_14)         \
-    X("Infrared", A_Infrared_14)       \
-    X("Media", A_Menu2Media_14)        \
-    X("NFC", A_NFC_14)                 \
-    X("RFID", A_125khz_14)             \
-    X("Scripts", A_Menu2Scripts_14)    \
-    X("Sub-GHz", A_Sub1ghz_14)         \
-    X("Tools", A_Menu2Tools_14)        \
+    X("Games", A_Menu2Games_14)         \
+    X("GPIO", A_GPIO_14)                \
+    X("iButton", A_iButton_14)          \
+    X("Infrared", A_Infrared_14)        \
+    X("Media", A_Menu2Media_14)         \
+    X("NFC", A_NFC_14)                  \
+    X("RFID", A_125khz_14)              \
+    X("Scripts", A_Menu2Scripts_14)     \
+    X("Sub-GHz", A_Sub1ghz_14)          \
+    X("Tools", A_Menu2Tools_14)         \
     X("USB", A_BadUsb_14)
 
 #define LOADER_MENU_CATEGORY_LABEL(name, icon) name,
 static const char* const loader_menu_category_labels[] = {
-    LOADER_MENU_CATEGORY_ROWS(LOADER_MENU_CATEGORY_LABEL)
-};
+    LOADER_MENU_CATEGORY_ROWS(LOADER_MENU_CATEGORY_LABEL)};
 #undef LOADER_MENU_CATEGORY_LABEL
 
 /** Built-in slots: Archive, the twelve categories and Settings, in default order */
-static inline size_t loader_menu_config_slot_count(void) {
-    return COUNT_OF(loader_menu_category_labels) + 1;
+static inline size_t loader_menu_config_slot_count(bool categories) {
+    return categories ? COUNT_OF(loader_menu_category_labels) + 1 :
+                        2 + FLIPPER_APPS_COUNT + FLIPPER_EXTERNAL_APPS_COUNT;
 }
 
-static inline const char* loader_menu_config_slot(size_t slot, const Icon** icon) {
+static inline const char*
+    loader_menu_config_slot(size_t slot, const Icon** icon, bool categories) {
+    if(!categories) {
+        *icon = NULL;
+        if(slot == 0) return LOADER_APPLICATIONS_NAME;
+        --slot;
+        if(slot < FLIPPER_APPS_COUNT) {
+            *icon = FLIPPER_APPS[slot].icon;
+            return FLIPPER_APPS[slot].name;
+        }
+        slot -= FLIPPER_APPS_COUNT;
+        if(slot < FLIPPER_EXTERNAL_APPS_COUNT) {
+            *icon = FLIPPER_EXTERNAL_APPS[slot].icon;
+            return FLIPPER_EXTERNAL_APPS[slot].name;
+        }
+        return LOADER_MENU_CONFIG_SETTINGS_NAME;
+    }
 #ifdef LOADER_MENU_CATEGORY_ICONS
 #define LOADER_MENU_CATEGORY_ICON(name, icon) &icon,
-    static const Icon* const icons[] = {
-        LOADER_MENU_CATEGORY_ROWS(LOADER_MENU_CATEGORY_ICON)
-    };
+    static const Icon* const icons[] = {LOADER_MENU_CATEGORY_ROWS(LOADER_MENU_CATEGORY_ICON)};
 #undef LOADER_MENU_CATEGORY_ICON
     *icon = slot < COUNT_OF(icons) ? icons[slot] : NULL;
 #else
@@ -110,6 +142,7 @@ typedef struct {
     // Settings was read, and waits for the next entry: when nothing follows it, the built-ins the
     // file does not list go before it
     bool settings_held;
+    bool categories;
 } LoaderMenuConfigReader;
 
 static inline void
@@ -119,7 +152,7 @@ static inline void
         .hidden = hidden && !locked,
         .locked = locked,
     };
-    item.name = loader_menu_config_slot(slot, &item.app_icon);
+    item.name = loader_menu_config_slot(slot, &item.app_icon, reader->categories);
     reader->callback(&item, reader->context);
 }
 
@@ -135,10 +168,13 @@ static inline void
     const Icon* icon;
     const char* name = line + 1;
     // Legacy direct app names map to the equivalent category without discarding pins.
-    if(strcmp(name, "125 kHz RFID") == 0) name = "RFID";
-    if(strcmp(name, "Bad USB") == 0) name = "USB";
+    if(reader->categories) {
+        if(strcmp(name, "125 kHz RFID") == 0) name = "RFID";
+        if(strcmp(name, "Bad USB") == 0) name = "USB";
+    }
     for(size_t slot = 0; slot < reader->slots; slot++) {
-        if(reader->seen[slot] || strcmp(loader_menu_config_slot(slot, &icon), name) != 0) {
+        if(reader->seen[slot] ||
+           strcmp(loader_menu_config_slot(slot, &icon, reader->categories), name) != 0) {
             continue;
         }
         reader->seen[slot] = true;
@@ -191,18 +227,20 @@ static inline bool loader_menu_config_open(Stream* stream, const char* path) {
 
 // Opens what a load reads: the file, or the whole copy a save left when the file is not whole.
 // False if there is no file. The stream needs closing either way
-static inline bool loader_menu_config_open_layout(Stream* stream, bool* copy) {
+static inline bool loader_menu_config_open_layout(Stream* stream, bool* copy, bool categories) {
+    const char* path = categories ? LOADER_MENU_CATEGORY_PATH : LOADER_MENU_CONFIG_PATH;
+    const char* temp = categories ? LOADER_MENU_CATEGORY_TEMP : LOADER_MENU_CONFIG_TEMP_PATH;
     *copy = false;
-    if(loader_menu_config_open(stream, LOADER_MENU_CONFIG_PATH)) return true;
+    if(loader_menu_config_open(stream, path)) return true;
     // Only a missing file is an unset layout rather than damage: take the open's error before
     // another call replaces it
     if(buffered_file_stream_get_error(stream) == FSE_NOT_EXIST) return false;
     buffered_file_stream_close(stream);
-    *copy = loader_menu_config_open(stream, LOADER_MENU_CONFIG_TEMP_PATH);
+    *copy = loader_menu_config_open(stream, temp);
     if(!*copy) {
         // What can be read of the file
         buffered_file_stream_close(stream);
-        buffered_file_stream_open(stream, LOADER_MENU_CONFIG_PATH, FSAM_READ, FSOM_OPEN_EXISTING);
+        buffered_file_stream_open(stream, path, FSAM_READ, FSOM_OPEN_EXISTING);
     }
     return true;
 }
@@ -222,11 +260,13 @@ static inline LoaderMenuConfigRead loader_menu_config_load(
     Storage* storage,
     LoaderMenuConfigCallback callback,
     void* context,
-    uint8_t* icon_mode) {
+    uint8_t* icon_mode,
+    bool categories) {
     LoaderMenuConfigReader reader = {
         .callback = callback,
         .context = context,
-        .slots = loader_menu_config_slot_count(),
+        .slots = loader_menu_config_slot_count(categories),
+        .categories = categories,
     };
     reader.seen = calloc(reader.slots, sizeof(bool));
     if(icon_mode) *icon_mode = 0;
@@ -234,7 +274,14 @@ static inline LoaderMenuConfigRead loader_menu_config_load(
     Stream* stream = buffered_file_stream_alloc(storage);
     bool copy;
     LoaderMenuConfigRead result = LoaderMenuConfigReadOk;
-    if(loader_menu_config_open_layout(stream, &copy)) {
+    bool exists = loader_menu_config_open_layout(stream, &copy, categories);
+    // First use of the category profile imports the legacy order and pins, if any.
+    // Saving it writes only its own file, not the legacy stock profile.
+    if(!exists && categories) {
+        buffered_file_stream_close(stream);
+        exists = loader_menu_config_open_layout(stream, &copy, false);
+    }
+    if(exists) {
         stream_rewind(stream);
         FuriString* line = furi_string_alloc();
         FuriString* path = furi_string_alloc();
@@ -339,19 +386,22 @@ static inline bool
  *
  * @return false if the file was not saved
  */
-static inline bool loader_menu_config_save(Storage* storage, const FuriString* layout) {
+static inline bool
+    loader_menu_config_save(Storage* storage, const FuriString* layout, bool categories) {
+    const char* path = categories ? LOADER_MENU_CATEGORY_PATH : LOADER_MENU_CONFIG_PATH;
+    const char* temp = categories ? LOADER_MENU_CATEGORY_TEMP : LOADER_MENU_CONFIG_TEMP_PATH;
     // While a load reads the copy, it is the only whole layout: write only the file
     Stream* stream = buffered_file_stream_alloc(storage);
     bool copy;
-    loader_menu_config_open_layout(stream, &copy);
+    loader_menu_config_open_layout(stream, &copy, categories);
     buffered_file_stream_close(stream);
     stream_free(stream);
 
-    if((!copy && !loader_menu_config_write(storage, LOADER_MENU_CONFIG_TEMP_PATH, layout)) ||
-       !loader_menu_config_write(storage, LOADER_MENU_CONFIG_PATH, layout)) {
+    if((!copy && !loader_menu_config_write(storage, temp, layout)) ||
+       !loader_menu_config_write(storage, path, layout)) {
         return false;
     }
-    if(!storage_simply_remove(storage, LOADER_MENU_CONFIG_TEMP_PATH)) {
+    if(!storage_simply_remove(storage, temp)) {
         FURI_LOG_W(LOADER_MENU_CONFIG_TAG, "Spare copy left");
     }
     return true;

@@ -134,9 +134,8 @@ def file2image(file, *, optimize=False):
     else:
         data = b"\x00" + data_bin
 
-    # Keep small icon encodings and the on-device decoder unchanged. For larger
-    # embedded frames use the shorter of the standard and exact parses.
-    if optimize and 256 < len(data_bin) <= 1024:
+    # Keep the existing decoder and use the shortest verified encoding for every frame.
+    if optimize and len(data_bin) <= 1024:
         shorter = _optimal_icon_heatshrink(data_bin)
         if len(shorter) + 4 < len(data):
             data = b"\x01\x00" + len(shorter).to_bytes(2, "little") + shorter

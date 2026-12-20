@@ -204,7 +204,7 @@ if advanced_faps := list(
         f" Offending app(s): {', '.join(app.appid for app in advanced_faps)}"
     )
 
-sources = [apps_c]
+sources = list(apps_c)
 # Gather sources only from app folders in current configuration
 sources.extend(
     itertools.chain.from_iterable(
@@ -215,6 +215,43 @@ sources.extend(
 
 # Debug
 # print(fwenv.Dump())
+
+# Size optimization limited to the launcher, browser and archive implementation.
+# Other firmware objects, hardware drivers, libraries and every FAP retain upstream flags.
+if fwenv["IS_BASE_FIRMWARE"]:
+    menu_size_sources = {
+        "applications/services/loader/loader.c",
+        "applications/services/loader/loader_menu.c",
+        "applications/services/loader/loader_applications.c",
+        "applications/services/loader/loader_recent.c",
+        "applications/services/gui/modules/file_breadcrumb.c",
+        "applications/services/gui/modules/file_browser.c",
+        "applications/services/gui/modules/file_browser_worker.c",
+        "applications/services/gui/modules/menu.c",
+        "applications/applications.c",
+        "applications/services/gui/modules/submenu.c",
+        "applications/services/gui/icon_animation.c",
+        "applications/services/gui/view_holder.c",
+        "applications/services/gui/view.c",
+        "applications/main/archive/archive.c",
+        "applications/main/archive/helpers/archive_browser.c",
+        "applications/main/archive/views/archive_browser_view.c",
+        "applications/main/archive/scenes/archive_scene_browser.c",
+    }
+    optimized = []
+    for source in sources:
+        path = str(source).replace("\\", "/")
+        if (
+            any(path.endswith(name) for name in menu_size_sources)
+            or "/applications/main/archive/" in "/" + path
+            or "/applications/services/loader/" in "/" + path
+            or path.endswith("applications/services/desktop/scenes/desktop_scene_main.c")
+        ):
+            optimized.extend(fwenv.Object(source, CCFLAGS=[*fwenv["CCFLAGS"], "-flto", "-fno-fat-lto-objects"]))
+        else:
+            optimized.append(source)
+    sources = optimized
+    fwenv.AppendUnique(LINKFLAGS=["-Os", "-flto", "-fuse-linker-plugin"])
 
 # Full firmware definition
 fwelf = fwenv["FW_ELF"] = fwenv.Program(
