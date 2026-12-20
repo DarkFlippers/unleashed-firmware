@@ -43,6 +43,8 @@ static void ibutton_scene_tm01x_erase_show_success(iButton* ibutton) {
     popup_set_context(popup, ibutton);
     popup_set_timeout(popup, 1500);
     popup_enable_timeout(popup);
+    // The timeout only starts when the view is entered, and it already is
+    view_dispatcher_switch_to_view(ibutton->view_dispatcher, iButtonViewPopup);
 
     ibutton_notification_message(ibutton, iButtonNotificationMessageBlinkStop);
     ibutton_notification_message(ibutton, iButtonNotificationMessageSuccess);
