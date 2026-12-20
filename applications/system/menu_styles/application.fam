@@ -91,3 +91,12 @@ App(
     requires=["loader"],
     sources=["three_d.c"],
 )
+
+App(
+    appid="menu_style_snowfall",
+    name="Snowfall",
+    apptype=FlipperAppType.PLUGIN,
+    entry_point="menu_style_snowfall_ep",
+    requires=["loader"],
+    sources=["snowfall.c"],
+)
