@@ -12,9 +12,8 @@
  * Cyfral and Metakom are written as a 36-bit frame with a 4-bit prefix and are
  * finalized into the matching mode. The frame is read back and compared before
  * the blank is finalized, so a blank that fails verification stays writable.
- * Finalizing is one-way: a finalized blank no longer answers 0x33 and cannot be
- * written again, not even as a Dallas key. A finalize command that was sent but
- * not acknowledged leaves the blank in an unknown state, to be treated as spent.
+ * A finalized blank stops answering 1-Wire, so it cannot be written again until
+ * it is erased back into a Dallas blank (iButton -> Extra Actions -> Erase TM01x).
  */
 
 /**
@@ -36,7 +35,7 @@ bool tm01x_write_dallas(OneWireHost* host, const uint8_t* data, size_t data_size
  *              order they go on the wire.
  *
  * @returns true if the code was written, read back without differences and the
- *          finalize command was sent.
+ *          blank stopped answering 1-Wire after the finalize command.
  */
 bool tm01x_write_cyfral(OneWireHost* host, uint32_t code);
 
@@ -48,6 +47,6 @@ bool tm01x_write_cyfral(OneWireHost* host, uint32_t code);
  *              order they go on the wire.
  *
  * @returns true if the code was written, read back without differences and the
- *          finalize command was sent.
+ *          blank stopped answering 1-Wire after the finalize command.
  */
 bool tm01x_write_metakom(OneWireHost* host, uint32_t code);

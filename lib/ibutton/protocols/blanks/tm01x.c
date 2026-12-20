@@ -6,9 +6,8 @@
 #include "tm01x.h"
 
 // Commands for TM01x
-#define TM01X_CMD_WRITE_FLAG 0xC1
-#define TM01X_CMD_WRITE_ROM  0xC5
-#define TM01X_CMD_READ_ROM   0x33
+#define TM01X_CMD_WRITE_ROM 0xC5
+#define TM01X_CMD_READ_ROM  0x33
 
 #define TM01X_CMD_FINALIZE_CYFRAL  0xCA
 #define TM01X_CMD_FINALIZE_METAKOM 0xCB
@@ -24,12 +23,12 @@
 // Timings measured with a logic analyzer on a TM01A blank, see the write-protocol
 // breakdown at
 // https://domofon-master2009.narod.ru/publ/logicheskij_analizator_i_primer_ego_primenenija_dlja_issledovanija_protokola_zapisi_zagotovki_tm_01/1-1-0-16
+// and checked against a TMD-5S duplicator writing TM01A blanks.
 
 // 5 ms pause after each bit to let the blank complete the write
-#define TM01X_BIT_DELAY_US        5000
-#define TM01X_WRITE_FLAG_DELAY_US 5000
+#define TM01X_BIT_DELAY_US      5000
 // Pause after the blank is switched into the target mode
-#define TM01X_FINALIZE_DELAY_US   10000
+#define TM01X_FINALIZE_DELAY_US 10000
 
 /** 36-bit frames a TM01x blank accepts. */
 typedef enum {
@@ -112,7 +111,7 @@ static void tm01x_write_byte(OneWireHost* host, uint8_t value) {
     }
 }
 
-/** Set the TM01x timings and arm the blank for a ROM write. */
+/** Set the TM01x timings and start a ROM write. */
 static bool tm01x_begin_write(OneWireHost* host) {
     onewire_host_set_timings_tm01x(host);
 
@@ -120,11 +119,7 @@ static bool tm01x_begin_write(OneWireHost* host) {
         return false;
     }
 
-    onewire_host_write(host, TM01X_CMD_WRITE_FLAG);
-    onewire_host_write_bit(host, true);
-    furi_delay_us(TM01X_WRITE_FLAG_DELAY_US);
-
-    onewire_host_reset(host);
+    // No write-flag command first: a TMD-5S goes straight to C5 and the blank takes it
     onewire_host_write(host, TM01X_CMD_WRITE_ROM);
 
     return true;
@@ -183,13 +178,14 @@ static bool tm01x_write_frame(OneWireHost* host, Tm01xFrame frame, uint32_t code
         return false;
     }
 
-    // Finalizing is one-way: a finalized blank cannot be written again, not even as a Dallas key
+    // A finalized blank answers only as a Cyfral or Metakom key until it is erased again
     onewire_host_reset(host);
     onewire_host_write(host, tm01x_frames[frame].finalize_command);
     onewire_host_write_bit(host, true);
     furi_delay_us(TM01X_FINALIZE_DELAY_US);
 
-    return true;
+    // Still answering 1-Wire means the blank did not switch
+    return !onewire_host_reset(host);
 }
 
 bool tm01x_write_dallas(OneWireHost* host, const uint8_t* data, size_t data_size) {
