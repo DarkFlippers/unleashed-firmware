@@ -12,8 +12,8 @@
  * D2 74, least significant bit first, sent as whole bits on that code's bit period makes it go
  * quiet. About 30 ms later CA (Cyfral) or CB (Metakom) + a 0 bit clears the mode flag that the
  * same command + a 1 bit set when the blank was written, and the next reset gets a Dallas
- * presence. No reset comes between the word and the clear, as in a PIC16 TM01
- * eraser: a TMD-5S resets the blank there, which on Flipper makes it start its code again.
+ * presence. No reset comes between the word and the clear, as in a PIC16 TM01 eraser: a TMD-5S
+ * resets the blank there, which on Flipper makes it start its code again.
  *
  * The comparator, with the RFID pull-down on, finds the code as when reading a Cyfral or Metakom
  * key. The word goes out on the iButton pin, an open-drain output with the RFID pull-down
