@@ -22,26 +22,19 @@ static const uint8_t snowfall_gifts[] = {
     0x22, 0x02, 0xff, 0x22, 0x02, 0x89, 0xfe, 0x03, 0xff, 0x00, 0x00,
 };
 
-static void snowfall_star(Canvas* canvas, int32_t x, int32_t y, bool large) {
-    const int32_t arm = large ? 3 : 1;
-    canvas_draw_line(canvas, x - arm, y, x + arm, y);
-    canvas_draw_line(canvas, x, y - arm, x, y + arm);
-    if(large) {
-        canvas_draw_dot(canvas, x - 2, y - 2);
-        canvas_draw_dot(canvas, x + 2, y - 2);
-        canvas_draw_dot(canvas, x - 2, y + 2);
-        canvas_draw_dot(canvas, x + 2, y + 2);
-    }
+static void snowfall_star(Canvas* canvas, int32_t x, int32_t y) {
+    canvas_draw_line(canvas, x - 1, y, x + 1, y);
+    canvas_draw_line(canvas, x, y - 1, x, y + 1);
 }
 
 static void snowfall_garland(Canvas* canvas, uint32_t phase) {
     for(int32_t x = 0; x < 128; x += 16) {
-        const int32_t left = (x & 16) ? 5 : 1;
-        const int32_t right = 6 - left;
-        canvas_draw_line(canvas, x, left, x + 7, 7);
-        canvas_draw_line(canvas, x + 7, 7, x + 15, right);
-        const int32_t y = 10 + (left == 1);
-        canvas_draw_line(canvas, x + 7, 8, x + 7, y);
+        const int32_t left = (x & 16) ? 3 : 0;
+        const int32_t right = 3 - left;
+        canvas_draw_line(canvas, x, left, x + 7, 5);
+        canvas_draw_line(canvas, x + 7, 5, x + 15, right);
+        const int32_t y = 7 + (left == 0);
+        canvas_draw_line(canvas, x + 7, 6, x + 7, y);
         canvas_draw_frame(canvas, x + 6, y, 3, 3);
         if((((uint32_t)(x / 16) + phase / 2) & 3) == 0) {
             canvas_draw_dot(canvas, x + 7, y + 1);
@@ -56,9 +49,9 @@ static void snowfall_flakes(Canvas* canvas, uint32_t phase) {
     for(uint32_t i = 0; i < 12; ++i) {
         const uint32_t fall = 2 + i % 2;
         const int32_t x = 3 + (i % 6) * 3 + (phase / 2 + i) % 2 + (i >= 6 ? 104 : 0);
-        const int32_t y = 17 + (i * 13 + phase * fall) % (i < 6 ? 15 : 30);
+        const int32_t y = 13 + (i * 13 + phase * fall) % (i < 6 ? 19 : 33);
         if(i % 4 == 0) {
-            snowfall_star(canvas, x, y, false);
+            snowfall_star(canvas, x, y);
         } else {
             canvas_draw_dot(canvas, x, y);
         }
@@ -67,10 +60,10 @@ static void snowfall_flakes(Canvas* canvas, uint32_t phase) {
 
 static void snowfall_bank(Canvas* canvas) {
     canvas_draw_line(canvas, 0, 60, 10, 58);
-    canvas_draw_line(canvas, 10, 58, 24, 58);
-    canvas_draw_line(canvas, 24, 58, 41, 62);
-    canvas_draw_line(canvas, 83, 62, 103, 58);
-    canvas_draw_line(canvas, 103, 58, 118, 59);
+    canvas_draw_line(canvas, 10, 58, 19, 58);
+    canvas_draw_line(canvas, 19, 58, 23, 62);
+    canvas_draw_line(canvas, 105, 62, 109, 58);
+    canvas_draw_line(canvas, 109, 58, 118, 59);
     canvas_draw_line(canvas, 118, 59, 127, 61);
     canvas_draw_xbm(canvas, 1, 34, 19, 25, snowfall_tree);
     canvas_draw_xbm(canvas, 107, 48, 20, 11, snowfall_gifts);
@@ -83,8 +76,7 @@ static void snowfall_draw(Canvas* canvas, MenuModel* model) {
     snowfall_garland(canvas, phase);
     snowfall_flakes(canvas, phase);
     snowfall_bank(canvas);
-    canvas_draw_rframe(canvas, 22, 27, 84, 18, 3);
-    snowfall_star(canvas, 30, 35, true);
+    canvas_draw_rframe(canvas, 21, 28, 85, 18, 3);
 
     const size_t current = model->position;
     const size_t rows[] = {
@@ -95,14 +87,25 @@ static void snowfall_draw(Canvas* canvas, MenuModel* model) {
     for(size_t row = 0; row < COUNT_OF(rows); ++row) {
         if((row != 1 && model->count == 1) || (row == 0 && model->count == 2)) continue;
         const bool selected = row == 1;
-        const char* label = model->items[rows[row]].label;
-        const int32_t y = 24 + row * 14;
+        const MenuItem* item = &model->items[rows[row]];
+        const int32_t row_y = 12 + row * 18;
+        if(item->icon) {
+            menu_style_icon_centered(canvas, item->icon, 24, row_y, 14, 14);
+        }
+        const int32_t text_y = row_y + 11;
         canvas_set_font(canvas, selected ? FontPrimary : FontSecondary);
-        if(canvas_string_width(canvas, label) <= 64) {
-            canvas_draw_str(canvas, 37, y, label);
+        if(canvas_string_width(canvas, item->label) <= 63) {
+            canvas_draw_str(canvas, 40, text_y, item->label);
         } else {
             elements_scrollable_text_line_str(
-                canvas, 37, y, 64, label, menu_style_scroll(model, selected), !selected, false);
+                canvas,
+                40,
+                text_y,
+                63,
+                item->label,
+                menu_style_scroll(model, selected),
+                !selected,
+                false);
         }
     }
 }
