@@ -12,9 +12,8 @@
  * Cyfral and Metakom are written as a 36-bit frame with a 4-bit prefix and are
  * finalized into the matching mode. The frame is read back and compared before
  * the blank is finalized, so a blank that fails verification stays writable.
- * Finalizing is one-way: a finalized blank no longer answers 0x33 and cannot be
- * written again, not even as a Dallas key. A finalize command that was sent but
- * not acknowledged leaves the blank in an unknown state, to be treated as spent.
+ * A finalized blank stops answering 1-Wire, so it cannot be written again until
+ * its Cyfral or Metakom flag is cleared.
  */
 
 /**

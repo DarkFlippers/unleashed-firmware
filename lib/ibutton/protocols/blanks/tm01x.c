@@ -183,7 +183,7 @@ static bool tm01x_write_frame(OneWireHost* host, Tm01xFrame frame, uint32_t code
         return false;
     }
 
-    // Finalizing is one-way: a finalized blank cannot be written again, not even as a Dallas key
+    // CA/CB + a 1 bit sets the Cyfral or Metakom flag; the same command + a 0 bit clears it
     onewire_host_reset(host);
     onewire_host_write(host, tm01x_frames[frame].finalize_command);
     onewire_host_write_bit(host, true);
