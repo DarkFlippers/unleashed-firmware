@@ -57,8 +57,8 @@
 #define TM01X_METAKOM_LOWS_MAX   72U
 // The word starts at the end of this bit of a Metakom frame, counted from the end of the sync
 #define TM01X_METAKOM_WORD_AFTER 34U
-// Bits whose low may not show before the word: the low after the sync can be shallow. 2, as in
-// the field-tested build
+// Bits whose low may not show before the word: the low after the sync can be shallow. As in the
+// field-tested build
 #define TM01X_METAKOM_UNREAD_MAX 2U
 
 // One call keeps sending words for this long; the app calls again while its retry window lasts
@@ -559,7 +559,7 @@ static iButtonTm01xEraseResult
         quiet[0],
         presence ? "a presence" : "no presence",
         outcome,
-        misses >= TM01X_WORD_MISSES_MAX ? ", stopped: no word could be sent" : "");
+        misses >= TM01X_WORD_MISSES_MAX ? ", stopped: the last words could not be sent" : "");
 
     // The app retries both for a while, then gives up
     if(cleared) return iButtonTm01xEraseResultErased;

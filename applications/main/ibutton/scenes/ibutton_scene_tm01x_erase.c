@@ -144,9 +144,9 @@ bool ibutton_scene_tm01x_erase_on_event(void* context, SceneManagerEvent event) 
                         "No key for %ums%s: new window",
                         TM01X_ERASE_GONE_MS,
                         still_locked ? " after a clear" : "");
+                    retrying = false;
+                    still_locked = false;
                 }
-                retrying = false;
-                still_locked = false;
             }
             return true;
         }
@@ -181,7 +181,7 @@ bool ibutton_scene_tm01x_erase_on_event(void* context, SceneManagerEvent event) 
         case iButtonTm01xEraseResultStillLocked:
             FURI_LOG_I(
                 TAG,
-                "Gave up after %us: %s",
+                "Gave up at the end of the %us window: %s",
                 TM01X_ERASE_RETRY_S,
                 still_locked ? "clears went out" : "no word went out");
             ibutton_scene_tm01x_erase_show_error(
