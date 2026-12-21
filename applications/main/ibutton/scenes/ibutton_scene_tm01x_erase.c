@@ -19,8 +19,7 @@ static const iButtonExtraPlugin* extra_plugin;
 #define TM01X_ERASE_RETRY_S 5U
 static bool retrying;
 static uint32_t retry_since;
-// Some try in this window ended StillLocked: the blank took a word and got a clear, whatever the
-// last try says
+// Some try in this window ended StillLocked: words and clears went out, whatever the last try says
 static bool still_locked;
 // A lifted blank ends the window this long after the last try that found a key, timed, as ticks
 // run back to back after a long try: a cleared blank whose presence its check missed can look
@@ -177,8 +176,8 @@ bool ibutton_scene_tm01x_erase_on_event(void* context, SceneManagerEvent event) 
             ibutton_scene_tm01x_erase_show_error(
                 ibutton,
                 "Cannot Erase",
-                still_locked ? "Blank went\nquiet, but\nstays locked" :
-                               "Not a TM01x\nblank, or it\ndid not unlock");
+                still_locked ? "Not a TM01x\nblank, or it\ndid not unlock" :
+                               "Could not\nsync to the\nkey's code");
             break;
         case iButtonTm01xEraseResultNoKey:
             // Handled above
