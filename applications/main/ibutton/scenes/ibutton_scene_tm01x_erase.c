@@ -22,11 +22,11 @@ static uint32_t retry_since;
 // Some try in this window ended StillLocked: the blank took a word and got a clear, whatever the
 // last try says
 static bool still_locked;
-// A lifted blank ends the window once the contacts stay empty this long, timed, as ticks run back
-// to back after a long try: a cleared blank whose presence its check missed can look empty once
+// A lifted blank ends the window this long after the last try that found a key, timed, as ticks
+// run back to back after a long try: a cleared blank whose presence its check missed can look
+// empty once
 #define TM01X_ERASE_GONE_MS 300U
-static bool empty;
-static uint32_t empty_since;
+static uint32_t key_seen;
 
 static void ibutton_scene_tm01x_erase_set_otg(bool enable) {
     // The key on the contacts is powered from 5 V, as in reading and writing
@@ -126,7 +126,6 @@ void ibutton_scene_tm01x_erase_on_enter(void* context) {
     ibutton_scene_tm01x_erase_set_otg(true);
     retrying = false;
     still_locked = false;
-    empty = false;
 }
 
 bool ibutton_scene_tm01x_erase_on_event(void* context, SceneManagerEvent event) {
@@ -137,19 +136,16 @@ bool ibutton_scene_tm01x_erase_on_event(void* context, SceneManagerEvent event) 
 
         const iButtonTm01xEraseResult result = extra_plugin->tm01x_erase();
         if(result == iButtonTm01xEraseResultNoKey) {
-            // A blank lifted and pressed on again gets a new retry window
-            if(!empty) {
-                empty = true;
-                empty_since = furi_get_tick();
-            }
-            if(furi_get_tick() - empty_since >= furi_ms_to_ticks(TM01X_ERASE_GONE_MS)) {
+            // A blank lifted and pressed on again gets a new retry window. Only a try that found a
+            // key opens one, so key_seen is always set by then.
+            if(furi_get_tick() - key_seen >= furi_ms_to_ticks(TM01X_ERASE_GONE_MS)) {
                 if(still_locked) FURI_LOG_I(TAG, "Lifted after a clear: new window");
                 retrying = false;
                 still_locked = false;
             }
             return true;
         }
-        empty = false;
+        key_seen = furi_get_tick();
         if(result == iButtonTm01xEraseResultFailed ||
            result == iButtonTm01xEraseResultStillLocked) {
             if(!retrying) {
