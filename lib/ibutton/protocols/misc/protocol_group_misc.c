@@ -12,7 +12,8 @@
 
 #define IBUTTON_MISC_READ_TIMEOUT 100
 
-// Listening starts at its power-up: it starts its code within ~90 ms, and a frame lasts a few ms
+// Listening starts at the RW057CM's power-up: it starts its code within ~90 ms, and a frame lasts
+// a few ms
 #define IBUTTON_MISC_HEAR_TIMEOUT 500
 
 #define IBUTTON_MISC_DATA_KEY_KEY_COMMON "Data"
@@ -225,7 +226,8 @@ static bool ibutton_protocol_group_misc_hears_code(
     free(expected.heard);
     if(!heard) FURI_LOG_W("RW057CM", "Written, but its code not heard");
 
-    // Leaves the pin analog: RW057CM is the last target, so only onewire_host_stop() follows
+    // Leaves the pin analog: RW057CM is last in ibutton_write_target_order, so only
+    // onewire_host_stop() follows
     return heard;
 }
 

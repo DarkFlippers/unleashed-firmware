@@ -104,7 +104,7 @@ typedef struct {
  * between transactions, and an RW1990.1 blank that resets mid-write is retried for seconds.
  *
  * @param      host       OneWireHost instance
- * @param      target     Blank type to address
+ * @param      target     Blank type to address; not RW057CM, which only the misc group writes
  * @param      data       ROM bytes to write
  * @param      data_size  Number of bytes
  * @param      write_ctx  Not NULL; its abort_cb is polled during a long write

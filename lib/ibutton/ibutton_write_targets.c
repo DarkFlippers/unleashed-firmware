@@ -31,9 +31,9 @@ static const char* const ibutton_write_target_names[iButtonWriteTargetMax] = {
 };
 
 // Targets that identify the blank go first, so a blank one of them claims never gets the
-// commands of the writers that cannot check. RW057CM goes last: it sends RW1990.1 commands to any
-// blank that answers and takes seconds, so a TM01x blank gets its own write first; and checking
-// it leaves the iButton pin analog.
+// commands of the writers that cannot check. RW057CM stays last: it sends RW1990.1 commands to
+// any blank that answers and takes seconds, so a TM01x blank gets its own write first; and the
+// misc group's listen for its code leaves the iButton pin analog, with no bus restart after it.
 static const iButtonWriteTarget ibutton_write_target_order[] = {
     iButtonWriteTargetArcticBear,
     iButtonWriteTargetRW1990_1,
@@ -63,8 +63,8 @@ static bool ibutton_write_target_is_default(iButtonWriteTarget target) {
         // Other blanks only get its identify query, which writes nothing.
         return true;
     case iButtonWriteTargetRW057CM:
-        // A plain RW1990.1 blank on the reader takes the key's Dallas form instead, though the
-        // write then reports failure.
+        // Off: a plain RW1990.1 on the reader would be recoded with the key's Dallas ROM, and the
+        // write would still report failure.
         return false;
     case iButtonWriteTargetMax:
         break;
@@ -160,7 +160,8 @@ bool ibutton_write_target_write(
         // Masks the scheduler itself: its commit wait must run unmasked
         return arctic_bear_write(host, data, data_size);
     case iButtonWriteTargetRW057CM:
-        // Takes Cyfral and Metakom keys only, which the misc group writes and then listens for
+        // Unreachable: no Dallas protocol lists it. The misc group writes it for Cyfral and
+        // Metakom keys, then listens for the code.
     case iButtonWriteTargetMax:
         break;
     }

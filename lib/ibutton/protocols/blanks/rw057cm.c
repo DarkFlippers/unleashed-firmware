@@ -11,7 +11,8 @@
 // The family code of the DS1990 it is written as
 #define RW057CM_FAMILY   0x01
 
-// The DUBL 057-2.1's power-off; 300 ms restarts the blank too, 200 ms it rides out on its capacitor
+// The DUBL 057-2.1's power-off. A woken blank restarts after 300 ms too; a written one rides out
+// 200 ms on its capacitor.
 #define RW057CM_POWER_OFF_MS  751
 // It wakes if a 100-150 ms low ends 300-350 ms after its power-up, and not at 275 or 375 ms.
 // Earlier, resets only meet its code; later, it ignores the low. Together they end at 325 ms.
@@ -22,7 +23,7 @@
 #define RW057CM_WAKE_GAP_US   1500
 #define RW057CM_WAKE_RESETS   8
 
-// OneWireHost cannot hold the line low for milliseconds, so the long lows drive its pin directly
+// OneWireHost cannot hold the line low for milliseconds, so the long lows drive the iButton pin
 static void rw057cm_power_cycle(void) {
     furi_hal_ibutton_pin_write(false);
     furi_delay_ms(RW057CM_POWER_OFF_MS);
@@ -53,8 +54,8 @@ static bool rw057cm_wake(OneWireHost* host) {
     return present;
 }
 
-// Spares a retry the rewrite. A woken RW057CM reads its CRC back as FF; a plain RW1990.1 that
-// took this ROM on an earlier pass reads it back whole.
+// Spares a retry the rewrite. A woken RW057CM reads its CRC back as FF, and sends its code whatever
+// CRC it stores; a plain RW1990.1 that took this ROM on an earlier pass reads it back whole.
 static bool rw057cm_holds(OneWireHost* host, const uint8_t* rom) {
     uint8_t held[RW057CM_ROM_SIZE];
     if(!rw1990_read_rom(host, held, sizeof(held))) return false;

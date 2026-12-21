@@ -17,10 +17,10 @@
  * it sends the new one.
  *
  * Each writer power-cycles and wakes the blank (~1.1 s), writes the ROM as an RW1990.1 unless the
- * blank already holds it, and power-cycles it again (~0.75 s). It drives the iButton pin directly
- * for the long lows, so the host must run on it, started, and waits them out unmasked, so call it
- * with the scheduler running. abort_cb, if not NULL, is polled once the blank is woken and during
- * the write.
+ * blank already holds it, and power-cycles it again (~0.75 s). The long lows drive the iButton pin
+ * directly, so host must be started on that pin; they are waited out unmasked, so call it with the
+ * scheduler running. abort_cb, if not NULL, is polled once the blank is woken and during
+ * rw1990_write_v1()'s low-power retry.
  *
  * On true the blank restarts with the ROM: an RW057CM then sends its code, while any other blank
  * that takes an RW1990.1 write sends nothing, so only hearing the code proves the write.
