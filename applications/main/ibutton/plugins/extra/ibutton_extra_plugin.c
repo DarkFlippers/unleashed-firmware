@@ -20,10 +20,11 @@
  * key, and follows it: some blanks' code never shows on the iButton pin. The word goes out on the
  * iButton pin, an open-drain output. Words take turns letting go of the pull-down at their first
  * low or keeping it on through the clear, so neither way is relied on alone: a 132 us Metakom
- * blank took the word both ways, and once missed it with the pull-down let go. The reset after the
- * clear reads the pin with the pull-down off, as its presence window was measured, and a presence
- * there only ends the words: as the pin does not see every blank's code, only a key the
- * comparator then finds silent, and that answers 1-Wire, counts as erased.
+ * blank took the word both ways, and once missed it with the pull-down let go. Every word gets the
+ * clear and a reset after it, as in the field-tested build. The reset reads the pin with the
+ * pull-down off, as its presence window was measured, and a presence there only ends the words:
+ * as the pin does not see every blank's code, only a key the comparator then finds silent, and
+ * that answers 1-Wire, counts as erased.
  */
 #define TM01X_UNLOCK_WORD       0x74D2U
 #define TM01X_UNLOCK_WORD_BITS  16U
@@ -56,13 +57,15 @@
 #define TM01X_METAKOM_LOWS_MAX   72U
 // The word starts at the end of this bit of a Metakom frame, counted from the end of the sync
 #define TM01X_METAKOM_WORD_AFTER 34U
-// Bits whose low may not show before the word: the low after the sync can be shallow
-#define TM01X_METAKOM_UNREAD_MAX 1U
+// Bits whose low may not show before the word, as in the field-tested build: the low after the
+// sync can be shallow
+#define TM01X_METAKOM_UNREAD_MAX 2U
 
 // One call keeps sending words for this long; the app calls again while its retry window lasts
 #define TM01X_ATTEMPT_MS      1000U
-// Words in a row that could not be sent before the blank counts as gone
-#define TM01X_WORD_MISSES_MAX 10U
+// Words in a row that could not be sent before the blank counts as gone, as in the field-tested
+// build
+#define TM01X_WORD_MISSES_MAX 12U
 // A blank that took the word goes quiet at once, but its own low can last this long past the word
 #define TM01X_QUIET_FROM_US   50U
 #define TM01X_QUIET_CHECK_MS  3U
@@ -479,7 +482,7 @@ static iButtonTm01xEraseResult
     tm01x_unlock_and_clear(OneWireHost* host, uint32_t period, bool metakom) {
     uint32_t words = 0;
     // Words the blank went quiet after: [1] with the pull-down let go, [0] kept
-    uint32_t taken[2] = {0};
+    uint32_t quiet[2] = {0};
     uint32_t misses = 0;
     bool pulled = true;
     bool presence = false;
@@ -504,9 +507,9 @@ static iButtonTm01xEraseResult
         misses = 0;
         words++;
         pulled = !release_pull;
-        // Not taken: the blank goes on with its code, and a later frame gets the next word
-        if(!tm01x_line_stays_quiet()) continue;
-        taken[release_pull]++;
+        // Counted only. Skipping the clear and the reset after a word the line did not go quiet
+        // after lost the code for good in the field: one word, then no frame found again.
+        if(tm01x_line_stays_quiet()) quiet[release_pull]++;
 
         furi_delay_ms(TM01X_CLEAR_WAIT_MS - TM01X_QUIET_CHECK_MS);
         tm01x_clear_flag(metakom);
@@ -520,10 +523,9 @@ static iButtonTm01xEraseResult
 
     // Decided as at the start of a call, see the top. This also covers a check that missed a
     // cleared blank's presence: the blank is silent, so no word after it can be sent.
-    const bool any_taken = taken[0] || taken[1];
     bool cleared = false;
     const char* outcome = "not cleared";
-    if(any_taken) {
+    if(words) {
         uint32_t late_period = 0;
         bool late_metakom = false;
         // No settle: a code that runs on fills the edge buffers well within the 30 ms sensed
@@ -542,19 +544,20 @@ static iButtonTm01xEraseResult
     // Logged only now: a log line takes milliseconds
     FURI_LOG_I(
         TAG,
-        "%s, %lu us a bit: %lu words, %lu + %lu taken (pull-down let go + kept), %s, %s%s",
+        "%s, %lu us a bit: %lu words, %lu + %lu quiet after (pull-down let go + kept), %s, %s%s",
         metakom ? "Metakom" : "Cyfral",
         period / furi_hal_cortex_instructions_per_microsecond(),
         words,
-        taken[1],
-        taken[0],
+        quiet[1],
+        quiet[0],
         presence ? "a presence" : "no presence",
         outcome,
         misses >= TM01X_WORD_MISSES_MAX ? ", code lost" : "");
 
     // The app retries both for a while, then gives up
     if(cleared) return iButtonTm01xEraseResultErased;
-    return any_taken ? iButtonTm01xEraseResultStillLocked : iButtonTm01xEraseResultFailed;
+    return quiet[0] || quiet[1] ? iButtonTm01xEraseResultStillLocked :
+                                  iButtonTm01xEraseResultFailed;
 }
 
 static iButtonTm01xEraseResult tm01x_erase(void) {
