@@ -12,7 +12,7 @@
 
 #define IBUTTON_MISC_READ_TIMEOUT 100
 
-// An RW057CM starts its code within ~90 ms of its power-up, and one frame lasts a few ms
+// Listening starts at its power-up: it starts its code within ~90 ms, and a frame lasts a few ms
 #define IBUTTON_MISC_HEAR_TIMEOUT 500
 
 #define IBUTTON_MISC_DATA_KEY_KEY_COMMON "Data"
@@ -103,7 +103,7 @@ typedef bool (
     *iButtonMiscHeardCallback)(iButtonProtocolGroupMisc* group, ProtocolId id, void* context);
 
 // Feeds the line, as the comparator senses it, to the decoders for up to timeout_ms. Leaves the
-// iButton pin analog.
+// iButton pin analog. Returns true if heard stopped it.
 static bool ibutton_protocol_group_misc_listen(
     iButtonProtocolGroupMisc* group,
     uint32_t timeout_ms,
@@ -223,8 +223,9 @@ static bool ibutton_protocol_group_misc_hears_code(
     const bool heard = ibutton_protocol_group_misc_listen(
         group, IBUTTON_MISC_HEAR_TIMEOUT, ibutton_protocol_group_misc_expected_heard, &expected);
     free(expected.heard);
+    if(!heard) FURI_LOG_W("RW057CM", "Written, but its code not heard");
 
-    // The listening left the pin analog, which would stop any later target's writer
+    // The listening left the pin analog: restart the bus for any target ordered after RW057CM
     onewire_host_start(group->host);
 
     return heard;
@@ -268,6 +269,7 @@ static bool ibutton_protocol_group_misc_write_id(
     for(size_t i = 0; i < iButtonWriteTargetMax && !success; i++) {
         const iButtonWriteTarget target = ibutton_write_target_by_order(i);
         if(!(mask & IBUTTON_WRITE_TARGET_BIT(target))) continue;
+        if(write_ctx->abort_cb && write_ctx->abort_cb(write_ctx->context)) break;
 
         // Announced before the write masks the scheduler: the callback may block to let a
         // listener repaint before the attempt starts.

@@ -348,7 +348,8 @@ static bool protocol_metakom_write_id(
 
     // Deliberately duplicates the check the misc group makes before starting the bus: this
     // is the last gate before a write that locks a TM01x blank as a Metakom key until it is
-    // erased, so write_id() does not rely on its caller having asked.
+    // erased, or makes an RW057CM send a frame no reader accepts, so write_id() does not rely on
+    // its caller having asked.
     if(!protocol_metakom_is_valid(data)) {
         FURI_LOG_W("Metakom", "Refusing to write a key with odd parity");
         return false;
@@ -359,7 +360,7 @@ static bool protocol_metakom_write_id(
         return tm01x_write_metakom(host, proto->data);
     case iButtonWriteTargetRW057CM: {
         uint8_t rom[RW057CM_ROM_SIZE];
-        rw057cm_rom_from_metakom(rom, data);
+        rw057cm_rom_from_metakom(rom, (const uint8_t*)&proto->data);
         return rw057cm_write(host, rom, sizeof(rom), write_ctx);
     }
     default:

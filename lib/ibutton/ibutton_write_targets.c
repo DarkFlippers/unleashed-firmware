@@ -32,8 +32,8 @@ static const char* const ibutton_write_target_names[iButtonWriteTargetMax] = {
 };
 
 // Targets that identify the blank go first, so a blank one of them claims never gets the
-// commands of the writers that cannot check. RW057CM goes last, so a TM01x blank gets its own
-// Cyfral or Metakom write rather than the Dallas form of the key.
+// commands of the writers that cannot check. RW057CM goes last: it sends RW1990.1 commands to any
+// blank that answers and takes seconds, so a TM01x blank gets its own write first.
 static const iButtonWriteTarget ibutton_write_target_order[] = {
     iButtonWriteTargetArcticBear,
     iButtonWriteTargetRW1990_1,
@@ -160,7 +160,8 @@ bool ibutton_write_target_write(
         // Masks the scheduler itself: its commit wait must run unmasked
         return arctic_bear_write(host, data, data_size);
     case iButtonWriteTargetRW057CM:
-        // Masks the scheduler itself: its power cycle must run unmasked
+        // No Dallas protocol lists it: true here proves no RW057CM, only the misc group's listen
+        // does. Masks the scheduler itself.
         return rw057cm_write(host, data, data_size, write_ctx);
     case iButtonWriteTargetMax:
         break;

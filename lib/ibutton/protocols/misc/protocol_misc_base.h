@@ -19,7 +19,8 @@
  * @param data       Protocol data, `base.data_size` bytes.
  * @param write_ctx  Not NULL; its abort_cb is polled during a long write.
  *
- * @returns true if the blank was written and verified.
+ * @returns true if the blank was written and verified; for RW057CM only that it reads the ROM
+ *          back, which the misc group then confirms by hearing the code.
  */
 typedef bool (*iButtonProtocolMiscWriteIdFunc)(
     OneWireHost* host,

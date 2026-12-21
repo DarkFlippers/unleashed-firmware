@@ -350,12 +350,12 @@ static bool protocol_cyfral_write_id(
     switch(target) {
     case iButtonWriteTargetTM01x:
         // The encoder yields the code in the order the emulated device sends it, least
-        // significant bit first; a blank takes the 32 code bits most significant first.
+        // significant bit first; a TM01x takes the 32 code bits most significant first.
         return tm01x_write_cyfral(
             host, bit_lib_reverse_32_fast(protocol_cyfral_encoder_encode(proto->data)));
     case iButtonWriteTargetRW057CM: {
         uint8_t rom[RW057CM_ROM_SIZE];
-        rw057cm_rom_from_cyfral(rom, data);
+        rw057cm_rom_from_cyfral(rom, (const uint8_t*)&proto->data);
         return rw057cm_write(host, rom, sizeof(rom), write_ctx);
     }
     default:

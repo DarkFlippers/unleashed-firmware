@@ -176,12 +176,6 @@ iButtonWriteTargetMask
     return GROUP_BASE->get_write_targets(GROUP_DATA, PROTOCOL_ID);
 }
 
-// Every blank type the protocol supports, which is what a write did before write targets
-// existed, and the documented meaning of a NULL context.
-static const iButtonWriteTargetContext ibutton_protocols_every_target = {
-    .mask = IBUTTON_WRITE_TARGET_MASK_ALL,
-};
-
 bool ibutton_protocols_write_id(iButtonProtocols* protocols, iButtonKey* key) {
     return ibutton_protocols_write_id_targets(protocols, key, NULL);
 }
@@ -192,7 +186,13 @@ bool ibutton_protocols_write_id_targets(
     const iButtonWriteTargetContext* write_ctx) {
     furi_check(protocols);
     furi_check(key);
-    if(!write_ctx) write_ctx = &ibutton_protocols_every_target;
+
+    // A caller that names no targets never gets one the user has to opt into, such as RW057CM
+    iButtonWriteTargetContext default_ctx = {.mask = 0};
+    if(!write_ctx) {
+        default_ctx.mask = ibutton_write_targets_default();
+        write_ctx = &default_ctx;
+    }
 
     const iButtonProtocolId id = ibutton_key_get_protocol_id(key);
     iButtonProtocolData* data = ibutton_key_get_protocol_data(key);

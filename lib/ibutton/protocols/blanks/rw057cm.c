@@ -7,19 +7,21 @@
 
 #include "rw1990.h"
 
+#define TAG "RW057CM"
+
 #define RW057CM_CMD_READ_ROM 0x33
 
 // The family code of the DS1990 it is written as
 #define RW057CM_FAMILY 0x01
 
-// The DUBL 057-2.1's. 300 ms restarts the blank too; it rides out 200 ms on its capacitor.
+// The DUBL 057-2.1's power-off; 300 ms restarts the blank too, 200 ms it rides out on its capacitor
 #define RW057CM_POWER_OFF_MS  751
 // It wakes if a 100-150 ms low ends 300-350 ms after its power-up, and not at 275 or 375 ms.
-// Earlier, resets only meet its code; later, it ignores the low.
+// Earlier, resets only meet its code; later, it ignores the low. Together they end at 325 ms.
 #define RW057CM_WAKE_AFTER_MS 200
 #define RW057CM_WAKE_LOW_MS   125
-// It answers the 3rd reset, ~6 ms after the release, and keeps sending its code if the first
-// one comes later than ~5 ms
+// With this gap it answers the 3rd reset, ~6 ms after the release, but keeps sending its code if
+// the 1st comes later than ~5 ms
 #define RW057CM_WAKE_GAP_US   1500
 #define RW057CM_WAKE_RESETS   8
 
@@ -46,7 +48,7 @@ void rw057cm_rom_from_metakom(uint8_t rom[RW057CM_ROM_SIZE], const uint8_t* code
     rw057cm_rom_seal(rom, layout, sizeof(layout));
 }
 
-// OneWireHost has no call that holds the line low, so these drive the pin it runs on
+// OneWireHost cannot hold the line low for milliseconds, so the long lows drive its pin directly
 static void rw057cm_power_cycle(void) {
     furi_hal_ibutton_pin_write(false);
     furi_delay_ms(RW057CM_POWER_OFF_MS);
@@ -65,6 +67,7 @@ static bool rw057cm_wake(OneWireHost* host) {
 
     bool present = false;
 
+    // Released under the mask, so nothing delays the 1st reset past ~5 ms
     FURI_CRITICAL_ENTER();
     furi_hal_ibutton_pin_write(true);
     for(size_t i = 0; i < RW057CM_WAKE_RESETS && !present; i++) {
@@ -76,8 +79,8 @@ static bool rw057cm_wake(OneWireHost* host) {
     return present;
 }
 
-// A woken RW057CM reads back with FF for its CRC, so a match is a Dallas blank that is not one
-// and already took this ROM: without the check every retry would write it again.
+// Spares a retry the rewrite. A woken RW057CM reads its CRC back as FF; a plain RW1990.1 that
+// took this ROM on an earlier pass reads it back whole.
 static bool rw057cm_holds(OneWireHost* host, const uint8_t* rom) {
     uint8_t held[RW057CM_ROM_SIZE];
 
@@ -89,7 +92,9 @@ static bool rw057cm_holds(OneWireHost* host, const uint8_t* rom) {
     }
     FURI_CRITICAL_EXIT();
 
-    return present && memcmp(held, rom, sizeof(held)) == 0;
+    const size_t crc_at = RW057CM_ROM_SIZE - 1;
+    return present && memcmp(held, rom, crc_at) == 0 &&
+           (held[crc_at] == rom[crc_at] || held[crc_at] == 0xFF);
 }
 
 bool rw057cm_write(
@@ -103,9 +108,11 @@ bool rw057cm_write(
     furi_check(write_ctx);
 
     if(!rw057cm_wake(host)) return false;
+    if(write_ctx->abort_cb && write_ctx->abort_cb(write_ctx->context)) return false;
 
     if(!rw057cm_holds(host, rom) &&
        !rw1990_write_v1(host, rom, rom_size, write_ctx->abort_cb, write_ctx->context)) {
+        FURI_LOG_I(TAG, "Woken, but the write failed");
         return false;
     }
 
