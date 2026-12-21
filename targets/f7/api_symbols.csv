@@ -1,5 +1,5 @@
 entry,status,name,type,params
-Version,+,88.39,,
+Version,+,88.40,,
 Header,+,applications/drivers/subghz/cc1101_ext/cc1101_ext_interconnect.h,,
 Header,+,applications/services/applications.h,,
 Header,+,applications/services/bt/bt_service/bt.h,,
@@ -2212,7 +2212,7 @@ Function,+,ibutton_protocols_get_manufacturer,const char*,"iButtonProtocols*, iB
 Function,+,ibutton_protocols_get_max_data_size,size_t,iButtonProtocols*
 Function,+,ibutton_protocols_get_name,const char*,"iButtonProtocols*, iButtonProtocolId"
 Function,+,ibutton_protocols_get_protocol_count,uint32_t,
-Function,-,ibutton_protocols_get_write_targets,iButtonWriteTargetMask,"iButtonProtocols*, iButtonKey*"
+Function,+,ibutton_protocols_get_write_targets,iButtonWriteTargetMask,"iButtonProtocols*, iButtonKey*"
 Function,+,ibutton_protocols_is_valid,_Bool,"iButtonProtocols*, const iButtonKey*"
 Function,+,ibutton_protocols_is_writable,_Bool,"iButtonProtocols*, const iButtonKey*"
 Function,+,ibutton_protocols_load,_Bool,"iButtonProtocols*, iButtonKey*, const char*"
@@ -2241,6 +2241,8 @@ Function,+,ibutton_worker_stop_thread,void,iButtonWorker*
 Function,+,ibutton_worker_write_copy_start,void,"iButtonWorker*, iButtonKey*"
 Function,+,ibutton_worker_write_id_start,void,"iButtonWorker*, iButtonKey*"
 Function,+,ibutton_worker_write_set_callback,void,"iButtonWorker*, iButtonWorkerWriteCallback, void*"
+Function,-,ibutton_write_target_by_order,iButtonWriteTarget,size_t
+Function,-,ibutton_write_target_detect,iButtonWriteTargetDetection,"OneWireHost*, iButtonWriteTarget"
 Function,+,ibutton_write_target_name,const char*,iButtonWriteTarget
 Function,-,ibutton_write_target_write,_Bool,"OneWireHost*, iButtonWriteTarget, const uint8_t*, size_t, const iButtonWriteTargetContext*"
 Function,-,ibutton_write_targets_default,iButtonWriteTargetMask,

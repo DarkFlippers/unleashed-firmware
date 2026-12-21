@@ -18,8 +18,9 @@ extern "C" {
 
 /** Write targets the user allows.
  *
- * Never fails: falls back to ibutton_write_targets_default() when the settings file is missing
- * or was written by another version.
+ * Never fails: falls back to ibutton_write_targets_default() when the settings file is missing,
+ * unreadable or of a version this build cannot read. Targets newer than the file take their
+ * default.
  *
  * @return     mask of iButtonWriteTarget bits
  */

@@ -148,7 +148,7 @@ static void ibutton_worker_write_set_target(iButtonWriteTarget target, void* con
     if(!worker->write_cb) return;
 
     ibutton_worker_write_report(worker, iButtonWorkerWriteStartTarget);
-    // The next attempt masks the scheduler for most of a second, so the app and GUI threads
+    // The next attempt may mask the scheduler for most of a second, so the app and GUI threads
     // have to be scheduled and the frame drawn before it starts, or the screen stays on the
     // previous blank type for the whole attempt. Empirical.
     furi_delay_ms(50);

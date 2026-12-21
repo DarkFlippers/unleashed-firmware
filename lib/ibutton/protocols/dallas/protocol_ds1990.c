@@ -35,7 +35,8 @@ const iButtonProtocolDallasBase ibutton_protocol_ds1990 = {
     .write_targets = IBUTTON_WRITE_TARGET_BIT(iButtonWriteTargetRW1990_1) |
                      IBUTTON_WRITE_TARGET_BIT(iButtonWriteTargetRW1990_2) |
                      IBUTTON_WRITE_TARGET_BIT(iButtonWriteTargetTM2004) |
-                     IBUTTON_WRITE_TARGET_BIT(iButtonWriteTargetTM01x),
+                     IBUTTON_WRITE_TARGET_BIT(iButtonWriteTargetTM01x) |
+                     IBUTTON_WRITE_TARGET_BIT(iButtonWriteTargetArcticBear),
     .data_size = sizeof(DS1990ProtocolData),
     .manufacturer = DALLAS_COMMON_MANUFACTURER_NAME,
     .name = DS1990_FAMILY_NAME,

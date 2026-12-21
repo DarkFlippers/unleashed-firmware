@@ -173,15 +173,22 @@ static bool ibutton_protocol_group_dallas_write_id(
     protocol->get_editable_data(&rom, data);
     furi_check(rom.size == IBUTTON_ONEWIRE_ROM_SIZE);
 
-    for(iButtonWriteTarget target = 0; target < iButtonWriteTargetMax && !success; target++) {
+    for(size_t i = 0; i < iButtonWriteTargetMax && !success; i++) {
+        const iButtonWriteTarget target = ibutton_write_target_by_order(i);
         if(!(mask & IBUTTON_WRITE_TARGET_BIT(target))) continue;
         if(write_ctx->abort_cb && write_ctx->abort_cb(write_ctx->context)) break;
+
+        // Before the announcement, so a type the blank rules out costs no repaint.
+        const iButtonWriteTargetDetection detection = ibutton_write_target_detect(host, target);
+        if(detection == iButtonWriteTargetDetectionAbsent) continue;
 
         // Announced before the write masks the scheduler: the callback may block to let a
         // listener repaint before the attempt starts.
         if(write_ctx->target_cb) write_ctx->target_cb(target, write_ctx->context);
 
         success = ibutton_write_target_write(host, target, rom.ptr, rom.size, write_ctx);
+        // A failed write ends the pass too: the other writers' commands are not this blank's.
+        if(detection == iButtonWriteTargetDetectionIdentified) break;
     }
 
     onewire_host_stop(host);
