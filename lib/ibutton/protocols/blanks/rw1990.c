@@ -29,9 +29,6 @@
 #define RW1990_LOW_POWER_WATCH_US    200 // its reset pulse: low 41-49 us after release, ~138 us
 #define RW1990_LOW_POWER_PASSES_MAX  32 // a 50-bit rewrite took 6-18
 #define RW1990_LOW_POWER_STALLED_MAX 8 // 2x the worst seen: one bit took 4 passes
-// With this few bits left, a first pass that changes none does not rule the type out. A guess: our
-// blank took about 3 in 10 bits a pass.
-#define RW1990_LOW_POWER_FEW_BITS    8
 
 typedef void (*Rw1990Transaction)(OneWireHost* host);
 
@@ -181,16 +178,14 @@ static bool rw1990_read_rom_steady(OneWireHost* host, uint8_t* rom, size_t size)
 }
 
 // Read the ROM between passes. A blank that reset, or does not answer, gets growing rests to
-// recharge; one that needed them counts as reset. False if it stays silent (~0.4 s), as a lifted
-// one does, or the write was aborted.
+// recharge. False if it stays silent (~0.4 s), as a lifted one does, or the write was aborted.
 static bool rw1990_low_power_read(
     OneWireHost* host,
     uint8_t* rom,
     size_t size,
-    bool* blank_reset,
+    bool blank_reset,
     const iButtonWriteTargetContext* write_ctx) {
-    if(!*blank_reset && rw1990_read_rom_steady(host, rom, size)) return true;
-    *blank_reset = true;
+    if(!blank_reset && rw1990_read_rom_steady(host, rom, size)) return true;
 
     for(uint32_t rest = RW1990_LOW_POWER_REST_MS; rest <= RW1990_LOW_POWER_REST_MAX_MS;
         rest *= 2) {
@@ -225,7 +220,7 @@ static iButtonBlankWriteResult rw1990_write_v1_low_power(
     // Reads the blank before each pass and after the last. An abort or a silent blank skips that
     // read and leaves `left` a pass old.
     for(;; ++pass) {
-        if(!rw1990_low_power_read(host, rom, data_size, &blank_reset, write_ctx)) {
+        if(!rw1990_low_power_read(host, rom, data_size, blank_reset, write_ctx)) {
             stop = ibutton_blank_write_aborted(write_ctx) ? "aborted" : "no answer";
             break;
         }
@@ -251,11 +246,9 @@ static iButtonBlankWriteResult rw1990_write_v1_low_power(
             took_bits = pass > 0; // the first read only sets the baseline
             fewest_left = left;
             stalled = 0;
-        } else if(
-            (pass == 1 && !blank_reset && left > RW1990_LOW_POWER_FEW_BITS) ||
-            ++stalled >= RW1990_LOW_POWER_STALLED_MAX) {
-            // A first pass that changed nothing without a reset: a key touched to the reader
-            // mid-write faked the reset, so let the next blank type try
+        } else if(++stalled >= RW1990_LOW_POWER_STALLED_MAX) {
+            // Or another type, touched to the reader mid-write, faked the reset: the next type gets
+            // its try. One idle pass does not tell: our blank often takes nothing in the first.
             stop = "stalled";
             break;
         }
