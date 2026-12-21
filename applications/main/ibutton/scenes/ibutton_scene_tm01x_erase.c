@@ -19,6 +19,14 @@ static const iButtonExtraPlugin* extra_plugin;
 #define TM01X_ERASE_RETRY_S 5U
 static bool retrying;
 static uint32_t retry_since;
+// Some try in this window ended StillLocked: the blank took a word and got a clear, whatever the
+// last try says
+static bool still_locked;
+// A lifted blank ends the window this long after the last try that found a key, timed, as ticks
+// run back to back after a long try: a cleared blank whose presence its check missed can look
+// empty once
+#define TM01X_ERASE_GONE_MS 300U
+static uint32_t key_seen;
 
 static void ibutton_scene_tm01x_erase_set_otg(bool enable) {
     // The key on the contacts is powered from 5 V, as in reading and writing
@@ -117,6 +125,7 @@ void ibutton_scene_tm01x_erase_on_enter(void* context) {
 
     ibutton_scene_tm01x_erase_set_otg(true);
     retrying = false;
+    still_locked = false;
 }
 
 bool ibutton_scene_tm01x_erase_on_event(void* context, SceneManagerEvent event) {
@@ -127,27 +136,53 @@ bool ibutton_scene_tm01x_erase_on_event(void* context, SceneManagerEvent event) 
 
         const iButtonTm01xEraseResult result = extra_plugin->tm01x_erase();
         if(result == iButtonTm01xEraseResultNoKey) {
-            // A blank lifted and pressed on again gets a new retry window
-            retrying = false;
+            // A blank lifted and pressed on again gets a new retry window. Only a try that found a
+            // key opens one, so key_seen is always set by then.
+            if(furi_get_tick() - key_seen >= furi_ms_to_ticks(TM01X_ERASE_GONE_MS)) {
+                if(still_locked) FURI_LOG_I(TAG, "Lifted after a clear: new window");
+                retrying = false;
+                still_locked = false;
+            }
             return true;
         }
-        if(result == iButtonTm01xEraseResultFailed) {
+        key_seen = furi_get_tick();
+        if(result == iButtonTm01xEraseResultFailed ||
+           result == iButtonTm01xEraseResultStillLocked) {
             if(!retrying) {
                 retrying = true;
                 retry_since = furi_hal_rtc_get_timestamp();
             }
+            still_locked |= result == iButtonTm01xEraseResultStillLocked;
             if(furi_hal_rtc_get_timestamp() - retry_since < TM01X_ERASE_RETRY_S) return true;
         }
 
         ibutton_scene_tm01x_erase_stop(ibutton);
-        if(result == iButtonTm01xEraseResultErased) {
+        // No default: a new result must get its own screen
+        switch(result) {
+        case iButtonTm01xEraseResultErased:
             ibutton_scene_tm01x_erase_show_success(ibutton);
-        } else if(result == iButtonTm01xEraseResultNotLocked) {
+            break;
+        case iButtonTm01xEraseResultNotLocked:
+            // After a clear in this window, a Dallas key is that clear, whose check missed it
+            if(still_locked) {
+                FURI_LOG_I(TAG, "Answers as Dallas after a clear in this window: erased");
+                ibutton_scene_tm01x_erase_show_success(ibutton);
+            } else {
+                ibutton_scene_tm01x_erase_show_error(
+                    ibutton, "Nothing to Erase", "This key\nalready answers\nas Dallas");
+            }
+            break;
+        case iButtonTm01xEraseResultFailed:
+        case iButtonTm01xEraseResultStillLocked:
             ibutton_scene_tm01x_erase_show_error(
-                ibutton, "Nothing to Erase", "This key\nalready answers\nas Dallas");
-        } else {
-            ibutton_scene_tm01x_erase_show_error(
-                ibutton, "Cannot Erase", "Not a TM01x\nblank, or it\ndid not answer");
+                ibutton,
+                "Cannot Erase",
+                still_locked ? "Blank went\nquiet, but\nstays locked" :
+                               "Not a TM01x\nblank, or it\ndid not unlock");
+            break;
+        case iButtonTm01xEraseResultNoKey:
+            // Handled above
+            break;
         }
         return true;
     }
