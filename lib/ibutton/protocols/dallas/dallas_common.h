@@ -51,7 +51,8 @@ bool dallas_common_skip_rom(OneWireHost* host);
 
 bool dallas_common_read_rom(OneWireHost* host, DallasCommonRomData* rom_data);
 
-/* Masks the scheduler itself. False only if no device answered: the CRC is not checked */
+/* Masks the scheduler itself. False if no device answered or the line was shorted; true with a bad
+ * CRC */
 bool dallas_common_reset_and_read_rom(OneWireHost* host, DallasCommonRomData* rom_data);
 
 bool dallas_common_write_scratchpad(

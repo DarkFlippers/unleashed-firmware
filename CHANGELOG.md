@@ -7,6 +7,7 @@
 - iButton: **Write DS1990 keys onto Arctic Bear blanks** (by @mishamyte | PR #1317)
 - iButton: **Write Cyfral and Metakom keys onto RW057CM blanks** (by @mishamyte | PR #1321)
 - iButton: **Write generic Dallas keys (unknown family codes) onto TM01x blanks** (by @mishamyte | PR #1322)
+- iButton: **Rework blank type handling, take only the memory a key needs, stop DS1996 reads and Write Copy from freezing the system, and never show the previous key as a new read** (by @mishamyte | PR #1325 | Closes #1324)
 ## Other changes
 - None yet.
 <br><br>
