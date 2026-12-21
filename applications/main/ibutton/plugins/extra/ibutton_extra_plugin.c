@@ -75,12 +75,12 @@
 // The PIC16 eraser waits 6.4 ms after the clear
 #define TM01X_FLAG_WRITE_MS   7U
 // The line held low before the words, which powers the blank off: 20 ms worked on every try in
-// the field
+// the field, so 100 for margin
 #define TM01X_POWER_OFF_MS    100U
 
 // After the RFID pull-down goes back on, before the code is followed: 2 ms often left it unseen
 #define TM01X_PULL_ON_SETTLE_MS  10U
-// After the pull-down lets go, before the reset reads the pin: what the field test build waited
+// After the pull-down lets go, before the reset reads the pin: what the field-tested build waited
 #define TM01X_PULL_OFF_SETTLE_MS 2U
 
 // The reset and write slots of a TMD-5S
@@ -508,20 +508,23 @@ static iButtonTm01xEraseResult
             misses++;
             continue;
         }
+        // Timed from the word's end: the quiet check ends early on a line that is not quiet
+        const FuriHalCortexTimer clear_at = furi_hal_cortex_timer_get(TM01X_CLEAR_WAIT_MS * 1000U);
         misses = 0;
         words++;
-        pulled = !release_pull;
         // Counted only. Skipping the clear and the reset after a word the line did not go quiet
         // after lost the code for good in the field: one word, then no frame found again.
         if(tm01x_line_stays_quiet()) quiet[release_pull]++;
 
         furi_delay_ms(TM01X_CLEAR_WAIT_MS - TM01X_QUIET_CHECK_MS);
+        furi_hal_cortex_timer_wait(clear_at);
         tm01x_clear_flag(metakom);
-        if(pulled) {
+        // A word sent with the pull-down kept still has it on
+        if(!release_pull) {
             furi_hal_rfid_pin_pull_release();
             furi_delay_ms(TM01X_PULL_OFF_SETTLE_MS);
-            pulled = false;
         }
+        pulled = false;
         presence = tm01x_reset_gets_dallas();
     }
 
@@ -560,14 +563,10 @@ static iButtonTm01xEraseResult
 
     // The app retries both for a while, then gives up
     if(cleared) return iButtonTm01xEraseResultErased;
-    return quiet[0] || quiet[1] ? iButtonTm01xEraseResultStillLocked :
-                                  iButtonTm01xEraseResultFailed;
+    return words ? iButtonTm01xEraseResultStillLocked : iButtonTm01xEraseResultFailed;
 }
 
-/**
- * Powers the blank off and on, as lifting it does: an iButton is powered through its line. A
- * blank written moments ago took no word until then.
- */
+/** Powers the blank off and on, as lifting it does: an iButton is powered through its line. */
 static void tm01x_power_cycle(OneWireHost* host) {
     onewire_host_start(host);
     furi_hal_ibutton_pin_write(false);
@@ -576,32 +575,41 @@ static void tm01x_power_cycle(OneWireHost* host) {
     tm01x_front_end_start();
 }
 
+/**
+ * What is on the contacts, with the front end running: a code leaves its period in *period, and
+ * the result is then NoKey.
+ */
+static iButtonTm01xEraseResult
+    tm01x_sense_key(OneWireHost* host, uint32_t* period, bool* metakom) {
+    *period = tm01x_sense_period(metakom);
+    // A silent key is either missing or waiting for 1-Wire commands
+    if(!*period && tm01x_silent_key_answers(host, period, metakom)) {
+        FURI_LOG_I(TAG, "Silent and answers 1-Wire: not locked");
+        return iButtonTm01xEraseResultNotLocked;
+    }
+    return iButtonTm01xEraseResultNoKey;
+}
+
 static iButtonTm01xEraseResult tm01x_erase(void) {
     OneWireHost* host = onewire_host_alloc(&gpio_ibutton);
     onewire_host_set_timings_tm01x(host);
 
     tm01x_front_end_start();
     bool metakom = false;
-    uint32_t period = tm01x_sense_period(&metakom);
-
-    iButtonTm01xEraseResult result = iButtonTm01xEraseResultNoKey;
-    // A silent key is either missing or waiting for 1-Wire commands
-    if(!period && tm01x_silent_key_answers(host, &period, &metakom)) {
-        FURI_LOG_I(TAG, "Silent and answers 1-Wire: not locked");
-        result = iButtonTm01xEraseResultNotLocked;
-    }
+    uint32_t period = 0;
+    iButtonTm01xEraseResult result = tm01x_sense_key(host, &period, &metakom);
 
     if(period) {
         tm01x_power_cycle(host);
-        period = tm01x_sense_period(&metakom);
-        if(period) {
-            // The pin drives the line from here, while the comparator follows the code
-            onewire_host_start(host);
-            result = tm01x_unlock_and_clear(host, period, metakom);
-        } else {
-            FURI_LOG_I(TAG, "No code after powering the blank off and on");
-            result = iButtonTm01xEraseResultFailed;
-        }
+        result = tm01x_sense_key(host, &period, &metakom);
+        // Lifted meanwhile, or back without its code: looked at as at the start of a call
+        if(!period) FURI_LOG_I(TAG, "No code after powering the blank off and on");
+    }
+
+    if(period) {
+        // The comparator follows the code, and the pin sends the words
+        onewire_host_start(host);
+        result = tm01x_unlock_and_clear(host, period, metakom);
     }
 
     tm01x_front_end_stop();
