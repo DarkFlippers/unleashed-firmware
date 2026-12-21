@@ -78,14 +78,13 @@ static bool dallas_ds1996_enter_overdrive(OneWireHost* host) {
 
 bool dallas_ds1996_read(OneWireHost* host, iButtonProtocolData* protocol_data) {
     DS1996ProtocolData* data = protocol_data;
-    bool success = false;
 
-    do {
-        if(!dallas_common_reset_and_read_rom(host, &data->rom_data)) break;
-        if(!dallas_ds1996_enter_overdrive(host)) break;
-        if(!dallas_common_read_mem(host, 0, data->sram_data, DS1996_SRAM_DATA_SIZE)) break;
-        success = true;
-    } while(false);
+    if(!dallas_common_reset_and_read_rom(host, &data->rom_data)) return false;
+    // Nothing more to read behind a bad ROM: the app shows it as a CRC error
+    if(!dallas_common_is_valid_crc(&data->rom_data)) return true;
+
+    const bool success = dallas_ds1996_enter_overdrive(host) &&
+                         dallas_common_read_mem(host, 0, data->sram_data, DS1996_SRAM_DATA_SIZE);
 
     onewire_host_set_overdrive(host, false);
     return success;

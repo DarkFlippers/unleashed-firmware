@@ -28,7 +28,7 @@ typedef struct {
     const char* name;
 
     /** read and write_copy are called with the scheduler running: each masks what its timing
-     * needs. */
+     * needs. read is false only if the key was gone: a bad CRC is left for is_valid to tell. */
     iButtonProtocolDallasReadWriteFunc read;
     iButtonProtocolDallasReadWriteFunc write_copy;
     iButtonProtocolDallasEmulateFunc emulate;

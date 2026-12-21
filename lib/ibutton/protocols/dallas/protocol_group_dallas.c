@@ -127,14 +127,11 @@ static bool ibutton_protocol_group_dallas_read(
     iButtonProtocolData* data,
     iButtonProtocolLocalId id) {
     furi_assert(id < iButtonProtocolDSMax);
-    const iButtonProtocolDallasBase* protocol = ibutton_protocols_dallas[id];
 
-    const bool complete = protocol->read(group->host, data);
+    const bool success = ibutton_protocols_dallas[id]->read(group->host, data);
     onewire_host_stop(group->host);
 
-    // A bad ROM is a read the app reports as a CRC error. A failure with a good one, or with the
-    // zeroes the data started as, means the key was lifted.
-    return complete || !protocol->is_valid(data);
+    return success;
 }
 
 static iButtonWriteTargetMask ibutton_protocol_group_dallas_get_write_targets(

@@ -131,10 +131,6 @@ static size_t rw1990_bits_to_change(const uint8_t* rom, const uint8_t* data, siz
     return bits;
 }
 
-static bool rw1990_aborted(const iButtonWriteTargetContext* write_ctx) {
-    return write_ctx->abort_cb && write_ctx->abort_cb(write_ctx->context);
-}
-
 // The blank takes every bit in order; only those `rom` lacks get the long rest.
 // False if the blank reset or the write was aborted before the lock.
 static bool rw1990_low_power_pass(
@@ -162,7 +158,7 @@ static bool rw1990_low_power_pass(
                 furi_delay_us(RW1990_LOW_POWER_KEPT_BIT_US);
             }
 
-            if(rw1990_aborted(write_ctx)) return false;
+            if(ibutton_blank_write_aborted(write_ctx)) return false;
         }
     }
 
@@ -201,7 +197,7 @@ static bool rw1990_write_v1_low_power(
         // Done even if the last pass reset before its lock: these blanks take the lock, sent
         // without a reset, as ROM data
         if(left == 0) break;
-        if(pass >= RW1990_LOW_POWER_PASSES_MAX || rw1990_aborted(write_ctx)) break;
+        if(pass >= RW1990_LOW_POWER_PASSES_MAX || ibutton_blank_write_aborted(write_ctx)) break;
 
         if(left < fewest_left) {
             fewest_left = left;

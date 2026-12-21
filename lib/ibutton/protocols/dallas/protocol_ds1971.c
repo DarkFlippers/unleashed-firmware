@@ -70,8 +70,11 @@ const iButtonProtocolDallasBase ibutton_protocol_ds1971 = {
 
 bool dallas_ds1971_read(OneWireHost* host, iButtonProtocolData* protocol_data) {
     DS1971ProtocolData* data = protocol_data;
-    return dallas_common_reset_and_read_rom(host, &data->rom_data) &&
-           dallas_ds1971_read_mem(host, 0, data->eeprom_data, DS1971_EEPROM_DATA_SIZE);
+    if(!dallas_common_reset_and_read_rom(host, &data->rom_data)) return false;
+    // Nothing more to read behind a bad ROM: the app shows it as a CRC error
+    if(!dallas_common_is_valid_crc(&data->rom_data)) return true;
+
+    return dallas_ds1971_read_mem(host, 0, data->eeprom_data, DS1971_EEPROM_DATA_SIZE);
 }
 
 bool dallas_ds1971_write_copy(OneWireHost* host, iButtonProtocolData* protocol_data) {
@@ -112,6 +115,9 @@ bool dallas_ds1971_write_copy(OneWireHost* host, iButtonProtocolData* protocol_d
             onewire_host_write(host, DS1971_CMD_FINALIZATION);
 
             furi_delay_us(DS1971_COPY_SCRATCH_DELAY_US);
+        } else {
+            // Lifted before the copy
+            pad_valid = false;
         }
     }
 

@@ -19,6 +19,19 @@ static void ibutton_rpc_start_emulation(iButton* ibutton) {
     notification_message(ibutton->notifications, &sequence_display_backlight_on);
 }
 
+// The emulation of an earlier key was stopped for this load, so nothing may look like it goes on
+static void ibutton_rpc_show_load_error(iButton* ibutton) {
+    Popup* popup = ibutton->popup;
+
+    popup_set_header(popup, "iButton", 64, 28, AlignCenter, AlignBottom);
+    popup_set_text(popup, "Cannot load key file", 64, 32, AlignCenter, AlignTop);
+    popup_set_icon(popup, 0, 0, NULL);
+
+    view_dispatcher_switch_to_view(ibutton->view_dispatcher, iButtonViewPopup);
+
+    ibutton_notification_message(ibutton, iButtonNotificationMessageBlinkStop);
+}
+
 bool ibutton_scene_rpc_on_event(void* context, SceneManagerEvent event) {
     iButton* ibutton = context;
 
@@ -36,6 +49,7 @@ bool ibutton_scene_rpc_on_event(void* context, SceneManagerEvent event) {
                 ibutton_rpc_start_emulation(ibutton);
                 result = true;
             } else {
+                ibutton_rpc_show_load_error(ibutton);
                 rpc_system_app_set_error_code(ibutton->rpc, RpcAppSystemErrorCodeParseFile);
                 rpc_system_app_set_error_text(ibutton->rpc, "Cannot load key file");
             }

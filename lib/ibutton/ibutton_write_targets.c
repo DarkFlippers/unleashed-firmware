@@ -108,7 +108,7 @@ bool ibutton_write_targets_write(
     for(size_t i = 0; i < iButtonWriteTargetMax && !success; i++) {
         const iButtonWriteTarget target = ibutton_write_target_by_order(i);
         if(!(mask & IBUTTON_WRITE_TARGET_BIT(target))) continue;
-        if(write_ctx->abort_cb && write_ctx->abort_cb(write_ctx->context)) break;
+        if(ibutton_blank_write_aborted(write_ctx)) break;
 
         const iButtonBlank* blank = ibutton_blanks[target];
 

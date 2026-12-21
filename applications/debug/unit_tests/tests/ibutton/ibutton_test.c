@@ -198,23 +198,29 @@ MU_TEST(ibutton_test_write_targets) {
     mu_assert_int_eq(IBUTTON_WRITE_TARGET_MASK_ALL, ibutton_write_targets_default());
 }
 
+typedef struct {
+    bool announced;
+    bool polled;
+} iButtonTestWriteLog;
+
 static void ibutton_test_target_announced(iButtonWriteTarget target, void* context) {
     UNUSED(target);
-    bool* announced = context;
-    *announced = true;
+    iButtonTestWriteLog* log = context;
+    log->announced = true;
 }
 
 static bool ibutton_test_aborted(void* context) {
-    UNUSED(context);
+    iButtonTestWriteLog* log = context;
+    log->polled = true;
     return true;
 }
 
 // Only writes that must stop before the first blank: whatever is on the reader is left as it is
 MU_TEST(ibutton_test_write_refused) {
-    bool announced = false;
+    iButtonTestWriteLog log = {0};
     iButtonWriteTargetContext write_ctx = {
         .target_cb = ibutton_test_target_announced,
-        .context = &announced,
+        .context = &log,
     };
 
     iButtonKey* key = ibutton_test_key_alloc("DS1990");
@@ -223,18 +229,23 @@ MU_TEST(ibutton_test_write_refused) {
     write_ctx.mask = IBUTTON_WRITE_TARGET_MASK_ALL;
     write_ctx.abort_cb = ibutton_test_aborted;
     const bool aborted = ibutton_protocols_write_id_targets(protocols, key, &write_ctx);
+    const bool abort_polled = log.polled;
     ibutton_key_free(key);
 
     key = ibutton_test_key_alloc("Metakom");
     uint8_t* data = ibutton_key_get_protocol_data(key);
     data[0] = 0x01;
+    log.polled = false;
     const bool odd_parity = ibutton_protocols_write_id_targets(protocols, key, &write_ctx);
     ibutton_key_free(key);
 
     mu_check(!no_target);
     mu_check(!aborted);
+    mu_check(abort_polled);
     mu_check(!odd_parity);
-    mu_check(!announced);
+    // Refused for its parity, before there was anything to abort
+    mu_check(!log.polled);
+    mu_check(!log.announced);
 }
 
 MU_TEST(ibutton_test_write_order) {

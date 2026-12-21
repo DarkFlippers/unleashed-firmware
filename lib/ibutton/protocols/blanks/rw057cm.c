@@ -39,27 +39,27 @@
 #define RW057CM_WAKE_RESETS   8
 
 // OneWireHost cannot hold the line low for milliseconds, so the long lows drive the iButton pin
-static void rw057cm_power_cycle(void) {
+// False if the write was aborted meanwhile: this is most of an attempt, so it polls
+static bool rw057cm_power_cycle(const iButtonWriteTargetContext* write_ctx) {
+    bool aborted = false;
+
     furi_hal_ibutton_pin_write(false);
-    furi_delay_ms(RW057CM_POWER_OFF_MS);
+    for(uint32_t left = RW057CM_POWER_OFF_MS; left && !aborted;) {
+        const uint32_t wait = MIN(left, (uint32_t)RW057CM_ABORT_POLL_MS);
+        furi_delay_ms(wait);
+        left -= wait;
+        aborted = ibutton_blank_write_aborted(write_ctx);
+    }
     furi_hal_ibutton_pin_write(true);
+
+    return !aborted;
 }
 
 static bool rw057cm_wake(OneWireHost* host, const iButtonWriteTargetContext* write_ctx) {
     onewire_host_set_timings_default(host);
 
-    // Polled: with no blank on the reader this is most of the attempt
-    furi_hal_ibutton_pin_write(false);
-    for(uint32_t elapsed = 0; elapsed < RW057CM_POWER_OFF_MS; elapsed += RW057CM_ABORT_POLL_MS) {
-        if(write_ctx->abort_cb && write_ctx->abort_cb(write_ctx->context)) {
-            furi_hal_ibutton_pin_write(true);
-            return false;
-        }
-        furi_delay_ms(MIN(RW057CM_POWER_OFF_MS - elapsed, (uint32_t)RW057CM_ABORT_POLL_MS));
-    }
-
     // The window is timed from its power-up
-    furi_hal_ibutton_pin_write(true);
+    if(!rw057cm_power_cycle(write_ctx)) return false;
     furi_delay_ms(RW057CM_WAKE_AFTER_MS);
 
     furi_hal_ibutton_pin_write(false);
@@ -116,7 +116,7 @@ static bool rw057cm_write(
     rw057cm_make_rom(rom, type, data);
 
     if(!rw057cm_wake(host, write_ctx)) return false;
-    if(write_ctx->abort_cb && write_ctx->abort_cb(write_ctx->context)) return false;
+    if(ibutton_blank_write_aborted(write_ctx)) return false;
 
     if(!rw057cm_holds(host, rom) &&
        !rw1990_write_v1(host, iButtonBlankKeyTypeDallas, rom, write_ctx)) {
@@ -124,9 +124,7 @@ static bool rw057cm_write(
         return false;
     }
 
-    rw057cm_power_cycle();
-
-    return true;
+    return rw057cm_power_cycle(write_ctx);
 }
 
 const iButtonBlank ibutton_blank_rw057cm = {

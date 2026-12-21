@@ -35,7 +35,7 @@ typedef enum {
  *
  * Called with the scheduler running: a writer masks only what its timing needs. The host is started,
  * but keeps the slot timings of the writer before, so set them. Long writes poll
- * write_ctx->abort_cb, which may be NULL.
+ * ibutton_blank_write_aborted().
  *
  * @return     true if the blank holds the key; for a confirm_by_code blank, if it took the write
  */
@@ -63,6 +63,11 @@ typedef struct {
     /** NULL for a key type this blank cannot carry. */
     iButtonBlankWriter write[iButtonBlankKeyTypeMax];
 } iButtonBlank;
+
+/** For a writer to poll: true if the write should be given up. */
+static inline bool ibutton_blank_write_aborted(const iButtonWriteTargetContext* write_ctx) {
+    return write_ctx->abort_cb && write_ctx->abort_cb(write_ctx->context);
+}
 
 extern const iButtonBlank ibutton_blank_rw1990_1;
 extern const iButtonBlank ibutton_blank_rw1990_2;

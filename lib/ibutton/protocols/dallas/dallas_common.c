@@ -39,10 +39,12 @@ bool dallas_common_read_rom(OneWireHost* host, DallasCommonRomData* rom_data) {
 
 bool dallas_common_reset_and_read_rom(OneWireHost* host, DallasCommonRomData* rom_data) {
     FURI_CRITICAL_ENTER();
-    const bool success = onewire_host_reset(host) && dallas_common_read_rom(host, rom_data);
+    const bool present = onewire_host_reset(host);
+    if(present) dallas_common_read_rom(host, rom_data);
     FURI_CRITICAL_EXIT();
 
-    return success;
+    // No device has family code 0: the line was shorted. All zeroes would pass the CRC.
+    return present && rom_data->fields.family_code != 0;
 }
 
 bool dallas_common_write_scratchpad(
