@@ -206,10 +206,18 @@ bool tm01x_write_dallas(OneWireHost* host, const uint8_t* data, size_t data_size
     return tm01x_read_and_verify_dallas(host, data, data_size);
 }
 
+static bool tm01x_write_frame_masked(OneWireHost* host, Tm01xFrame frame, uint32_t code) {
+    FURI_CRITICAL_ENTER();
+    const bool written = tm01x_write_frame(host, frame, code);
+    FURI_CRITICAL_EXIT();
+
+    return written;
+}
+
 bool tm01x_write_cyfral(OneWireHost* host, uint32_t code) {
-    return tm01x_write_frame(host, Tm01xFrameCyfral, code);
+    return tm01x_write_frame_masked(host, Tm01xFrameCyfral, code);
 }
 
 bool tm01x_write_metakom(OneWireHost* host, uint32_t code) {
-    return tm01x_write_frame(host, Tm01xFrameMetakom, code);
+    return tm01x_write_frame_masked(host, Tm01xFrameMetakom, code);
 }

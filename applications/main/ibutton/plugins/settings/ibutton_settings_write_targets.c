@@ -14,6 +14,7 @@ static const iButtonWriteTarget ibutton_settings_write_targets_rows[] = {
     iButtonWriteTargetArcticBear,
     iButtonWriteTargetTM2004,
     iButtonWriteTargetTM01x,
+    iButtonWriteTargetRW057CM,
 };
 
 // Sized by its rows, so a target appended without a row here fails the build.

@@ -18,7 +18,7 @@ _Static_assert(
 _Static_assert(
     iButtonWriteTargetRW1990_1 == 0 && iButtonWriteTargetRW1990_2 == 1 &&
         iButtonWriteTargetTM2004 == 2 && iButtonWriteTargetTM01x == 3 &&
-        iButtonWriteTargetArcticBear == 4,
+        iButtonWriteTargetArcticBear == 4 && iButtonWriteTargetRW057CM == 5,
     "Saved masks pin these bit positions - append new targets, never reorder");
 
 static const char* const ibutton_write_target_names[iButtonWriteTargetMax] = {
@@ -27,16 +27,20 @@ static const char* const ibutton_write_target_names[iButtonWriteTargetMax] = {
     [iButtonWriteTargetTM2004] = "TM2004",
     [iButtonWriteTargetTM01x] = "TM01x",
     [iButtonWriteTargetArcticBear] = "Arctic Bear",
+    [iButtonWriteTargetRW057CM] = "RW057CM",
 };
 
 // Targets that identify the blank go first, so a blank one of them claims never gets the
-// commands of the writers that cannot check.
+// commands of the writers that cannot check. RW057CM stays last: it sends RW1990.1 commands to
+// any blank that answers and takes seconds, so a TM01x blank gets its own write first; and the
+// misc group's listen for its code leaves the iButton pin analog, with no bus restart after it.
 static const iButtonWriteTarget ibutton_write_target_order[] = {
     iButtonWriteTargetArcticBear,
     iButtonWriteTargetRW1990_1,
     iButtonWriteTargetRW1990_2,
     iButtonWriteTargetTM2004,
     iButtonWriteTargetTM01x,
+    iButtonWriteTargetRW057CM,
 };
 
 // Sized by its rows, so a target appended without a row here fails the build.
@@ -58,6 +62,10 @@ static bool ibutton_write_target_is_default(iButtonWriteTarget target) {
     case iButtonWriteTargetArcticBear:
         // Other blanks only get its identify query, which writes nothing.
         return true;
+    case iButtonWriteTargetRW057CM:
+        // Off: a plain RW1990.1 on the reader would be recoded with the key's Dallas ROM, and the
+        // write would still report failure.
+        return false;
     case iButtonWriteTargetMax:
         break;
     }
@@ -100,6 +108,7 @@ iButtonWriteTargetDetection
     case iButtonWriteTargetRW1990_2:
     case iButtonWriteTargetTM2004:
     case iButtonWriteTargetTM01x:
+    case iButtonWriteTargetRW057CM:
         return iButtonWriteTargetDetectionUnknown;
     case iButtonWriteTargetArcticBear:
         return arctic_bear_identify(host) ? iButtonWriteTargetDetectionIdentified :
@@ -150,6 +159,9 @@ bool ibutton_write_target_write(
     case iButtonWriteTargetArcticBear:
         // Masks the scheduler itself: its commit wait must run unmasked
         return arctic_bear_write(host, data, data_size);
+    case iButtonWriteTargetRW057CM:
+        // Unreachable: no Dallas protocol lists it. The misc group writes it for Cyfral and
+        // Metakom keys, then listens for the code.
     case iButtonWriteTargetMax:
         break;
     }

@@ -93,7 +93,8 @@ iButtonWriteTargetMask
     ibutton_protocols_get_write_targets(iButtonProtocols* protocols, iButtonKey* key);
 
 /**
- * Write the key to a blank
+ * Write the key to a blank of any type in ibutton_write_targets_default(), whatever the user's
+ * Write Blanks settings
  * @param [in] protocols pointer to an iButtonProtocols object
  * @param [in] key pointer to the key to be written
  * @return true on success, false on failure
@@ -104,7 +105,7 @@ bool ibutton_protocols_write_id(iButtonProtocols* protocols, iButtonKey* key);
  * Write the key to a blank, limited to the given targets and reporting each try
  * @param [in] protocols pointer to an iButtonProtocols object
  * @param [in] key pointer to the key to be written
- * @param [in] write_ctx targets to try and who to notify, NULL for all of them
+ * @param [in] write_ctx targets to try and who to notify, NULL for ibutton_write_targets_default()
  * @return true on success, false on failure
  */
 bool ibutton_protocols_write_id_targets(

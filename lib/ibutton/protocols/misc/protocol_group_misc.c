@@ -12,6 +12,10 @@
 
 #define IBUTTON_MISC_READ_TIMEOUT 100
 
+// Listening starts at the RW057CM's power-up: it starts its code within ~90 ms, and a frame lasts
+// a few ms
+#define IBUTTON_MISC_HEAR_TIMEOUT 500
+
 #define IBUTTON_MISC_DATA_KEY_KEY_COMMON "Data"
 
 typedef struct {
@@ -95,11 +99,18 @@ static void ibutton_protocols_comparator_callback(bool level, void* context) {
     read_context->last_dwt_value = current_dwt_value;
 }
 
-static bool ibutton_protocol_group_misc_read(
+// Told each code the decoders recognise; true stops the listening.
+typedef bool (
+    *iButtonMiscHeardCallback)(iButtonProtocolGroupMisc* group, ProtocolId id, void* context);
+
+// Feeds the line, as the comparator senses it, to the decoders for up to timeout_ms. Leaves the
+// iButton pin analog. Returns true if heard stopped it.
+static bool ibutton_protocol_group_misc_listen(
     iButtonProtocolGroupMisc* group,
-    iButtonProtocolData* data,
-    iButtonProtocolLocalId* id) {
-    bool result = false;
+    uint32_t timeout_ms,
+    iButtonMiscHeardCallback heard,
+    void* context) {
+    bool stopped = false;
 
     protocol_dict_decoders_start(group->dict);
 
@@ -120,9 +131,9 @@ static bool ibutton_protocol_group_misc_read(
     for(;;) {
         LevelDuration level;
         size_t ret = furi_stream_buffer_receive(
-            read_context.stream, &level, sizeof(LevelDuration), IBUTTON_MISC_READ_TIMEOUT);
+            read_context.stream, &level, sizeof(LevelDuration), timeout_ms);
 
-        if((furi_get_tick() - tick_start) > IBUTTON_MISC_READ_TIMEOUT) {
+        if((furi_get_tick() - tick_start) > timeout_ms) {
             break;
         }
 
@@ -132,15 +143,10 @@ static bool ibutton_protocol_group_misc_read(
 
             if(decoded_index == PROTOCOL_NO) continue;
 
-            *id = decoded_index;
-
-            protocol_dict_get_data(
-                group->dict,
-                decoded_index,
-                data,
-                protocol_dict_get_data_size(group->dict, decoded_index));
-
-            result = true;
+            if(heard(group, decoded_index, context)) {
+                stopped = true;
+                break;
+            }
         }
     }
 
@@ -150,7 +156,79 @@ static bool ibutton_protocol_group_misc_read(
 
     furi_stream_buffer_free(read_context.stream);
 
-    return result;
+    return stopped;
+}
+
+typedef struct {
+    iButtonProtocolData* data;
+    iButtonProtocolLocalId* id;
+    bool decoded;
+} iButtonMiscReadResult;
+
+// Never stops: a read keeps the last code it heard in its whole window
+static bool ibutton_protocol_group_misc_read_heard(
+    iButtonProtocolGroupMisc* group,
+    ProtocolId id,
+    void* context) {
+    iButtonMiscReadResult* result = context;
+
+    *result->id = id;
+    protocol_dict_get_data(
+        group->dict, id, result->data, protocol_dict_get_data_size(group->dict, id));
+    result->decoded = true;
+
+    return false;
+}
+
+static bool ibutton_protocol_group_misc_read(
+    iButtonProtocolGroupMisc* group,
+    iButtonProtocolData* data,
+    iButtonProtocolLocalId* id) {
+    iButtonMiscReadResult result = {.data = data, .id = id, .decoded = false};
+    ibutton_protocol_group_misc_listen(
+        group, IBUTTON_MISC_READ_TIMEOUT, ibutton_protocol_group_misc_read_heard, &result);
+
+    return result.decoded;
+}
+
+typedef struct {
+    ProtocolId id;
+    const iButtonProtocolData* data;
+    iButtonProtocolData* heard;
+} iButtonMiscExpectedCode;
+
+static bool ibutton_protocol_group_misc_expected_heard(
+    iButtonProtocolGroupMisc* group,
+    ProtocolId id,
+    void* context) {
+    const iButtonMiscExpectedCode* expected = context;
+    if(id != expected->id) return false;
+
+    const size_t data_size = protocol_dict_get_data_size(group->dict, id);
+    protocol_dict_get_data(group->dict, id, expected->heard, data_size);
+
+    return memcmp(expected->heard, expected->data, data_size) == 0;
+}
+
+// An RW057CM takes its code as a Dallas ROM, as any RW1990.1 blank would: only hearing it send
+// the code, once its writer has power-cycled it, proves the write.
+static bool ibutton_protocol_group_misc_hears_code(
+    iButtonProtocolGroupMisc* group,
+    const iButtonProtocolData* data,
+    iButtonProtocolLocalId id) {
+    iButtonMiscExpectedCode expected = {
+        .id = id,
+        .data = data,
+        .heard = malloc(protocol_dict_get_max_data_size(group->dict)),
+    };
+    const bool heard = ibutton_protocol_group_misc_listen(
+        group, IBUTTON_MISC_HEAR_TIMEOUT, ibutton_protocol_group_misc_expected_heard, &expected);
+    free(expected.heard);
+    if(!heard) FURI_LOG_W("RW057CM", "Written, but its code not heard");
+
+    // Leaves the pin analog: RW057CM is last in ibutton_write_target_order, so only
+    // onewire_host_stop() follows
+    return heard;
 }
 
 static iButtonWriteTargetMask ibutton_protocol_group_misc_get_write_targets(
@@ -191,14 +269,16 @@ static bool ibutton_protocol_group_misc_write_id(
     for(size_t i = 0; i < iButtonWriteTargetMax && !success; i++) {
         const iButtonWriteTarget target = ibutton_write_target_by_order(i);
         if(!(mask & IBUTTON_WRITE_TARGET_BIT(target))) continue;
+        if(write_ctx->abort_cb && write_ctx->abort_cb(write_ctx->context)) break;
 
-        // Announced outside the critical section, which masks the scheduler: the callback
-        // may block to let a listener repaint before the attempt starts.
+        // Announced before the write masks the scheduler: the callback may block to let a
+        // listener repaint before the attempt starts.
         if(write_ctx->target_cb) write_ctx->target_cb(target, write_ctx->context);
 
-        FURI_CRITICAL_ENTER();
-        success = protocol->write_id(host, target, data);
-        FURI_CRITICAL_EXIT();
+        success = protocol->write_id(host, target, data, write_ctx);
+        if(success && target == iButtonWriteTargetRW057CM) {
+            success = ibutton_protocol_group_misc_hears_code(group, data, id);
+        }
     }
 
     onewire_host_stop(host);

@@ -19,6 +19,8 @@
 /**
  * Write a Dallas (DS1990) ROM code into a TM01x blank.
  *
+ * Expects the caller to mask the scheduler.
+ *
  * @param host       OneWire host instance.
  * @param data       ROM data, exactly 8 bytes.
  * @param data_size  Must be 8.
@@ -29,6 +31,8 @@ bool tm01x_write_dallas(OneWireHost* host, const uint8_t* data, size_t data_size
 
 /**
  * Write a Cyfral code into a TM01x blank and finalize it.
+ *
+ * Masks the scheduler itself; the caller need not.
  *
  * @param host  OneWire host instance.
  * @param code  32 code bits of the frame, most significant bit first, in the
@@ -41,6 +45,8 @@ bool tm01x_write_cyfral(OneWireHost* host, uint32_t code);
 
 /**
  * Write a Metakom code into a TM01x blank and finalize it.
+ *
+ * Masks the scheduler itself; the caller need not.
  *
  * @param host  OneWire host instance.
  * @param code  32 code bits of the frame, most significant bit first, in the
