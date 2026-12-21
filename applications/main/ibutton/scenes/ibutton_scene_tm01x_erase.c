@@ -22,6 +22,10 @@ static uint32_t retry_since;
 // Some try in this window ended StillLocked: the blank took a word and got a clear, whatever the
 // last try says
 static bool still_locked;
+// Empty tries in a row before a lifted blank ends the window, about 0.3 s: a cleared blank whose
+// presence its check missed can look empty once
+#define TM01X_ERASE_GONE_TRIES 3U
+static uint32_t empty_tries;
 
 static void ibutton_scene_tm01x_erase_set_otg(bool enable) {
     // The key on the contacts is powered from 5 V, as in reading and writing
@@ -121,6 +125,7 @@ void ibutton_scene_tm01x_erase_on_enter(void* context) {
     ibutton_scene_tm01x_erase_set_otg(true);
     retrying = false;
     still_locked = false;
+    empty_tries = 0;
 }
 
 bool ibutton_scene_tm01x_erase_on_event(void* context, SceneManagerEvent event) {
@@ -132,10 +137,13 @@ bool ibutton_scene_tm01x_erase_on_event(void* context, SceneManagerEvent event) 
         const iButtonTm01xEraseResult result = extra_plugin->tm01x_erase();
         if(result == iButtonTm01xEraseResultNoKey) {
             // A blank lifted and pressed on again gets a new retry window
-            retrying = false;
-            still_locked = false;
+            if(++empty_tries >= TM01X_ERASE_GONE_TRIES) {
+                retrying = false;
+                still_locked = false;
+            }
             return true;
         }
+        empty_tries = 0;
         if(result == iButtonTm01xEraseResultFailed ||
            result == iButtonTm01xEraseResultStillLocked) {
             if(!retrying) {
@@ -155,6 +163,7 @@ bool ibutton_scene_tm01x_erase_on_event(void* context, SceneManagerEvent event) 
         case iButtonTm01xEraseResultNotLocked:
             // After a clear in this window, a Dallas key is that clear, whose check missed it
             if(still_locked) {
+                FURI_LOG_I(TAG, "Answers as Dallas after a clear in this window: erased");
                 ibutton_scene_tm01x_erase_show_success(ibutton);
             } else {
                 ibutton_scene_tm01x_erase_show_error(
