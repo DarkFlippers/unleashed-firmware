@@ -1,4 +1,4 @@
-#include "arctic_bear.h"
+#include "blank.h"
 
 #include <furi.h>
 #include <bit_lib/bit_lib.h>
@@ -13,12 +13,11 @@
 #define ARCTIC_BEAR_CMD_COMMIT    0x4D
 #define ARCTIC_BEAR_CMD_READ_ROM  0x33
 
-#define ARCTIC_BEAR_ROM_SIZE  8U
 #define ARCTIC_BEAR_COMMIT_MS 40 // the TMD-5S wait; nothing shorter was tried
 
 static const uint8_t arctic_bear_id[] = {'I', 'k', 'e', 'y', '\0'};
 
-bool arctic_bear_identify(OneWireHost* host) {
+static bool arctic_bear_identify(OneWireHost* host) {
     uint8_t id[sizeof(arctic_bear_id)];
 
     onewire_host_set_timings_default(host);
@@ -73,30 +72,41 @@ static bool arctic_bear_read_rom(OneWireHost* host, uint8_t* rom, size_t size) {
     return present;
 }
 
-bool arctic_bear_write(OneWireHost* host, const uint8_t* data, size_t data_size) {
-    furi_check(data_size == ARCTIC_BEAR_ROM_SIZE);
+static bool arctic_bear_write_dallas(
+    OneWireHost* host,
+    const uint8_t* data,
+    const iButtonWriteTargetContext* write_ctx) {
+    UNUSED(write_ctx);
 
     onewire_host_set_timings_default(host);
 
-    if(!arctic_bear_write_rom(host, data, data_size)) return false;
+    if(!arctic_bear_write_rom(host, data, IBUTTON_BLANK_ROM_SIZE)) return false;
 
     // Unmasked: the blank needs no bus activity while it commits
     furi_delay_ms(ARCTIC_BEAR_COMMIT_MS);
 
-    uint8_t rom[ARCTIC_BEAR_ROM_SIZE];
+    uint8_t rom[IBUTTON_BLANK_ROM_SIZE];
     if(!arctic_bear_read_rom(host, rom, sizeof(rom))) {
         FURI_LOG_W(TAG, "No presence after the commit");
         return false;
     }
 
-    if(memcmp(rom, data, data_size) != 0) {
+    if(memcmp(rom, data, sizeof(rom)) != 0) {
         FURI_LOG_W(
             TAG,
             "Read back %016llX, wrote %016llX",
             bit_lib_bytes_to_num_be(rom, sizeof(rom)),
-            bit_lib_bytes_to_num_be(data, data_size));
+            bit_lib_bytes_to_num_be(data, sizeof(rom)));
         return false;
     }
 
     return true;
 }
+
+const iButtonBlank ibutton_blank_arctic_bear = {
+    .name = "Arctic Bear",
+    // Other blanks only get its identify query, which writes nothing
+    .enabled_by_default = true,
+    .identify = arctic_bear_identify,
+    .write = {[iButtonBlankKeyTypeDallas] = arctic_bear_write_dallas},
+};

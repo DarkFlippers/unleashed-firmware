@@ -63,18 +63,26 @@ const iButtonProtocolDallasBase ibutton_protocol_ds1996 = {
     .apply_edits = dallas_ds1996_apply_edits,
 };
 
+// The device stays in overdrive until a reset at normal speed
+static bool dallas_ds1996_enter_overdrive(OneWireHost* host) {
+    FURI_CRITICAL_ENTER();
+    const bool present = onewire_host_reset(host);
+    if(present) {
+        onewire_host_write(host, DALLAS_COMMON_CMD_OVERDRIVE_SKIP_ROM);
+        onewire_host_set_overdrive(host, true);
+    }
+    FURI_CRITICAL_EXIT();
+
+    return present;
+}
+
 bool dallas_ds1996_read(OneWireHost* host, iButtonProtocolData* protocol_data) {
     DS1996ProtocolData* data = protocol_data;
     bool success = false;
 
     do {
-        if(!onewire_host_reset(host)) break;
-        if(!dallas_common_read_rom(host, &data->rom_data)) break;
-        if(!onewire_host_reset(host)) break;
-
-        onewire_host_write(host, DALLAS_COMMON_CMD_OVERDRIVE_SKIP_ROM);
-        onewire_host_set_overdrive(host, true);
-
+        if(!dallas_common_reset_and_read_rom(host, &data->rom_data)) break;
+        if(!dallas_ds1996_enter_overdrive(host)) break;
         if(!dallas_common_read_mem(host, 0, data->sram_data, DS1996_SRAM_DATA_SIZE)) break;
         success = true;
     } while(false);
@@ -88,11 +96,7 @@ bool dallas_ds1996_write_copy(OneWireHost* host, iButtonProtocolData* protocol_d
     bool success = false;
 
     do {
-        if(!onewire_host_reset(host)) break;
-
-        onewire_host_write(host, DALLAS_COMMON_CMD_OVERDRIVE_SKIP_ROM);
-        onewire_host_set_overdrive(host, true);
-
+        if(!dallas_ds1996_enter_overdrive(host)) break;
         if(!dallas_common_write_mem(
                host,
                DS1996_COPY_SCRATCH_TIMEOUT_US,

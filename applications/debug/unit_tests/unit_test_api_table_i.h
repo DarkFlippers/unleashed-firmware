@@ -8,6 +8,12 @@
 #include <FreeRTOS-Kernel/include/queue.h>
 #include <task.h>
 
+#include <ibutton/ibutton_key_i.h>
+#include <ibutton/ibutton_protocols_i.h>
+#include <ibutton/ibutton_write_targets_i.h>
+#include <ibutton/protocols/blanks/rw057cm.h>
+#include <ibutton/protocols/blanks/tm01x.h>
+#include <ibutton/protocols/misc/protocol_group_misc_defs.h>
 #include <lfrfid/tools/hitags.h>
 #include <subghz/blocks/generic_i.h>
 #include <rpc/rpc_i.h>
@@ -32,6 +38,14 @@ static constexpr auto unit_tests_api_table = sort(create_array_t<sym_entry>(
     API_METHOD(texkom_update_crc, void, (TexkomData*)),
     API_METHOD(texkom_make_blank, bool, (TexkomData*, TexkomType)),
     API_METHOD(hitags_selftest, const char*, ()),
+    API_METHOD(ibutton_key_get_protocol_data, iButtonProtocolData*, (const iButtonKey*)),
+    API_METHOD(ibutton_key_get_protocol_data_size, size_t, (const iButtonKey*)),
+    API_METHOD(ibutton_protocols_get_data_size, size_t, (iButtonProtocolId)),
+    API_METHOD(ibutton_write_targets_default, iButtonWriteTargetMask, ()),
+    API_METHOD(ibutton_write_target_by_order, iButtonWriteTarget, (size_t)),
+    API_METHOD(tm01x_make_image, void, (uint8_t*, iButtonBlankKeyType, const uint8_t*)),
+    API_METHOD(rw057cm_make_rom, void, (uint8_t*, iButtonBlankKeyType, const uint8_t*)),
+    API_VARIABLE(ibutton_protocols_misc_dict, const ProtocolBase* const*),
     API_METHOD(subghz_block_generic_update_hex_u64, bool, (FlipperFormat*, const char*, uint64_t)),
     API_METHOD(
         subghz_block_generic_insert_or_update_hex_u64,

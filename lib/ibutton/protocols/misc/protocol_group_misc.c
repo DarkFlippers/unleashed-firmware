@@ -8,7 +8,9 @@
 
 #include "protocol_group_misc_defs.h"
 
-#include "../../ibutton_write_targets.h"
+#include "../../ibutton_write_targets_i.h"
+
+#define TAG "iButtonMisc"
 
 #define IBUTTON_MISC_READ_TIMEOUT 100
 
@@ -22,6 +24,8 @@ typedef struct {
     ProtocolDict* dict;
     ProtocolId emulate_id;
     OneWireHost* host;
+    // The last code a listen heard: the decoders go on, so their own copy does not last
+    iButtonProtocolData* heard;
 } iButtonProtocolGroupMisc;
 
 static iButtonProtocolGroupMisc* ibutton_protocol_group_misc_alloc(void) {
@@ -30,18 +34,21 @@ static iButtonProtocolGroupMisc* ibutton_protocol_group_misc_alloc(void) {
     group->dict = protocol_dict_alloc(ibutton_protocols_misc_dict, iButtonProtocolMiscMax);
     group->emulate_id = PROTOCOL_NO;
     group->host = onewire_host_alloc(&gpio_ibutton);
+    group->heard = malloc(protocol_dict_get_max_data_size(group->dict));
 
     return group;
 }
 
 static void ibutton_protocol_group_misc_free(iButtonProtocolGroupMisc* group) {
+    free(group->heard);
     onewire_host_free(group->host);
     protocol_dict_free(group->dict);
     free(group);
 }
 
-static size_t ibutton_protocol_group_misc_get_max_data_size(iButtonProtocolGroupMisc* group) {
-    return protocol_dict_get_max_data_size(group->dict);
+static size_t ibutton_protocol_group_misc_get_data_size(iButtonProtocolLocalId id) {
+    furi_assert(id < iButtonProtocolMiscMax);
+    return ibutton_protocols_misc[id]->base.data_size;
 }
 
 static bool ibutton_protocol_group_misc_get_id_by_name(
@@ -63,11 +70,9 @@ static uint32_t ibutton_protocol_group_misc_get_features(
     UNUSED(group);
     furi_assert(id < iButtonProtocolMiscMax);
 
-    // A protocol that names blanks but cannot write them must not advertise the feature:
-    // the writing screen trusts this bit and calls write_id.
-    const iButtonProtocolMiscBase* protocol = ibutton_protocols_misc[id];
-    const bool writable = protocol->write_targets && protocol->write_id;
-    return writable ? iButtonProtocolFeatureWriteId : 0;
+    return ibutton_write_targets_for_key_type(ibutton_protocols_misc[id]->blank_key_type) ?
+               iButtonProtocolFeatureWriteId :
+               0;
 }
 
 static const char* ibutton_protocol_group_misc_get_manufacturer(
@@ -99,7 +104,7 @@ static void ibutton_protocols_comparator_callback(bool level, void* context) {
     read_context->last_dwt_value = current_dwt_value;
 }
 
-// Told each code the decoders recognise; true stops the listening.
+// Told each code the decoders recognise, with its data in group->heard; true stops the listening.
 typedef bool (
     *iButtonMiscHeardCallback)(iButtonProtocolGroupMisc* group, ProtocolId id, void* context);
 
@@ -143,6 +148,12 @@ static bool ibutton_protocol_group_misc_listen(
 
             if(decoded_index == PROTOCOL_NO) continue;
 
+            protocol_dict_get_data(
+                group->dict,
+                decoded_index,
+                group->heard,
+                protocol_dict_get_data_size(group->dict, decoded_index));
+
             if(heard(group, decoded_index, context)) {
                 stopped = true;
                 break;
@@ -159,42 +170,41 @@ static bool ibutton_protocol_group_misc_listen(
     return stopped;
 }
 
-typedef struct {
-    iButtonProtocolData* data;
-    iButtonProtocolLocalId* id;
-    bool decoded;
-} iButtonMiscReadResult;
-
 // Never stops: a read keeps the last code it heard in its whole window
-static bool ibutton_protocol_group_misc_read_heard(
+static bool ibutton_protocol_group_misc_any_heard(
     iButtonProtocolGroupMisc* group,
     ProtocolId id,
     void* context) {
-    iButtonMiscReadResult* result = context;
-
-    *result->id = id;
-    protocol_dict_get_data(
-        group->dict, id, result->data, protocol_dict_get_data_size(group->dict, id));
-    result->decoded = true;
+    UNUSED(group);
+    ProtocolId* last_id = context;
+    *last_id = id;
 
     return false;
 }
 
-static bool ibutton_protocol_group_misc_read(
+static bool ibutton_protocol_group_misc_detect(
+    iButtonProtocolGroupMisc* group,
+    iButtonProtocolLocalId* id) {
+    ProtocolId last_id = PROTOCOL_NO;
+    ibutton_protocol_group_misc_listen(
+        group, IBUTTON_MISC_READ_TIMEOUT, ibutton_protocol_group_misc_any_heard, &last_id);
+    if(last_id == PROTOCOL_NO) return false;
+
+    *id = last_id;
+    return true;
+}
+
+static void ibutton_protocol_group_misc_read(
     iButtonProtocolGroupMisc* group,
     iButtonProtocolData* data,
-    iButtonProtocolLocalId* id) {
-    iButtonMiscReadResult result = {.data = data, .id = id, .decoded = false};
-    ibutton_protocol_group_misc_listen(
-        group, IBUTTON_MISC_READ_TIMEOUT, ibutton_protocol_group_misc_read_heard, &result);
-
-    return result.decoded;
+    iButtonProtocolLocalId id) {
+    memcpy(data, group->heard, protocol_dict_get_data_size(group->dict, id));
 }
 
 typedef struct {
+    iButtonProtocolGroupMisc* group;
     ProtocolId id;
     const iButtonProtocolData* data;
-    iButtonProtocolData* heard;
 } iButtonMiscExpectedCode;
 
 static bool ibutton_protocol_group_misc_expected_heard(
@@ -202,32 +212,21 @@ static bool ibutton_protocol_group_misc_expected_heard(
     ProtocolId id,
     void* context) {
     const iButtonMiscExpectedCode* expected = context;
-    if(id != expected->id) return false;
 
-    const size_t data_size = protocol_dict_get_data_size(group->dict, id);
-    protocol_dict_get_data(group->dict, id, expected->heard, data_size);
-
-    return memcmp(expected->heard, expected->data, data_size) == 0;
+    return id == expected->id &&
+           memcmp(group->heard, expected->data, protocol_dict_get_data_size(group->dict, id)) == 0;
 }
 
-// An RW057CM takes its code as a Dallas ROM, as any RW1990.1 blank would: only hearing it send
-// the code, once its writer has power-cycled it, proves the write.
-static bool ibutton_protocol_group_misc_hears_code(
-    iButtonProtocolGroupMisc* group,
-    const iButtonProtocolData* data,
-    iButtonProtocolLocalId id) {
-    iButtonMiscExpectedCode expected = {
-        .id = id,
-        .data = data,
-        .heard = malloc(protocol_dict_get_max_data_size(group->dict)),
-    };
-    const bool heard = ibutton_protocol_group_misc_listen(
-        group, IBUTTON_MISC_HEAR_TIMEOUT, ibutton_protocol_group_misc_expected_heard, &expected);
-    free(expected.heard);
-    if(!heard) FURI_LOG_W("RW057CM", "Written, but its code not heard");
+static bool ibutton_protocol_group_misc_hears_code(void* context) {
+    iButtonMiscExpectedCode* expected = context;
 
-    // Leaves the pin analog: RW057CM is last in ibutton_write_target_order, so only
-    // onewire_host_stop() follows
+    const bool heard = ibutton_protocol_group_misc_listen(
+        expected->group,
+        IBUTTON_MISC_HEAR_TIMEOUT,
+        ibutton_protocol_group_misc_expected_heard,
+        expected);
+    if(!heard) FURI_LOG_W(TAG, "Written, but its code not heard");
+
     return heard;
 }
 
@@ -237,7 +236,7 @@ static iButtonWriteTargetMask ibutton_protocol_group_misc_get_write_targets(
     UNUSED(group);
     furi_assert(id < iButtonProtocolMiscMax);
 
-    return ibutton_protocols_misc[id]->write_targets;
+    return ibutton_write_targets_for_key_type(ibutton_protocols_misc[id]->blank_key_type);
 }
 
 static bool ibutton_protocol_group_misc_write_id(
@@ -248,42 +247,21 @@ static bool ibutton_protocol_group_misc_write_id(
     furi_assert(id < iButtonProtocolMiscMax);
 
     const iButtonProtocolMiscBase* protocol = ibutton_protocols_misc[id];
-    furi_assert(protocol->write_targets);
-    furi_check(protocol->write_id);
 
-    // Nothing to try: return before touching the bus rather than starting it, waiting out
-    // the settle and looping over an empty mask.
-    const iButtonWriteTargetMask mask = protocol->write_targets & write_ctx->mask;
-    if(!mask) return false;
-
-    // Before the bus is started, so a key the protocol refuses costs neither the settle
-    // below nor a moment of driving the line.
+    // Before the bus is started, so a key the protocol refuses costs neither the settle nor a
+    // moment of driving the line.
     if(protocol->is_writable && !protocol->is_writable(data)) return false;
 
-    OneWireHost* host = group->host;
-    bool success = false;
+    iButtonMiscExpectedCode expected = {.group = group, .id = id, .data = data};
+    const iButtonWriteTargetRequest request = {
+        .type = protocol->blank_key_type,
+        .data = data,
+        .targets = ibutton_write_targets_for_key_type(protocol->blank_key_type),
+        .hears_code = ibutton_protocol_group_misc_hears_code,
+        .context = &expected,
+    };
 
-    onewire_host_start(host);
-    furi_delay_ms(100);
-
-    for(size_t i = 0; i < iButtonWriteTargetMax && !success; i++) {
-        const iButtonWriteTarget target = ibutton_write_target_by_order(i);
-        if(!(mask & IBUTTON_WRITE_TARGET_BIT(target))) continue;
-        if(write_ctx->abort_cb && write_ctx->abort_cb(write_ctx->context)) break;
-
-        // Announced before the write masks the scheduler: the callback may block to let a
-        // listener repaint before the attempt starts.
-        if(write_ctx->target_cb) write_ctx->target_cb(target, write_ctx->context);
-
-        success = protocol->write_id(host, target, data, write_ctx);
-        if(success && target == iButtonWriteTargetRW057CM) {
-            success = ibutton_protocol_group_misc_hears_code(group, data, id);
-        }
-    }
-
-    onewire_host_stop(host);
-
-    return success;
+    return ibutton_write_targets_write(group->host, &request, write_ctx);
 }
 
 static void ibutton_protocol_group_misc_emulate_callback(void* context) {
@@ -431,8 +409,7 @@ const iButtonProtocolGroupBase ibutton_protocol_group_misc = {
     .alloc = (iButtonProtocolGroupAllocFunc)ibutton_protocol_group_misc_alloc,
     .free = (iButtonProtocolGroupFreeFunc)ibutton_protocol_group_misc_free,
 
-    .get_max_data_size =
-        (iButtonProtocolGropuGetSizeFunc)ibutton_protocol_group_misc_get_max_data_size,
+    .get_data_size = ibutton_protocol_group_misc_get_data_size,
     .get_id_by_name = (iButtonProtocolGroupGetIdFunc)ibutton_protocol_group_misc_get_id_by_name,
     .get_features = (iButtonProtocolGroupGetFeaturesFunc)ibutton_protocol_group_misc_get_features,
 
@@ -440,7 +417,8 @@ const iButtonProtocolGroupBase ibutton_protocol_group_misc = {
         (iButtonProtocolGroupGetStringFunc)ibutton_protocol_group_misc_get_manufacturer,
     .get_name = (iButtonProtocolGroupGetStringFunc)ibutton_protocol_group_misc_get_name,
 
-    .read = (iButtonProtocolGroupReadFunc)ibutton_protocol_group_misc_read,
+    .detect = (iButtonProtocolGroupDetectFunc)ibutton_protocol_group_misc_detect,
+    .read = (iButtonProtocolGroupApplyFunc)ibutton_protocol_group_misc_read,
     .get_write_targets =
         (iButtonProtocolGroupGetTargetsFunc)ibutton_protocol_group_misc_get_write_targets,
     .write_id = (iButtonProtocolGroupWriteIdFunc)ibutton_protocol_group_misc_write_id,

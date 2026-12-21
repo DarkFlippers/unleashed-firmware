@@ -1,6 +1,6 @@
-#include "tm2004.h"
+#include "blank.h"
 
-#include <core/kernel.h>
+#include <furi.h>
 
 #define TM2004_CMD_READ_STATUS    0xAA
 #define TM2004_CMD_READ_MEMORY    0xF0
@@ -8,7 +8,7 @@
 #define TM2004_CMD_FINALIZATION   0x35
 #define TM2004_ANSWER_READ_MEMORY 0xF5
 
-bool tm2004_write(OneWireHost* host, const uint8_t* data, size_t data_size) {
+static bool tm2004_write(OneWireHost* host, const uint8_t* data, size_t data_size) {
     onewire_host_set_timings_default(host);
 
     onewire_host_reset(host);
@@ -42,3 +42,22 @@ bool tm2004_write(OneWireHost* host, const uint8_t* data, size_t data_size) {
     // TODO FL-3529: Better error handling
     return i == data_size;
 }
+
+static bool tm2004_write_dallas(
+    OneWireHost* host,
+    const uint8_t* data,
+    const iButtonWriteTargetContext* write_ctx) {
+    UNUSED(write_ctx);
+
+    FURI_CRITICAL_ENTER();
+    const bool success = tm2004_write(host, data, IBUTTON_BLANK_ROM_SIZE);
+    FURI_CRITICAL_EXIT();
+
+    return success;
+}
+
+const iButtonBlank ibutton_blank_tm2004 = {
+    .name = "TM2004",
+    .enabled_by_default = true,
+    .write = {[iButtonBlankKeyTypeDallas] = tm2004_write_dallas},
+};

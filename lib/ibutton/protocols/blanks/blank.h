@@ -1,0 +1,71 @@
+/** @file blank.h
+ *
+ * What the library knows about one blank type, declared in the blank's own file.
+ *
+ * To add a blank type:
+ * 1. Append it to iButtonWriteTarget in ibutton_write_targets.h.
+ * 2. Describe it in its own file here, and declare the description below.
+ * 3. Add it to both tables in ibutton_write_targets.c, and to the settings page of the iButton
+ *    app. The build fails until each lists it.
+ * 4. If it takes Dallas keys, name it in the write_targets of the Dallas protocols it can carry.
+ */
+
+#pragma once
+
+#include "../../ibutton_write_targets.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+#define IBUTTON_BLANK_ROM_SIZE 8U
+
+/** The key a blank is written with, and the form its writer gets the data in. */
+typedef enum {
+    iButtonBlankKeyTypeDallas, /**< The IBUTTON_BLANK_ROM_SIZE ROM bytes */
+    iButtonBlankKeyTypeCyfral, /**< The 2 code bytes, in key file order */
+    iButtonBlankKeyTypeMetakom, /**< The 4 code bytes, in key file order */
+
+    iButtonBlankKeyTypeMax,
+} iButtonBlankKeyType;
+
+/** Write a key and verify it.
+ *
+ * Called with the scheduler running: a writer masks only what its timing needs. Long writes poll
+ * write_ctx->abort_cb, which may be NULL.
+ *
+ * @return     true if the blank holds the key
+ */
+typedef bool (*iButtonBlankWriter)(
+    OneWireHost* host,
+    const uint8_t* data,
+    const iButtonWriteTargetContext* write_ctx);
+
+typedef struct {
+    const char* name;
+
+    /** Tried when the user has expressed no preference. */
+    bool enabled_by_default;
+
+    /** Ask the blank whether it is this type, without writing anything. A blank that says yes is
+     * tried as no other type. NULL if the type cannot tell: it is written and read back. */
+    bool (*identify)(OneWireHost* host);
+
+    /** The writer alone cannot tell this type from another one that takes the same write: only
+     * the blank sending the code proves it. */
+    bool confirm_by_code;
+
+    /** NULL for a key type this blank cannot carry. */
+    iButtonBlankWriter write[iButtonBlankKeyTypeMax];
+} iButtonBlank;
+
+extern const iButtonBlank ibutton_blank_rw1990_1;
+extern const iButtonBlank ibutton_blank_rw1990_2;
+extern const iButtonBlank ibutton_blank_tm2004;
+extern const iButtonBlank ibutton_blank_tm01x;
+extern const iButtonBlank ibutton_blank_arctic_bear;
+extern const iButtonBlank ibutton_blank_rw057cm;
+
+#ifdef __cplusplus
+}
+#endif

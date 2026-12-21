@@ -1,0 +1,318 @@
+#include <furi.h>
+#include "../test.h" // IWYU pragma: keep
+
+#include <ibutton/ibutton_key_i.h>
+#include <ibutton/ibutton_protocols_i.h>
+#include <ibutton/ibutton_write_targets_i.h>
+#include <ibutton/protocols/blanks/rw057cm.h>
+#include <ibutton/protocols/blanks/tm01x.h>
+#include <ibutton/protocols/misc/protocol_group_misc_defs.h>
+#include <storage/storage.h>
+#include <toolbox/protocols/protocol_dict.h>
+
+#define IBUTTON_TEST_DIR  EXT_PATH(".tmp/unit_tests/ibutton")
+#define IBUTTON_TEST_FILE IBUTTON_TEST_DIR "/key.ibtn"
+
+// The longest frame is under 80 levels, and Metakom takes a frame to measure its period
+#define IBUTTON_TEST_LEVELS_MAX 400
+
+// Two keys whose TM01x writes were captured from a TMD-5S
+static const uint8_t test_cyfral[] = {0x93, 0xBB};
+static const uint8_t test_metakom[] = {0xBE, 0x60, 0x05, 0x9F};
+
+static iButtonProtocols* protocols;
+
+static void ibutton_test_setup(void) {
+    protocols = ibutton_protocols_alloc();
+}
+
+static void ibutton_test_teardown(void) {
+    ibutton_protocols_free(protocols);
+}
+
+static iButtonKey* ibutton_test_key_alloc(const char* protocol_name) {
+    const iButtonProtocolId id = ibutton_protocols_get_id_by_name(protocols, protocol_name);
+    furi_check(id != iButtonProtocolIdInvalid);
+
+    iButtonKey* key = ibutton_key_alloc(0);
+    ibutton_key_set_protocol_id(key, id);
+
+    return key;
+}
+
+// Encodes the code, feeds it to every decoder and expects the same code back
+static bool ibutton_test_round_trip(ProtocolId id, const uint8_t* code) {
+    ProtocolDict* dict = protocol_dict_alloc(ibutton_protocols_misc_dict, iButtonProtocolMiscMax);
+    const size_t size = protocol_dict_get_data_size(dict, id);
+    ProtocolId decoded = PROTOCOL_NO;
+    uint8_t data[sizeof(uint32_t)] = {0};
+
+    protocol_dict_set_data(dict, id, code, size);
+    protocol_dict_encoder_start(dict, id);
+
+    // Kept first: the encoder and the decoder of a protocol share its data. Equal levels in a row
+    // are one on the wire, as the Metakom sync after a bit's low.
+    LevelDuration* levels = malloc(sizeof(LevelDuration) * IBUTTON_TEST_LEVELS_MAX);
+    size_t count = 0;
+    for(size_t i = 0; i < IBUTTON_TEST_LEVELS_MAX; i++) {
+        const LevelDuration next = protocol_dict_encoder_yield(dict, id);
+        const bool level = level_duration_get_level(next);
+        if(count && level_duration_get_level(levels[count - 1]) == level) {
+            levels[count - 1].duration += level_duration_get_duration(next);
+        } else {
+            levels[count++] = next;
+        }
+    }
+
+    protocol_dict_decoders_start(dict);
+    for(size_t i = 0; i < count && decoded == PROTOCOL_NO; i++) {
+        decoded = protocol_dict_decoders_feed(
+            dict, level_duration_get_level(levels[i]), level_duration_get_duration(levels[i]));
+    }
+
+    if(decoded == id) protocol_dict_get_data(dict, id, data, size);
+
+    free(levels);
+    protocol_dict_free(dict);
+
+    return decoded == id && memcmp(data, code, size) == 0;
+}
+
+MU_TEST(ibutton_test_cyfral_round_trip) {
+    // Every value of each byte, and every 2-bit symbol in each place
+    for(uint32_t i = 0; i <= UINT8_MAX; i++) {
+        const uint8_t code[] = {i, ~i};
+        mu_assert(ibutton_test_round_trip(iButtonProtocolMiscCyfral, code), "Cyfral code lost");
+    }
+    mu_check(ibutton_test_round_trip(iButtonProtocolMiscCyfral, test_cyfral));
+}
+
+MU_TEST(ibutton_test_metakom_round_trip) {
+    static const uint8_t codes[][4] = {
+        {0x8D, 0x6A, 0x4B, 0x17},
+        {0x00, 0x00, 0x00, 0x03},
+        {0xFF, 0x00, 0xFF, 0x00},
+        {0x81, 0x42, 0x24, 0x18},
+    };
+
+    for(size_t i = 0; i < COUNT_OF(codes); i++) {
+        mu_assert(
+            ibutton_test_round_trip(iButtonProtocolMiscMetakom, codes[i]), "Metakom code lost");
+    }
+    mu_check(ibutton_test_round_trip(iButtonProtocolMiscMetakom, test_metakom));
+}
+
+MU_TEST(ibutton_test_metakom_odd_parity) {
+    iButtonKey* key = ibutton_test_key_alloc("Metakom");
+    uint8_t* data = ibutton_key_get_protocol_data(key);
+
+    memcpy(data, test_metakom, sizeof(test_metakom));
+    const bool even_valid = ibutton_protocols_is_valid(protocols, key);
+    const bool even_writable = ibutton_protocols_is_writable(protocols, key);
+
+    bool odd_valid = false;
+    bool odd_writable = false;
+    for(size_t i = 0; i < sizeof(test_metakom); i++) {
+        data[i] ^= 0x01;
+        odd_valid |= ibutton_protocols_is_valid(protocols, key);
+        odd_writable |= ibutton_protocols_is_writable(protocols, key);
+        data[i] ^= 0x01;
+    }
+
+    ibutton_key_free(key);
+
+    mu_check(even_valid);
+    mu_check(even_writable);
+    mu_check(!odd_valid);
+    mu_check(!odd_writable);
+}
+
+MU_TEST(ibutton_test_tm01x_image) {
+    static const uint8_t cyfral[] = {0x1D, 0xED, 0xED, 0xB7, 0xE0, 0x00, 0x00, 0x00};
+    static const uint8_t metakom[] = {0x29, 0xF0, 0x56, 0x0B, 0xE0, 0x00, 0x00, 0x00};
+    uint8_t image[IBUTTON_BLANK_ROM_SIZE];
+
+    tm01x_make_image(image, iButtonBlankKeyTypeCyfral, test_cyfral);
+    mu_assert_mem_eq(cyfral, image, sizeof(image));
+
+    tm01x_make_image(image, iButtonBlankKeyTypeMetakom, test_metakom);
+    mu_assert_mem_eq(metakom, image, sizeof(image));
+}
+
+MU_TEST(ibutton_test_rw057cm_rom) {
+    // Blanks holding these ROMs were read as these codes on hardware
+    static const uint8_t cyfral_code[] = {0x12, 0x34};
+    static const uint8_t cyfral[] = {0x01, 0x12, 0x34, 0x01, 0x00, 0x00, 0x00, 0x1C};
+    static const uint8_t metakom_code[] = {0x8D, 0x6A, 0x4B, 0x17};
+    static const uint8_t metakom[] = {0x01, 0x8D, 0x6A, 0x4B, 0x17, 0x00, 0x00, 0x75};
+    uint8_t rom[IBUTTON_BLANK_ROM_SIZE];
+
+    rw057cm_make_rom(rom, iButtonBlankKeyTypeCyfral, cyfral_code);
+    mu_assert_mem_eq(cyfral, rom, sizeof(rom));
+
+    rw057cm_make_rom(rom, iButtonBlankKeyTypeMetakom, metakom_code);
+    mu_assert_mem_eq(metakom, rom, sizeof(rom));
+}
+
+MU_TEST(ibutton_test_write_targets) {
+    const iButtonWriteTargetMask tm2004 = IBUTTON_WRITE_TARGET_BIT(iButtonWriteTargetTM2004);
+    const iButtonWriteTargetMask tm01x = IBUTTON_WRITE_TARGET_BIT(iButtonWriteTargetTM01x);
+    const iButtonWriteTargetMask rw1990 = IBUTTON_WRITE_TARGET_BIT(iButtonWriteTargetRW1990_1) |
+                                          IBUTTON_WRITE_TARGET_BIT(iButtonWriteTargetRW1990_2);
+    const iButtonWriteTargetMask rw057cm = IBUTTON_WRITE_TARGET_BIT(iButtonWriteTargetRW057CM);
+    const iButtonWriteTargetMask arctic_bear =
+        IBUTTON_WRITE_TARGET_BIT(iButtonWriteTargetArcticBear);
+    const struct {
+        const char* protocol;
+        iButtonWriteTargetMask targets;
+    } expected[] = {
+        {"DS1990", rw1990 | tm2004 | tm01x | arctic_bear},
+        {"DSGeneric", tm2004 | tm01x},
+        {"Cyfral", tm01x | rw057cm},
+        {"Metakom", tm01x | rw057cm},
+    };
+
+    for(size_t i = 0; i < COUNT_OF(expected); i++) {
+        iButtonKey* key = ibutton_test_key_alloc(expected[i].protocol);
+        const iButtonWriteTargetMask targets = ibutton_protocols_get_write_targets(protocols, key);
+        ibutton_key_free(key);
+
+        mu_assert_int_eq(expected[i].targets, targets);
+    }
+
+    mu_assert_int_eq(IBUTTON_WRITE_TARGET_MASK_ALL, ibutton_write_targets_default());
+}
+
+MU_TEST(ibutton_test_write_order) {
+    iButtonWriteTargetMask seen = 0;
+
+    for(size_t i = 0; i < iButtonWriteTargetMax; i++) {
+        const iButtonWriteTarget target = ibutton_write_target_by_order(i);
+        mu_check(target < iButtonWriteTargetMax);
+        mu_check(!(seen & IBUTTON_WRITE_TARGET_BIT(target)));
+        mu_check(strlen(ibutton_write_target_name(target)) > 0);
+        seen |= IBUTTON_WRITE_TARGET_BIT(target);
+    }
+
+    mu_assert_int_eq(iButtonWriteTargetArcticBear, ibutton_write_target_by_order(0));
+    mu_assert_int_eq(
+        iButtonWriteTargetRW057CM, ibutton_write_target_by_order(iButtonWriteTargetMax - 1));
+}
+
+MU_TEST(ibutton_test_key_size) {
+    iButtonKey* key = ibutton_key_alloc(0);
+    size_t max_size = 0;
+    bool sized = true;
+
+    // Up to the 8 KB of a DS1996 and back down, each fully writable
+    for(uint32_t id = 0; id < ibutton_protocols_get_protocol_count(); id++) {
+        ibutton_key_set_protocol_id(key, id);
+
+        const size_t size = ibutton_protocols_get_data_size(id);
+        max_size = MAX(max_size, size);
+        sized &= size > 0 && ibutton_key_get_protocol_data_size(key) == size;
+        memset(ibutton_key_get_protocol_data(key), 0xA5, size);
+    }
+
+    ibutton_key_free(key);
+
+    mu_check(sized);
+    mu_assert_int_eq(max_size, ibutton_protocols_get_max_data_size(protocols));
+}
+
+MU_TEST(ibutton_test_key_protocol_change) {
+    iButtonKey* key = ibutton_test_key_alloc("Cyfral");
+    memcpy(ibutton_key_get_protocol_data(key), test_cyfral, sizeof(test_cyfral));
+
+    // Growing keeps the data and zeroes the rest
+    const iButtonProtocolId metakom = ibutton_protocols_get_id_by_name(protocols, "Metakom");
+    ibutton_key_set_protocol_id(key, metakom);
+    const uint8_t grown[] = {test_cyfral[0], test_cyfral[1], 0x00, 0x00};
+    const uint8_t* data = ibutton_key_get_protocol_data(key);
+    const bool kept = memcmp(data, grown, sizeof(grown)) == 0;
+
+    // Apps hold a pointer to the data and set the same id again
+    ibutton_key_set_protocol_id(key, metakom);
+    const bool stable = ibutton_key_get_protocol_data(key) == data;
+
+    ibutton_key_reset(key);
+    const iButtonProtocolId reset_id = ibutton_key_get_protocol_id(key);
+    ibutton_key_set_protocol_id(key, metakom);
+    static const uint8_t zeroes[sizeof(grown)] = {0};
+    const bool cleared = memcmp(ibutton_key_get_protocol_data(key), zeroes, sizeof(zeroes)) == 0;
+
+    ibutton_key_free(key);
+
+    mu_check(kept);
+    mu_check(stable);
+    mu_assert_int_eq(iButtonProtocolIdInvalid, reset_id);
+    mu_check(cleared);
+}
+
+static bool ibutton_test_file_round_trip(iButtonProtocolId id) {
+    iButtonKey* saved = ibutton_key_alloc(0);
+    iButtonKey* loaded = ibutton_key_alloc(0);
+    iButtonEditableData saved_data;
+    iButtonEditableData loaded_data;
+    bool success = false;
+
+    ibutton_key_set_protocol_id(saved, id);
+    ibutton_protocols_get_editable_data(protocols, saved, &saved_data);
+    for(size_t i = 0; i < saved_data.size; i++) {
+        saved_data.ptr[i] = 0x11 * (i + 1);
+    }
+
+    do {
+        if(!ibutton_protocols_save(protocols, saved, IBUTTON_TEST_FILE)) break;
+        if(!ibutton_protocols_load(protocols, loaded, IBUTTON_TEST_FILE)) break;
+        if(ibutton_key_get_protocol_id(loaded) != id) break;
+
+        ibutton_protocols_get_editable_data(protocols, loaded, &loaded_data);
+        success = loaded_data.size == saved_data.size &&
+                  memcmp(loaded_data.ptr, saved_data.ptr, saved_data.size) == 0;
+    } while(false);
+
+    ibutton_key_free(loaded);
+    ibutton_key_free(saved);
+
+    return success;
+}
+
+MU_TEST(ibutton_test_file) {
+    Storage* storage = furi_record_open(RECORD_STORAGE);
+    storage_simply_remove_recursive(storage, IBUTTON_TEST_DIR);
+    const bool dir_made = storage_simply_mkdir(storage, IBUTTON_TEST_DIR);
+
+    const char* failed = NULL;
+    for(uint32_t id = 0; id < ibutton_protocols_get_protocol_count() && !failed; id++) {
+        if(!ibutton_test_file_round_trip(id)) failed = ibutton_protocols_get_name(protocols, id);
+    }
+
+    storage_simply_remove_recursive(storage, IBUTTON_TEST_DIR);
+    furi_record_close(RECORD_STORAGE);
+
+    mu_assert(dir_made, "Cannot create dir");
+    mu_assert(!failed, failed);
+}
+
+MU_TEST_SUITE(ibutton_test_suite) {
+    MU_SUITE_CONFIGURE(&ibutton_test_setup, &ibutton_test_teardown);
+
+    MU_RUN_TEST(ibutton_test_cyfral_round_trip);
+    MU_RUN_TEST(ibutton_test_metakom_round_trip);
+    MU_RUN_TEST(ibutton_test_metakom_odd_parity);
+    MU_RUN_TEST(ibutton_test_tm01x_image);
+    MU_RUN_TEST(ibutton_test_rw057cm_rom);
+    MU_RUN_TEST(ibutton_test_write_targets);
+    MU_RUN_TEST(ibutton_test_write_order);
+    MU_RUN_TEST(ibutton_test_key_size);
+    MU_RUN_TEST(ibutton_test_key_protocol_change);
+    MU_RUN_TEST(ibutton_test_file);
+}
+
+int run_minunit_test_ibutton(void) {
+    MU_RUN_SUITE(ibutton_test_suite);
+    return MU_EXIT_CODE;
+}
+
+TEST_API_DEFINE(run_minunit_test_ibutton)

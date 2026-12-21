@@ -48,7 +48,7 @@ typedef void (*iButtonProtocolGroupApplyFunc)(
     iButtonProtocolData*,
     iButtonProtocolLocalId);
 
-typedef size_t (*iButtonProtocolGropuGetSizeFunc)(iButtonProtocolGroupData*);
+typedef size_t (*iButtonProtocolGroupGetSizeFunc)(iButtonProtocolLocalId);
 
 typedef uint32_t (
     *iButtonProtocolGroupGetFeaturesFunc)(iButtonProtocolGroupData*, iButtonProtocolLocalId);
@@ -61,10 +61,13 @@ typedef bool (*iButtonProtocolGroupGetIdFunc)(
     iButtonProtocolLocalId*,
     const char*);
 
-typedef bool (*iButtonProtocolGroupReadFunc)(
-    iButtonProtocolGroupData*,
-    iButtonProtocolData*,
-    iButtonProtocolLocalId*);
+/**
+ * Look for a key on the reader and tell its protocol.
+ *
+ * Once it returns true, read() must follow: it takes the data, into a buffer of the size the
+ * protocol needs, and leaves the reader idle.
+ */
+typedef bool (*iButtonProtocolGroupDetectFunc)(iButtonProtocolGroupData*, iButtonProtocolLocalId*);
 
 typedef bool (*iButtonProtocolGroupWriteFunc)(
     iButtonProtocolGroupData*,
@@ -99,14 +102,15 @@ typedef struct {
     iButtonProtocolGroupAllocFunc alloc;
     iButtonProtocolGroupFreeFunc free;
 
-    iButtonProtocolGropuGetSizeFunc get_max_data_size;
+    iButtonProtocolGroupGetSizeFunc get_data_size;
     iButtonProtocolGroupGetIdFunc get_id_by_name;
     iButtonProtocolGroupGetFeaturesFunc get_features;
 
     iButtonProtocolGroupGetStringFunc get_manufacturer;
     iButtonProtocolGroupGetStringFunc get_name;
 
-    iButtonProtocolGroupReadFunc read;
+    iButtonProtocolGroupDetectFunc detect;
+    iButtonProtocolGroupApplyFunc read;
     iButtonProtocolGroupGetTargetsFunc get_write_targets;
 
     iButtonProtocolGroupWriteIdFunc write_id;

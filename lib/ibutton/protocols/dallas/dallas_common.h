@@ -51,6 +51,9 @@ bool dallas_common_skip_rom(OneWireHost* host);
 
 bool dallas_common_read_rom(OneWireHost* host, DallasCommonRomData* rom_data);
 
+/* Masks the scheduler itself */
+bool dallas_common_reset_and_read_rom(OneWireHost* host, DallasCommonRomData* rom_data);
+
 bool dallas_common_write_scratchpad(
     OneWireHost* host,
     uint16_t address,
@@ -68,9 +71,10 @@ bool dallas_common_copy_scratchpad(
     const DallasCommonAddressRegs* regs,
     uint32_t timeout_us);
 
+/* Masks the scheduler itself, for a few bytes at a time */
 bool dallas_common_read_mem(OneWireHost* host, uint16_t address, uint8_t* data, size_t data_size);
 
-/* Combined operations */
+/* Combined operations, masking the scheduler themselves for one page at a time */
 bool dallas_common_write_mem(
     OneWireHost* host,
     uint32_t timeout_us,

@@ -1,4 +1,5 @@
 #include "rw1990.h"
+#include "blank.h"
 
 #include <furi.h>
 #include <bit_lib/bit_lib.h>
@@ -245,7 +246,7 @@ bool rw1990_write_v1(
     return rw1990_write_v1_low_power(host, data, data_size, abort_cb, context);
 }
 
-bool rw1990_write_v2(OneWireHost* host, const uint8_t* data, size_t data_size) {
+static bool rw1990_write_v2(OneWireHost* host, const uint8_t* data, size_t data_size) {
     onewire_host_set_timings_default(host);
 
     // Unlock sequence
@@ -274,3 +275,36 @@ bool rw1990_write_v2(OneWireHost* host, const uint8_t* data, size_t data_size) {
     // TODO Fl-3528: Better error handling
     return rw1990_read_and_compare(host, data, data_size);
 }
+
+static bool rw1990_1_write_dallas(
+    OneWireHost* host,
+    const uint8_t* data,
+    const iButtonWriteTargetContext* write_ctx) {
+    return rw1990_write_v1(
+        host, data, IBUTTON_BLANK_ROM_SIZE, write_ctx->abort_cb, write_ctx->context);
+}
+
+static bool rw1990_2_write_dallas(
+    OneWireHost* host,
+    const uint8_t* data,
+    const iButtonWriteTargetContext* write_ctx) {
+    UNUSED(write_ctx);
+
+    FURI_CRITICAL_ENTER();
+    const bool success = rw1990_write_v2(host, data, IBUTTON_BLANK_ROM_SIZE);
+    FURI_CRITICAL_EXIT();
+
+    return success;
+}
+
+const iButtonBlank ibutton_blank_rw1990_1 = {
+    .name = "RW1990.1",
+    .enabled_by_default = true,
+    .write = {[iButtonBlankKeyTypeDallas] = rw1990_1_write_dallas},
+};
+
+const iButtonBlank ibutton_blank_rw1990_2 = {
+    .name = "RW1990.2",
+    .enabled_by_default = true,
+    .write = {[iButtonBlankKeyTypeDallas] = rw1990_2_write_dallas},
+};
