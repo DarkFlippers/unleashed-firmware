@@ -19,9 +19,11 @@
  * The comparator, with the RFID pull-down on, finds the code as when reading a Cyfral or Metakom
  * key, and follows it: some blanks' code never shows on the iButton pin. The word goes out on the
  * iButton pin, an open-drain output. Words take turns letting go of the pull-down at their first
- * low or keeping it on through the clear: a 132 us Metakom blank took the word both ways, and
- * once missed it with the pull-down let go. A Dallas presence shows on the pin, so the reset after
- * the clear has the pull-down off.
+ * low or keeping it on through the clear, so neither way is relied on alone: a 132 us Metakom
+ * blank took the word both ways, and once missed it with the pull-down let go. The reset after the
+ * clear reads the pin with the pull-down off, as its presence window was measured. As the pin
+ * does not see every blank's code, only a key the comparator then finds silent, and that answers
+ * 1-Wire, counts as erased.
  */
 #define TM01X_UNLOCK_WORD       0x74D2U
 #define TM01X_UNLOCK_WORD_BITS  16U
@@ -39,7 +41,8 @@
 // Resets that must all get a presence before a silent key counts as answering 1-Wire
 #define TM01X_PRESENCE_RESETS  3U
 
-// A Cyfral bit starts with a fall; a fall counts after a high this long
+// A Cyfral bit starts with a fall after a high this long; a low this long after a presence is a
+// code starting again
 #define TM01X_HIGH_MIN_US         10U
 // Falls followed before giving up: a start nibble shows within one 36-bit frame, and the word
 // waits for the frame after it
@@ -53,23 +56,24 @@
 #define TM01X_METAKOM_LOWS_MAX   72U
 // The word starts at the end of this bit of a Metakom frame, counted from the end of the sync
 #define TM01X_METAKOM_WORD_AFTER 34U
-// Bits whose low the line may miss before the word: the low after the sync is shallow
+// Bits whose low may not show before the word: the low after the sync can be shallow
 #define TM01X_METAKOM_UNREAD_MAX 1U
 
 // One call keeps sending words for this long; the app calls again while its retry window lasts
-#define TM01X_ATTEMPT_MS         1000U
+#define TM01X_ATTEMPT_MS      1000U
 // Words in a row that could not be sent before the blank counts as gone
-#define TM01X_WORD_MISSES_MAX    10U
+#define TM01X_WORD_MISSES_MAX 10U
 // A blank that took the word goes quiet at once, but its own low can last this long past the word
-#define TM01X_QUIET_FROM_US      50U
-#define TM01X_QUIET_CHECK_MS     3U
+#define TM01X_QUIET_FROM_US   50U
+#define TM01X_QUIET_CHECK_MS  3U
 // From the word to the clear, as a TMD-5S waits; the PIC16 eraser's 90 ms works too
-#define TM01X_CLEAR_WAIT_MS      29U
+#define TM01X_CLEAR_WAIT_MS   29U
 // The PIC16 eraser waits 6.4 ms after the clear
-#define TM01X_FLAG_WRITE_MS      7U
-// After the RFID pull-down goes on, before the code is followed (2 ms often found the line stuck),
-// and after it lets go, before the reset
+#define TM01X_FLAG_WRITE_MS   7U
+
+// After the RFID pull-down goes back on, before the code is followed: 2 ms often left it unseen
 #define TM01X_PULL_ON_SETTLE_MS  10U
+// After the pull-down lets go, before the reset reads the pin
 #define TM01X_PULL_OFF_SETTLE_MS 2U
 
 // The reset and write slots of a TMD-5S
@@ -78,7 +82,7 @@
 #define TM01X_PRESENCE_START_MAX_US 70U
 #define TM01X_PRESENCE_MIN_US       60U
 #define TM01X_PRESENCE_MAX_US       250U
-// How long after the release the line is watched: past the presence, it must stay high
+// How long after the release the pin is watched: past the presence, it must stay high
 #define TM01X_RESET_RECOVERY_US     575U
 #define TM01X_SLOT_US               96U
 #define TM01X_WRITE_0_LOW_US        81U
@@ -173,7 +177,10 @@ static uint32_t tm01x_sense_period(bool* metakom) {
     return period;
 }
 
-/** The word's first 0: the pin holds the line low, so the RFID pull-down may let go of it. */
+/**
+ * The word's first 0: the pin holds the line low, so with release_pull the RFID pull-down lets go
+ * of it here.
+ */
 static inline void tm01x_word_first_low(bool release_pull) {
     furi_hal_ibutton_pin_write(false);
     if(release_pull) furi_hal_rfid_pin_pull_release();
@@ -205,7 +212,10 @@ static bool tm01x_line_wait_fall(uint32_t timeout, uint32_t* fall, uint32_t* ris
     return false;
 }
 
-/** Sends the word where the next Cyfral frame starts, in place of its start nibble. */
+/**
+ * Sends the word where the next Cyfral frame starts, in place of its start nibble; see
+ * tm01x_word_first_low().
+ */
 static bool tm01x_send_word_cyfral(uint32_t period_estimate, bool release_pull) {
     const uint32_t timeout = 3 * period_estimate;
     const uint32_t interval_min = period_estimate - period_estimate / 4;
@@ -326,7 +336,7 @@ static Tm01xMetakomBit tm01x_metakom_next_bit(uint32_t* end, uint32_t period) {
     return Tm01xMetakomBitUnread;
 }
 
-/** Sends the word from the end of bit 34 of a Metakom frame on. */
+/** Sends the word from the end of bit 34 of a Metakom frame on; see tm01x_word_first_low(). */
 static bool tm01x_send_word_metakom(uint32_t period, bool release_pull) {
     const uint32_t timeout = 3 * period;
 
@@ -370,17 +380,13 @@ static bool tm01x_send_word_metakom(uint32_t period, bool release_pull) {
 }
 
 /**
- * True if the line holds one level: a blank that took the word stops sending its code. That level
- * is high with the RFID pull-down on, low once it let go.
+ * True if the line holds one level: a blank that took the word stops sending its code. The line
+ * idles high with the RFID pull-down on; once it let go, low, with the code's highs still on it.
  */
 static bool tm01x_line_stays_quiet(void) {
     furi_delay_us(TM01X_QUIET_FROM_US);
     const bool level = tm01x_line_high();
-    const FuriHalCortexTimer quiet = furi_hal_cortex_timer_get(TM01X_QUIET_CHECK_MS * 1000U);
-    while(!furi_hal_cortex_timer_is_expired(quiet)) {
-        if(tm01x_line_high() != level) return false;
-    }
-    return true;
+    return !tm01x_line_wait_level(!level, DWT->CYCCNT, tm01x_cycles(TM01X_QUIET_CHECK_MS * 1000U));
 }
 
 static void tm01x_write_bit(bool bit) {
@@ -423,7 +429,7 @@ static bool tm01x_reset_gets_dallas(void) {
     furi_hal_ibutton_pin_write(true);
     const uint32_t release = DWT->CYCCNT;
 
-    // The presence is the first low after the line rose. A blank that restarts its code also
+    // The presence is the first low after the pin rose. A blank that restarts its code also
     // opens with a low that size, but lows again within a bit, where a presence is followed by
     // silence.
     bool risen = false;
@@ -477,14 +483,15 @@ static bool tm01x_silent_key_answers(OneWireHost* host, uint32_t* period, bool* 
 static iButtonTm01xEraseResult
     tm01x_unlock_and_clear(OneWireHost* host, uint32_t period, bool metakom) {
     uint32_t words = 0;
-    uint32_t taken = 0;
+    uint32_t taken_let_go = 0;
+    uint32_t taken_kept = 0;
     uint32_t misses = 0;
     bool pulled = true;
-    bool cleared = false;
+    bool presence = false;
 
     // Cycles, not ticks: the critical sections hold the tick interrupt off
     const FuriHalCortexTimer budget = furi_hal_cortex_timer_get(TM01X_ATTEMPT_MS * 1000U);
-    while(!cleared && misses < TM01X_WORD_MISSES_MAX &&
+    while(!presence && misses < TM01X_WORD_MISSES_MAX &&
           !furi_hal_cortex_timer_is_expired(budget)) {
         if(!pulled) {
             furi_hal_rfid_pin_pull_pulldown();
@@ -504,7 +511,11 @@ static iButtonTm01xEraseResult
         pulled = !release_pull;
         // Not taken: the blank goes on with its code, and the next frame gets a new word
         if(!tm01x_line_stays_quiet()) continue;
-        taken++;
+        if(release_pull) {
+            taken_let_go++;
+        } else {
+            taken_kept++;
+        }
 
         furi_delay_ms(TM01X_CLEAR_WAIT_MS - TM01X_QUIET_CHECK_MS);
         tm01x_clear_flag(metakom);
@@ -513,13 +524,14 @@ static iButtonTm01xEraseResult
             furi_delay_ms(TM01X_PULL_OFF_SETTLE_MS);
             pulled = false;
         }
-        cleared = tm01x_reset_gets_dallas();
+        presence = tm01x_reset_gets_dallas();
     }
 
-    // A cleared blank is silent, so the words after a check that missed its presence all fail.
-    // Looked at as at the start of a call, it shows as a Dallas key.
-    const bool second_look = !cleared && taken;
-    if(second_look) {
+    // Erased only if, looked at as at the start of a call, the key shows as a Dallas key. This
+    // also covers a check that missed a cleared blank's presence: a cleared blank is silent, so
+    // every word after it fails.
+    bool cleared = false;
+    if(taken_let_go + taken_kept) {
         uint32_t late_period = 0;
         bool late_metakom = false;
         tm01x_front_end_start();
@@ -530,13 +542,15 @@ static iButtonTm01xEraseResult
     // Logged only now: a log line takes milliseconds
     FURI_LOG_I(
         TAG,
-        "%s, %lu us a bit: %lu words, %lu taken, %s%s",
+        "%s, %lu us a bit: %lu words, %lu + %lu taken (pull-down let go + kept), %s, %s%s",
         metakom ? "Metakom" : "Cyfral",
         period / furi_hal_cortex_instructions_per_microsecond(),
         words,
-        taken,
+        taken_let_go,
+        taken_kept,
+        presence ? "a presence" : "no presence",
         cleared ? "cleared" : "not cleared",
-        second_look ? " on a second look" : "");
+        misses >= TM01X_WORD_MISSES_MAX ? ", code lost" : "");
 
     // Also when the comparator lost the code: the app retries for a while, then gives up
     return cleared ? iButtonTm01xEraseResultErased : iButtonTm01xEraseResultFailed;
