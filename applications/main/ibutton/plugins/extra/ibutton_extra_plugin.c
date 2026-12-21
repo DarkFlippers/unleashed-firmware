@@ -386,12 +386,16 @@ static bool tm01x_send_word_metakom(uint32_t period, bool release_pull) {
 /**
  * True if the line holds one level: a blank that took the word stops sending its code. The
  * comparator idles high with the RFID pull-down on; with it let go, low, with the code's highs
- * still on it.
+ * still on it. Takes the whole window either way, so the clear after it goes out on time.
  */
 static bool tm01x_line_stays_quiet(void) {
     furi_delay_us(TM01X_QUIET_FROM_US);
+    const uint32_t from = DWT->CYCCNT;
+    const uint32_t window = tm01x_cycles(TM01X_QUIET_CHECK_MS * 1000U);
     const bool level = tm01x_line_high();
-    return !tm01x_line_wait_level(!level, DWT->CYCCNT, tm01x_cycles(TM01X_QUIET_CHECK_MS * 1000U));
+    const bool quiet = !tm01x_line_wait_level(!level, from, window);
+    tm01x_wait_until(from, TM01X_QUIET_CHECK_MS * 1000U);
+    return quiet;
 }
 
 static void tm01x_write_bit(bool bit) {
@@ -508,8 +512,6 @@ static iButtonTm01xEraseResult
             misses++;
             continue;
         }
-        // Timed from the word's end: the quiet check ends early on a line that is not quiet
-        const FuriHalCortexTimer clear_at = furi_hal_cortex_timer_get(TM01X_CLEAR_WAIT_MS * 1000U);
         misses = 0;
         words++;
         // Counted only. Skipping the clear and the reset after a word the line did not go quiet
@@ -517,7 +519,6 @@ static iButtonTm01xEraseResult
         if(tm01x_line_stays_quiet()) quiet[release_pull]++;
 
         furi_delay_ms(TM01X_CLEAR_WAIT_MS - TM01X_QUIET_CHECK_MS);
-        furi_hal_cortex_timer_wait(clear_at);
         tm01x_clear_flag(metakom);
         // A word sent with the pull-down kept still has it on
         if(!release_pull) {
@@ -591,6 +592,9 @@ static iButtonTm01xEraseResult
 }
 
 static iButtonTm01xEraseResult tm01x_erase(void) {
+    // The CPU cycle counter times the words and the attempt, and it stops while the CPU sleeps,
+    // which it may do in the waits on battery
+    furi_hal_power_insomnia_enter();
     OneWireHost* host = onewire_host_alloc(&gpio_ibutton);
     onewire_host_set_timings_tm01x(host);
 
@@ -602,8 +606,12 @@ static iButtonTm01xEraseResult tm01x_erase(void) {
     if(period) {
         tm01x_power_cycle(host);
         result = tm01x_sense_key(host, &period, &metakom);
-        // Lifted meanwhile, or back without its code: looked at as at the start of a call
-        if(!period) FURI_LOG_I(TAG, "No code after powering the blank off and on");
+        if(!period) {
+            FURI_LOG_I(TAG, "No code after powering the blank off and on");
+            // Failed, not NoKey: a blank still on the pins must end in a message. A lifted one
+            // shows as missing on the next call.
+            if(result == iButtonTm01xEraseResultNoKey) result = iButtonTm01xEraseResultFailed;
+        }
     }
 
     if(period) {
@@ -614,6 +622,7 @@ static iButtonTm01xEraseResult tm01x_erase(void) {
 
     tm01x_front_end_stop();
     onewire_host_free(host);
+    furi_hal_power_insomnia_exit();
 
     return result;
 }
