@@ -129,7 +129,8 @@ bool ibutton_write_targets_write(
             if(!success) onewire_host_start(host);
         }
 
-        // A failed write ends the pass too: the other writers' commands are not this blank's.
+        // Identified or partly written, it is this type even if the write failed: the other
+        // writers' commands are not for it.
         if(blank->identify || result == iButtonBlankWriteUnfinished) break;
     }
 

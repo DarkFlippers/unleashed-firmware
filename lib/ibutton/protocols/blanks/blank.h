@@ -32,10 +32,10 @@ typedef enum {
 } iButtonBlankKeyType;
 
 typedef enum {
-    iButtonBlankWriteFailed, /**< Try the next type */
+    iButtonBlankWriteFailed, /**< Not written: the next type is tried, unless this one identified itself */
     /** The blank holds the key; for a confirm_by_code blank, it took the write */
     iButtonBlankWriteDone,
-    /** The blank is this type and took part of the key: no other type is tried on it */
+    /** The blank took part of the key: another type's writer could only undo it, so none is tried */
     iButtonBlankWriteUnfinished,
 } iButtonBlankWriteResult;
 

@@ -1,4 +1,5 @@
 #include <furi.h>
+#include <furi_hal_resources.h>
 #include "../test.h" // IWYU pragma: keep
 
 #include <ibutton/ibutton_key_i.h>
@@ -6,6 +7,7 @@
 #include <ibutton/ibutton_protocols.h>
 #include <ibutton/ibutton_write_targets_i.h>
 #include <ibutton/protocols/blanks/rw057cm.h>
+#include <ibutton/protocols/blanks/rw1990.h>
 #include <ibutton/protocols/blanks/tm01x.h>
 #include <ibutton/protocols/misc/protocol_group_misc_defs.h>
 #include <storage/storage.h>
@@ -248,6 +250,40 @@ MU_TEST(ibutton_test_write_refused) {
     mu_check(!log.announced);
 }
 
+// A line held low looks like a blank that reset and never answers again. Not on the iButton pin, so
+// a key on the reader is left as it is.
+MU_TEST(ibutton_test_low_power_silent) {
+    static const uint8_t rom[] = {0x01, 0x12, 0x34, 0x01, 0x00, 0x00, 0x00, 0x1C};
+    iButtonTestWriteLog log = {0};
+    iButtonWriteTargetContext write_ctx = {.context = &log};
+
+    OneWireHost* host = onewire_host_alloc(&gpio_ext_pc3);
+    onewire_host_start(host);
+    furi_hal_gpio_init(&gpio_ext_pc3, GpioModeOutputOpenDrain, GpioPullDown, GpioSpeedLow);
+
+    uint32_t start = furi_get_tick();
+    const iButtonBlankWriteResult silent =
+        rw1990_write_v1(host, iButtonBlankKeyTypeDallas, rom, &write_ctx);
+    const uint32_t silent_ms = furi_get_tick() - start;
+
+    write_ctx.abort_cb = ibutton_test_aborted;
+    start = furi_get_tick();
+    const iButtonBlankWriteResult aborted =
+        rw1990_write_v1(host, iButtonBlankKeyTypeDallas, rom, &write_ctx);
+    const uint32_t aborted_ms = furi_get_tick() - start;
+
+    onewire_host_stop(host);
+    onewire_host_free(host);
+
+    // Not Unfinished: no other blank type would be tried
+    mu_assert_int_eq(iButtonBlankWriteFailed, silent);
+    mu_assert_int_eq(iButtonBlankWriteFailed, aborted);
+    // The rests add up to 375 ms
+    mu_check(silent_ms >= 300 && silent_ms < 1000);
+    mu_check(log.polled);
+    mu_check(aborted_ms < 200);
+}
+
 MU_TEST(ibutton_test_write_order) {
     iButtonWriteTargetMask seen = 0;
 
@@ -477,6 +513,7 @@ MU_TEST_SUITE(ibutton_test_suite) {
     MU_RUN_TEST(ibutton_test_write_targets);
     MU_RUN_TEST(ibutton_test_write_order);
     MU_RUN_TEST(ibutton_test_write_refused);
+    MU_RUN_TEST(ibutton_test_low_power_silent);
     MU_RUN_TEST(ibutton_test_key_size);
     MU_RUN_TEST(ibutton_test_key_protocol_change);
     MU_RUN_TEST(ibutton_test_worker_stop);

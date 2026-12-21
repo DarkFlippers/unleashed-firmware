@@ -114,7 +114,7 @@ static iButtonBlankWriteResult rw057cm_write(
         const iButtonBlankWriteResult result =
             rw1990_write_v1(host, iButtonBlankKeyTypeDallas, rom, write_ctx);
         if(result != iButtonBlankWriteDone) {
-            FURI_LOG_I(TAG, "Woken, but the write failed");
+            FURI_LOG_I(TAG, "Woken, but not written");
             return result;
         }
     }

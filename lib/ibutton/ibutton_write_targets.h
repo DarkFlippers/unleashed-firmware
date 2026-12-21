@@ -4,9 +4,9 @@
  *
  * A Dallas key carries no hint of which blank is in front of the reader, so a write attempt
  * tries each enabled target in a fixed order and keeps the one whose read-back matches; a blank
- * that identifies itself, or took part of the key, ends the pass. A target is what the user enables or disables in settings,
- * and the enum value is the bit position in the saved mask - so append new ones at the end, and see
- * ibutton_settings.c for what that means for an existing settings file.
+ * that identifies itself, or took part of the key, ends the pass. A target is what the user enables
+ * or disables in settings, and the enum value is the bit position in the saved mask - so append new
+ * ones at the end, and see ibutton_settings.c for what that means for an existing settings file.
  */
 
 #pragma once
