@@ -20,11 +20,12 @@
  * key, and follows it: some blanks' code never shows on the iButton pin. The word goes out on the
  * iButton pin, an open-drain output. Words take turns letting go of the pull-down at their first
  * low or keeping it on through the clear, so neither way is relied on alone: a 132 us Metakom
- * blank took the word both ways, and once missed it with the pull-down let go. Every word gets the
- * clear and a reset after it, as in the field-tested build. The reset reads the pin with the
- * pull-down off, as its presence window was measured, and a presence there only ends the words:
- * as the pin does not see every blank's code, only a key the comparator then finds silent, and
- * that answers 1-Wire, counts as erased.
+ * blank took the word both ways, and once missed it with the pull-down let go. Before the words,
+ * the blank is powered off and on, as a blank written moments ago took none until lifted. Every
+ * word gets the clear and a reset after it, as in the field-tested build. The reset reads the pin
+ * with the pull-down off, as its presence window was measured, and a presence there only ends the
+ * words: as the pin does not see every blank's code, only a key the comparator then finds silent,
+ * and that answers 1-Wire, counts as erased.
  */
 #define TM01X_UNLOCK_WORD       0x74D2U
 #define TM01X_UNLOCK_WORD_BITS  16U
@@ -73,6 +74,9 @@
 #define TM01X_CLEAR_WAIT_MS   29U
 // The PIC16 eraser waits 6.4 ms after the clear
 #define TM01X_FLAG_WRITE_MS   7U
+// The line held low before the words, which powers the blank off: 20 ms worked on every try in
+// the field
+#define TM01X_POWER_OFF_MS    100U
 
 // After the RFID pull-down goes back on, before the code is followed: 2 ms often left it unseen
 #define TM01X_PULL_ON_SETTLE_MS  10U
@@ -560,6 +564,18 @@ static iButtonTm01xEraseResult
                                   iButtonTm01xEraseResultFailed;
 }
 
+/**
+ * Powers the blank off and on, as lifting it does: an iButton is powered through its line. A
+ * blank written moments ago took no word until then.
+ */
+static void tm01x_power_cycle(OneWireHost* host) {
+    onewire_host_start(host);
+    furi_hal_ibutton_pin_write(false);
+    furi_delay_ms(TM01X_POWER_OFF_MS);
+    furi_hal_ibutton_pin_write(true);
+    tm01x_front_end_start();
+}
+
 static iButtonTm01xEraseResult tm01x_erase(void) {
     OneWireHost* host = onewire_host_alloc(&gpio_ibutton);
     onewire_host_set_timings_tm01x(host);
@@ -576,9 +592,16 @@ static iButtonTm01xEraseResult tm01x_erase(void) {
     }
 
     if(period) {
-        // The pin drives the line from here, while the comparator follows the code
-        onewire_host_start(host);
-        result = tm01x_unlock_and_clear(host, period, metakom);
+        tm01x_power_cycle(host);
+        period = tm01x_sense_period(&metakom);
+        if(period) {
+            // The pin drives the line from here, while the comparator follows the code
+            onewire_host_start(host);
+            result = tm01x_unlock_and_clear(host, period, metakom);
+        } else {
+            FURI_LOG_I(TAG, "No code after powering the blank off and on");
+            result = iButtonTm01xEraseResultFailed;
+        }
     }
 
     tm01x_front_end_stop();
