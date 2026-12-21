@@ -47,50 +47,11 @@ bool dallas_common_reset_and_read_rom(OneWireHost* host, DallasCommonRomData* ro
     return present && rom_data->fields.family_code != 0;
 }
 
-bool dallas_common_write_scratchpad(
-    OneWireHost* host,
-    uint16_t address,
-    const uint8_t* data,
-    size_t data_size) {
-    onewire_host_write(host, DALLAS_COMMON_CMD_WRITE_SCRATCH);
-    onewire_host_write(host, (uint8_t)address);
-    onewire_host_write(host, (uint8_t)(address >> BITS_IN_BYTE));
+bool dallas_common_is_still_there(OneWireHost* host, const DallasCommonRomData* rom_data) {
+    DallasCommonRomData now;
 
-    onewire_host_write_bytes(host, data, data_size);
-
-    return true;
-}
-
-bool dallas_common_read_scratchpad(
-    OneWireHost* host,
-    DallasCommonAddressRegs* regs,
-    uint8_t* data,
-    size_t data_size) {
-    onewire_host_write(host, DALLAS_COMMON_CMD_READ_SCRATCH);
-    onewire_host_read_bytes(host, regs->bytes, sizeof(DallasCommonAddressRegs));
-    onewire_host_read_bytes(host, data, data_size);
-
-    return true;
-}
-
-bool dallas_common_copy_scratchpad(
-    OneWireHost* host,
-    const DallasCommonAddressRegs* regs,
-    uint32_t timeout_us) {
-    onewire_host_write(host, DALLAS_COMMON_CMD_COPY_SCRATCH);
-    onewire_host_write_bytes(host, regs->bytes, sizeof(DallasCommonAddressRegs));
-
-    const uint32_t poll_delay =
-        MAX(timeout_us / DALLAS_COMMON_COPY_SCRATCH_POLL_COUNT,
-            DALLAS_COMMON_COPY_SCRATCH_MIN_TIMEOUT_US);
-
-    uint32_t time_elapsed;
-    for(time_elapsed = 0; time_elapsed < timeout_us; time_elapsed += poll_delay) {
-        if(!onewire_host_read_bit(host)) break;
-        furi_delay_us(poll_delay);
-    }
-
-    return time_elapsed < timeout_us;
+    return dallas_common_reset_and_read_rom(host, &now) &&
+           memcmp(now.bytes, rom_data->bytes, sizeof(now.bytes)) == 0;
 }
 
 bool dallas_common_read_mem(OneWireHost* host, uint16_t address, uint8_t* data, size_t data_size) {
@@ -114,46 +75,67 @@ bool dallas_common_read_mem(OneWireHost* host, uint16_t address, uint8_t* data, 
 }
 
 // A write goes page by page, each step a transaction of its own: the scheduler runs in between
-static bool dallas_common_select_page_device(OneWireHost* host) {
+static bool dallas_common_select_device(OneWireHost* host) {
     return onewire_host_reset(host) && dallas_common_skip_rom(host);
 }
 
-static bool dallas_common_read_page_scratchpad(
-    OneWireHost* host,
-    DallasCommonAddressRegs* regs,
-    uint8_t* scratch,
-    size_t size) {
-    FURI_CRITICAL_ENTER();
-    const bool success = dallas_common_select_page_device(host) &&
-                         dallas_common_read_scratchpad(host, regs, scratch, size);
-    FURI_CRITICAL_EXIT();
-
-    return success;
-}
-
-static bool dallas_common_write_page_scratchpad(
+static bool dallas_common_write_scratchpad(
     OneWireHost* host,
     uint16_t address,
     const uint8_t* data,
-    size_t size) {
+    size_t data_size) {
     FURI_CRITICAL_ENTER();
-    const bool success = dallas_common_select_page_device(host) &&
-                         dallas_common_write_scratchpad(host, address, data, size);
+    const bool present = dallas_common_select_device(host);
+    if(present) {
+        onewire_host_write(host, DALLAS_COMMON_CMD_WRITE_SCRATCH);
+        onewire_host_write(host, (uint8_t)address);
+        onewire_host_write(host, (uint8_t)(address >> BITS_IN_BYTE));
+        onewire_host_write_bytes(host, data, data_size);
+    }
     FURI_CRITICAL_EXIT();
 
-    return success;
+    return present;
 }
 
-static bool dallas_common_copy_page_scratchpad(
+static bool dallas_common_read_scratchpad(
+    OneWireHost* host,
+    DallasCommonAddressRegs* regs,
+    uint8_t* data,
+    size_t data_size) {
+    FURI_CRITICAL_ENTER();
+    const bool present = dallas_common_select_device(host);
+    if(present) {
+        onewire_host_write(host, DALLAS_COMMON_CMD_READ_SCRATCH);
+        onewire_host_read_bytes(host, regs->bytes, sizeof(DallasCommonAddressRegs));
+        onewire_host_read_bytes(host, data, data_size);
+    }
+    FURI_CRITICAL_EXIT();
+
+    return present;
+}
+
+static bool dallas_common_copy_scratchpad(
     OneWireHost* host,
     const DallasCommonAddressRegs* regs,
     uint32_t timeout_us) {
+    const uint32_t poll_delay =
+        MAX(timeout_us / DALLAS_COMMON_COPY_SCRATCH_POLL_COUNT,
+            DALLAS_COMMON_COPY_SCRATCH_MIN_TIMEOUT_US);
+    uint32_t time_elapsed = timeout_us;
+
     FURI_CRITICAL_ENTER();
-    const bool success = dallas_common_select_page_device(host) &&
-                         dallas_common_copy_scratchpad(host, regs, timeout_us);
+    if(dallas_common_select_device(host)) {
+        onewire_host_write(host, DALLAS_COMMON_CMD_COPY_SCRATCH);
+        onewire_host_write_bytes(host, regs->bytes, sizeof(DallasCommonAddressRegs));
+
+        for(time_elapsed = 0; time_elapsed < timeout_us; time_elapsed += poll_delay) {
+            if(!onewire_host_read_bit(host)) break;
+            furi_delay_us(poll_delay);
+        }
+    }
     FURI_CRITICAL_EXIT();
 
-    return success;
+    return time_elapsed < timeout_us;
 }
 
 static bool dallas_common_write_page(
@@ -166,14 +148,14 @@ static bool dallas_common_write_page(
     DallasCommonAddressRegs regs;
 
     // Verify the scratchpad before it is written to internal memory
-    if(!dallas_common_write_page_scratchpad(host, address, data, page_size)) return false;
-    if(!dallas_common_read_page_scratchpad(host, &regs, scratch, page_size)) return false;
+    if(!dallas_common_write_scratchpad(host, address, data, page_size)) return false;
+    if(!dallas_common_read_scratchpad(host, &regs, scratch, page_size)) return false;
     if(memcmp(data, scratch, page_size) != 0) return false;
 
-    if(!dallas_common_copy_page_scratchpad(host, &regs, timeout_us)) return false;
+    if(!dallas_common_copy_scratchpad(host, &regs, timeout_us)) return false;
 
     // The AA flag tells that the copy was made
-    if(!dallas_common_read_page_scratchpad(host, &regs, scratch, 0)) return false;
+    if(!dallas_common_read_scratchpad(host, &regs, scratch, 0)) return false;
     return regs.fields.status & DALLAS_COMMON_STATUS_FLAG_AA;
 }
 

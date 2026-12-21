@@ -134,6 +134,8 @@ bool ibutton_write_targets_write(
         if(blank->identify || result == iButtonBlankWriteUnfinished) break;
     }
 
+    // TM01x timings would sample a key's presence too late in the next read
+    onewire_host_set_timings_default(host);
     onewire_host_stop(host);
 
     return success;

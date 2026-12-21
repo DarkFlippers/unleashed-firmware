@@ -183,7 +183,7 @@ void ibutton_worker_stop_thread(iButtonWorker* worker) {
 void ibutton_worker_switch_mode(iButtonWorker* worker, iButtonWorkerMode mode) {
     ibutton_worker_modes[worker->mode_index].stop(worker);
     worker->mode_index = mode;
-    worker->ticked = false;
+    worker->wait = ibutton_worker_modes[mode].quant;
     ibutton_worker_modes[worker->mode_index].start(worker);
 }
 
@@ -204,12 +204,12 @@ static int32_t ibutton_worker_thread(void* thread_context) {
     iButtonMessage message;
     FuriStatus status;
 
+    worker->wait = ibutton_worker_modes[worker->mode_index].quant;
     ibutton_worker_modes[worker->mode_index].start(worker);
 
     while(running) {
         const iButtonWorkerModeType* mode = &ibutton_worker_modes[worker->mode_index];
-        status = furi_message_queue_get(
-            worker->messages, &message, worker->ticked ? mode->quant : mode->first_quant);
+        status = furi_message_queue_get(worker->messages, &message, worker->wait);
         if(status == FuriStatusOk) {
             switch(message.type) {
             case iButtonMessageEnd:
@@ -246,7 +246,7 @@ static int32_t ibutton_worker_thread(void* thread_context) {
             }
         } else if(status == FuriStatusErrorTimeout) {
             // Before the tick, which may switch the mode
-            worker->ticked = true;
+            worker->wait = mode->quant;
             mode->tick(worker);
         } else {
             furi_crash("iButton worker error");

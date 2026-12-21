@@ -27,8 +27,8 @@
 #define RW1990_LOW_POWER_REST_MAX_MS 200
 #define RW1990_LOW_POWER_KEPT_BIT_US 1000 // 1 ms was enough after a bit the blank already holds
 #define RW1990_LOW_POWER_WATCH_US    200 // its reset pulse: low 41-49 us after release, ~138 us
-#define RW1990_LOW_POWER_PASSES_MAX  32 // a 50-bit rewrite took 6-18
-#define RW1990_LOW_POWER_STALLED_MAX 8 // 2x the worst seen: one bit took 4 passes
+#define RW1990_LOW_POWER_PASSES_MAX  32 // a write took 5-28
+#define RW1990_LOW_POWER_STALLED_MAX 8 // one bit once held out for all 8; the next try wrote it
 
 typedef void (*Rw1990Transaction)(OneWireHost* host);
 
@@ -221,7 +221,9 @@ static iButtonBlankWriteResult rw1990_write_v1_low_power(
     // read and leaves `left` a pass old.
     for(;; ++pass) {
         if(!rw1990_low_power_read(host, rom, data_size, blank_reset, write_ctx)) {
-            stop = ibutton_blank_write_aborted(write_ctx) ? "aborted" : "no answer";
+            stop = ibutton_blank_write_aborted(write_ctx) ? "aborted" : "no steady answer";
+            // Unread, so the last pass may have written some
+            if(pass > 0) took_bits = true;
             break;
         }
 

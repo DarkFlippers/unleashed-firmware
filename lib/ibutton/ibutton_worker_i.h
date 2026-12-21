@@ -16,8 +16,7 @@ extern "C" {
 #endif
 
 typedef struct {
-    const uint32_t first_quant; /**< Wait before the first tick, ms */
-    const uint32_t quant; /**< Wait before each later one, ms */
+    const uint32_t quant; /**< Between ticks, ms. Never 0: an empty queue then reports an error */
     void (*const start)(iButtonWorker* worker);
     void (*const tick)(iButtonWorker* worker);
     void (*const stop)(iButtonWorker* worker);
@@ -35,7 +34,7 @@ struct iButtonWorker {
     iButtonKey* key;
     iButtonProtocols* protocols;
     iButtonWorkerMode mode_index;
-    bool ticked; /**< Since the mode was entered */
+    uint32_t wait; /**< Until the next tick, ms. A mode's start may shorten its first one */
     FuriMessageQueue* messages;
     FuriThread* thread;
 

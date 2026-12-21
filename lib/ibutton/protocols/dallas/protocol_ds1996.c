@@ -87,24 +87,18 @@ bool dallas_ds1996_read(OneWireHost* host, iButtonProtocolData* protocol_data) {
                          dallas_common_read_mem(host, 0, data->sram_data, DS1996_SRAM_DATA_SIZE);
 
     onewire_host_set_overdrive(host, false);
-    return success;
+    return success && dallas_common_is_still_there(host, &data->rom_data);
 }
 
 bool dallas_ds1996_write_copy(OneWireHost* host, iButtonProtocolData* protocol_data) {
     DS1996ProtocolData* data = protocol_data;
-    bool success = false;
 
-    do {
-        if(!dallas_ds1996_enter_overdrive(host)) break;
-        if(!dallas_common_write_mem(
-               host,
-               DS1996_COPY_SCRATCH_TIMEOUT_US,
-               DS1996_SRAM_PAGE_SIZE,
-               data->sram_data,
-               DS1996_SRAM_DATA_SIZE))
-            break;
-        success = true;
-    } while(false);
+    const bool success = dallas_ds1996_enter_overdrive(host) && dallas_common_write_mem(
+                                                                    host,
+                                                                    DS1996_COPY_SCRATCH_TIMEOUT_US,
+                                                                    DS1996_SRAM_PAGE_SIZE,
+                                                                    data->sram_data,
+                                                                    DS1996_SRAM_DATA_SIZE);
 
     onewire_host_set_overdrive(host, false);
     return success;

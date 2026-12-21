@@ -393,6 +393,38 @@ MU_TEST(ibutton_test_worker_stop) {
     mu_check(true);
 }
 
+static void ibutton_test_write_result(void* context, iButtonWorkerWriteResult result) {
+    if(result == iButtonWorkerWriteNoEnabledTarget) furi_semaphore_release(context);
+}
+
+// No blank type enabled: the first tick reports it and leaves the reader alone
+MU_TEST(ibutton_test_worker_first_write) {
+    FuriSemaphore* reported = furi_semaphore_alloc(1, 0);
+    iButtonKey* key = ibutton_test_key_alloc("DS1990");
+    iButtonWorker* worker = ibutton_worker_alloc(protocols);
+    ibutton_worker_set_write_targets(worker, 0);
+    ibutton_worker_write_set_callback(worker, ibutton_test_write_result, reported);
+    ibutton_worker_start_thread(worker);
+
+    // Twice: every write starts soon, not only the worker's first
+    bool in_time = true;
+    for(size_t i = 0; i < 2 && in_time; i++) {
+        const uint32_t start = furi_get_tick();
+        ibutton_worker_write_id_start(worker, key);
+        // 100 ms and up to ~150 ms of 5 V retries; it used to be a second
+        in_time = furi_semaphore_acquire(reported, 600) == FuriStatusOk &&
+                  furi_get_tick() - start >= 90;
+        ibutton_worker_stop(worker);
+    }
+
+    ibutton_worker_stop_thread(worker);
+    ibutton_worker_free(worker);
+    ibutton_key_free(key);
+    furi_semaphore_free(reported);
+
+    mu_check(in_time);
+}
+
 static bool ibutton_test_files_equal(Storage* storage, const char* path_a, const char* path_b) {
     File* a = storage_file_alloc(storage);
     File* b = storage_file_alloc(storage);
@@ -517,6 +549,7 @@ MU_TEST_SUITE(ibutton_test_suite) {
     MU_RUN_TEST(ibutton_test_key_size);
     MU_RUN_TEST(ibutton_test_key_protocol_change);
     MU_RUN_TEST(ibutton_test_worker_stop);
+    MU_RUN_TEST(ibutton_test_worker_first_write);
     MU_RUN_TEST(ibutton_test_file);
     MU_RUN_TEST(ibutton_test_file_v1);
 }

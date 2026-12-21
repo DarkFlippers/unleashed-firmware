@@ -64,7 +64,8 @@ typedef struct {
     iButtonWriteTargetMask mask;
     void (*target_cb)(iButtonWriteTarget target, void* context);
     void* context;
-    /** Polled between targets and during a long write; true stops it. May be NULL. */
+    /** Polled between targets and during a long write; true stops it, and it must stay true.
+     * May be NULL. */
     bool (*abort_cb)(void* context);
 } iButtonWriteTargetContext;
 

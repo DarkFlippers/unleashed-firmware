@@ -69,7 +69,8 @@ bool dallas_ds1992_read(OneWireHost* host, iButtonProtocolData* protocol_data) {
     // Nothing more to read behind a bad ROM: the app shows it as a CRC error
     if(!dallas_common_is_valid_crc(&data->rom_data)) return true;
 
-    return dallas_common_read_mem(host, 0, data->sram_data, DS1992_SRAM_DATA_SIZE);
+    return dallas_common_read_mem(host, 0, data->sram_data, DS1992_SRAM_DATA_SIZE) &&
+           dallas_common_is_still_there(host, &data->rom_data);
 }
 
 bool dallas_ds1992_write_copy(OneWireHost* host, iButtonProtocolData* protocol_data) {
