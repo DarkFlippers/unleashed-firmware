@@ -552,8 +552,10 @@ static iButtonTm01xEraseResult
         cleared ? "cleared" : "not cleared",
         misses >= TM01X_WORD_MISSES_MAX ? ", code lost" : "");
 
-    // Also when the comparator lost the code: the app retries for a while, then gives up
-    return cleared ? iButtonTm01xEraseResultErased : iButtonTm01xEraseResultFailed;
+    // The app retries both for a while, then gives up
+    if(cleared) return iButtonTm01xEraseResultErased;
+    return taken_let_go + taken_kept ? iButtonTm01xEraseResultStillLocked :
+                                       iButtonTm01xEraseResultFailed;
 }
 
 static iButtonTm01xEraseResult tm01x_erase(void) {

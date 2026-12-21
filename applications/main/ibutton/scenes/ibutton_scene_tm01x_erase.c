@@ -19,6 +19,9 @@ static const iButtonExtraPlugin* extra_plugin;
 #define TM01X_ERASE_RETRY_S 5U
 static bool retrying;
 static uint32_t retry_since;
+// Some try in the window ended StillLocked: a TM01x blank answered, so the end shows that, not
+// the last try
+static bool still_locked;
 
 static void ibutton_scene_tm01x_erase_set_otg(bool enable) {
     // The key on the contacts is powered from 5 V, as in reading and writing
@@ -131,11 +134,14 @@ bool ibutton_scene_tm01x_erase_on_event(void* context, SceneManagerEvent event) 
             retrying = false;
             return true;
         }
-        if(result == iButtonTm01xEraseResultFailed) {
+        if(result == iButtonTm01xEraseResultFailed ||
+           result == iButtonTm01xEraseResultStillLocked) {
             if(!retrying) {
                 retrying = true;
                 retry_since = furi_hal_rtc_get_timestamp();
+                still_locked = false;
             }
+            still_locked |= result == iButtonTm01xEraseResultStillLocked;
             if(furi_hal_rtc_get_timestamp() - retry_since < TM01X_ERASE_RETRY_S) return true;
         }
 
@@ -145,9 +151,12 @@ bool ibutton_scene_tm01x_erase_on_event(void* context, SceneManagerEvent event) 
         } else if(result == iButtonTm01xEraseResultNotLocked) {
             ibutton_scene_tm01x_erase_show_error(
                 ibutton, "Nothing to Erase", "This key\nalready answers\nas Dallas");
+        } else if(still_locked) {
+            ibutton_scene_tm01x_erase_show_error(
+                ibutton, "Cannot Erase", "TM01x blank\nanswered, but\nstays locked");
         } else {
             ibutton_scene_tm01x_erase_show_error(
-                ibutton, "Cannot Erase", "Not a TM01x\nblank, or it\ndid not answer");
+                ibutton, "Cannot Erase", "Not a TM01x\nblank, or it\ndid not unlock");
         }
         return true;
     }
