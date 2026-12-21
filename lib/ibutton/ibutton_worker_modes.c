@@ -9,6 +9,9 @@
 
 #include "ibutton_protocols.h"
 
+// For the 5 V supply, which a read or write switches on as it starts
+#define IBUTTON_WORKER_POWER_UP_MS 100
+
 static void ibutton_worker_mode_idle_start(iButtonWorker* worker);
 static void ibutton_worker_mode_idle_tick(iButtonWorker* worker);
 static void ibutton_worker_mode_idle_stop(iButtonWorker* worker);
@@ -28,30 +31,35 @@ static void ibutton_worker_mode_write_common_stop(iButtonWorker* worker);
 
 const iButtonWorkerModeType ibutton_worker_modes[] = {
     {
+        .first_quant = FuriWaitForever,
         .quant = FuriWaitForever,
         .start = ibutton_worker_mode_idle_start,
         .tick = ibutton_worker_mode_idle_tick,
         .stop = ibutton_worker_mode_idle_stop,
     },
     {
+        .first_quant = IBUTTON_WORKER_POWER_UP_MS,
         .quant = 100,
         .start = ibutton_worker_mode_read_start,
         .tick = ibutton_worker_mode_read_tick,
         .stop = ibutton_worker_mode_read_stop,
     },
     {
+        .first_quant = IBUTTON_WORKER_POWER_UP_MS,
         .quant = 1000,
         .start = ibutton_worker_mode_write_common_start,
         .tick = ibutton_worker_mode_write_id_tick,
         .stop = ibutton_worker_mode_write_common_stop,
     },
     {
+        .first_quant = IBUTTON_WORKER_POWER_UP_MS,
         .quant = 1000,
         .start = ibutton_worker_mode_write_common_start,
         .tick = ibutton_worker_mode_write_copy_tick,
         .stop = ibutton_worker_mode_write_common_stop,
     },
     {
+        .first_quant = 1000,
         .quant = 1000,
         .start = ibutton_worker_mode_emulate_start,
         .tick = ibutton_worker_mode_emulate_tick,

@@ -102,9 +102,7 @@ void ibutton_worker_write_id_start(iButtonWorker* worker, iButtonKey* key) {
     furi_check(key);
 
     // Refused before the worker starts, not in the tick: letting the attempt fail would be
-    // reported as "no blank detected", indistinguishable from an empty reader, and write
-    // mode's quant is a second, so a veto raised in the tick would leave "Writing ID" up for
-    // that long first.
+    // reported as "no blank detected", indistinguishable from an empty reader.
     if(!ibutton_protocols_is_writable(worker->protocols, key)) {
         ibutton_worker_write_report(worker, iButtonWorkerWriteCannotWrite);
         return;
@@ -185,6 +183,7 @@ void ibutton_worker_stop_thread(iButtonWorker* worker) {
 void ibutton_worker_switch_mode(iButtonWorker* worker, iButtonWorkerMode mode) {
     ibutton_worker_modes[worker->mode_index].stop(worker);
     worker->mode_index = mode;
+    worker->ticked = false;
     ibutton_worker_modes[worker->mode_index].start(worker);
 }
 
@@ -208,8 +207,9 @@ static int32_t ibutton_worker_thread(void* thread_context) {
     ibutton_worker_modes[worker->mode_index].start(worker);
 
     while(running) {
+        const iButtonWorkerModeType* mode = &ibutton_worker_modes[worker->mode_index];
         status = furi_message_queue_get(
-            worker->messages, &message, ibutton_worker_modes[worker->mode_index].quant);
+            worker->messages, &message, worker->ticked ? mode->quant : mode->first_quant);
         if(status == FuriStatusOk) {
             switch(message.type) {
             case iButtonMessageEnd:
@@ -245,7 +245,9 @@ static int32_t ibutton_worker_thread(void* thread_context) {
                 break;
             }
         } else if(status == FuriStatusErrorTimeout) {
-            ibutton_worker_modes[worker->mode_index].tick(worker);
+            // Before the tick, which may switch the mode
+            worker->ticked = true;
+            mode->tick(worker);
         } else {
             furi_crash("iButton worker error");
         }
