@@ -101,7 +101,15 @@ void ibutton_scene_write_on_enter(void* context) {
         return;
     }
 
-    ibutton_scene_write_draw(ibutton, NULL);
+    // The only type that can be tried is named up front: one that can rule the blank out is
+    // never announced without a blank, and any other would show only once the first pass
+    // starts, a second in.
+    const iButtonWriteTargetMask candidates =
+        enabled & ibutton_protocols_get_write_targets(ibutton->protocols, key);
+    const bool sole = ibutton->write_mode == iButtonWriteModeId && candidates &&
+                      !(candidates & (candidates - 1));
+    ibutton_scene_write_draw(
+        ibutton, sole ? ibutton_write_target_name(__builtin_ctz(candidates)) : NULL);
     // Blank types announced in the current pass, see the NoDetect event
     scene_manager_set_scene_state(ibutton->scene_manager, iButtonSceneWrite, 0);
 
@@ -129,10 +137,11 @@ bool ibutton_scene_write_on_event(void* context, SceneManagerEvent event) {
            (event.event == iButtonCustomEventWorkerWriteSameKey)) {
             scene_manager_next_scene(scene_manager, iButtonSceneWriteSuccess);
         } else if(event.event == iButtonCustomEventWorkerWriteNoDetect) {
-            // A pass over several blank types gave up, so drop the one it was last trying -
+            // A pass that announced several blank types gave up, so drop the last one -
             // leaving it up claims that type is being tried until the next tick a second later.
-            // A one-type pass keeps it: it is the only candidate, and an attempt with no blank
-            // fails at its first reset, so its name would only flash.
+            // A pass that announced one type or none keeps it: that type is the only candidate
+            // left, and an attempt with no blank fails at its first reset, so its name would
+            // only flash.
             if(scene_manager_get_scene_state(scene_manager, iButtonSceneWrite) > 1) {
                 ibutton_scene_write_draw(ibutton, NULL);
             }

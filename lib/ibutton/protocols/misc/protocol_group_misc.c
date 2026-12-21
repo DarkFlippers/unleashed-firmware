@@ -188,7 +188,8 @@ static bool ibutton_protocol_group_misc_write_id(
     onewire_host_start(host);
     furi_delay_ms(100);
 
-    for(iButtonWriteTarget target = 0; target < iButtonWriteTargetMax && !success; target++) {
+    for(size_t i = 0; i < iButtonWriteTargetMax && !success; i++) {
+        const iButtonWriteTarget target = ibutton_write_target_by_order(i);
         if(!(mask & IBUTTON_WRITE_TARGET_BIT(target))) continue;
 
         // Announced outside the critical section, which masks the scheduler: the callback

@@ -3,7 +3,8 @@
  * Blank chip types a key can be written onto.
  *
  * A Dallas key carries no hint of which blank is in front of the reader, so a write attempt
- * tries each enabled target in turn and keeps the one whose read-back matches. A target is what
+ * tries each enabled target in ibutton_write_target_by_order() order and keeps the one whose
+ * read-back matches; a blank that identifies itself ends the pass. A target is what
  * the user enables or disables in settings, and the enum value is the bit position in the saved
  * mask - so append new ones at the end, and see ibutton_settings.c for what that means for an
  * existing settings file.
@@ -26,6 +27,7 @@ typedef enum {
     iButtonWriteTargetRW1990_2,
     iButtonWriteTargetTM2004,
     iButtonWriteTargetTM01x,
+    iButtonWriteTargetArcticBear,
 
     iButtonWriteTargetMax,
 } iButtonWriteTarget;
@@ -53,6 +55,31 @@ iButtonWriteTargetMask ibutton_write_targets_default(void);
  */
 const char* ibutton_write_target_name(iButtonWriteTarget target);
 
+/** Target a write attempt tries at the given step. Not the enum order, which saved masks pin.
+ *
+ * @param      index  Step, below iButtonWriteTargetMax
+ * @return     the target tried at that step
+ */
+iButtonWriteTarget ibutton_write_target_by_order(size_t index);
+
+/** What a blank type can tell about the blank on the reader before writing it. */
+typedef enum {
+    iButtonWriteTargetDetectionAbsent, /**< Not this type: skip it */
+    iButtonWriteTargetDetectionUnknown, /**< The type has no way to tell: write and read back */
+    iButtonWriteTargetDetectionIdentified, /**< This type: no other type's writer applies */
+} iButtonWriteTargetDetection;
+
+/** Ask the blank whether it is this type, without writing anything.
+ *
+ * Masks the scheduler only around its own transaction.
+ *
+ * @param      host    OneWireHost instance, started
+ * @param      target  Blank type to look for
+ * @return     what is known before the write
+ */
+iButtonWriteTargetDetection
+    ibutton_write_target_detect(OneWireHost* host, iButtonWriteTarget target);
+
 /** What a write attempt may address, and who to tell about each try.
  *
  * Both callbacks get context, run on the worker thread and are never called with the
@@ -68,10 +95,12 @@ typedef struct {
 
 /** Write a ROM onto one specific blank type and verify it by reading back.
  *
+ * Call it only after ibutton_write_target_detect() did not rule the blank out: a writer that can
+ * identify its blank does not check again.
  * Runs the whole command sequence for that blank, so the caller is responsible for the bus
  * being idle and for not interleaving anything else with it. Masks the scheduler while the
- * timing matters, so call it with the scheduler running: an RW1990.1 blank that resets mid-write
- * is retried for seconds.
+ * timing matters, so call it with the scheduler running: some blanks wait tens of milliseconds
+ * between transactions, and an RW1990.1 blank that resets mid-write is retried for seconds.
  *
  * @param      host       OneWireHost instance
  * @param      target     Blank type to address
