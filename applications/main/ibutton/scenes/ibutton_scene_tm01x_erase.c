@@ -138,7 +138,13 @@ bool ibutton_scene_tm01x_erase_on_event(void* context, SceneManagerEvent event) 
             // A blank lifted and pressed on again gets a new retry window. Only a try that found a
             // key opens one, so key_seen is always set by then.
             if(furi_get_tick() - key_seen >= furi_ms_to_ticks(TM01X_ERASE_GONE_MS)) {
-                if(still_locked) FURI_LOG_I(TAG, "Lifted after a clear: new window");
+                if(retrying) {
+                    FURI_LOG_I(
+                        TAG,
+                        "No key for %ums%s: new window",
+                        TM01X_ERASE_GONE_MS,
+                        still_locked ? " after a clear" : "");
+                }
                 retrying = false;
                 still_locked = false;
             }
@@ -173,11 +179,16 @@ bool ibutton_scene_tm01x_erase_on_event(void* context, SceneManagerEvent event) 
             break;
         case iButtonTm01xEraseResultFailed:
         case iButtonTm01xEraseResultStillLocked:
+            FURI_LOG_I(
+                TAG,
+                "Gave up after %us: %s",
+                TM01X_ERASE_RETRY_S,
+                still_locked ? "clears went out" : "no word went out");
             ibutton_scene_tm01x_erase_show_error(
                 ibutton,
                 "Cannot Erase",
                 still_locked ? "Not a TM01x\nblank, or it\ndid not unlock" :
-                               "Could not\nsync to the\nkey's code");
+                               "Could not\nread the\nkey's code");
             break;
         case iButtonTm01xEraseResultNoKey:
             // Handled above

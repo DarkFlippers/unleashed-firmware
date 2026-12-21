@@ -21,11 +21,10 @@
  * iButton pin, an open-drain output. Words take turns letting go of the pull-down at their first
  * low or keeping it on through the clear, so neither way is relied on alone: a 132 us Metakom
  * blank took the word both ways, and once missed it with the pull-down let go. Before the words,
- * the blank is powered off and on, as a blank written moments ago took none until lifted. Every
- * word gets the clear and a reset after it, as in the field-tested build. The reset reads the pin
- * with the pull-down off, as its presence window was measured, and a presence there only ends the
- * words: as the pin does not see every blank's code, only a key the comparator then finds silent,
- * and that answers 1-Wire, counts as erased.
+ * the blank is powered off and on, as a blank written moments ago took none until lifted. The
+ * reset after each clear reads the pin with the pull-down off, as its presence window was
+ * measured, and a presence there only ends the words: as the pin does not see every blank's code,
+ * only a key the comparator then finds silent, and that answers 1-Wire, counts as erased.
  */
 #define TM01X_UNLOCK_WORD       0x74D2U
 #define TM01X_UNLOCK_WORD_BITS  16U
@@ -58,8 +57,8 @@
 #define TM01X_METAKOM_LOWS_MAX   72U
 // The word starts at the end of this bit of a Metakom frame, counted from the end of the sync
 #define TM01X_METAKOM_WORD_AFTER 34U
-// Bits whose low may not show before the word, as in the field-tested build: the low after the
-// sync can be shallow
+// Bits whose low may not show before the word: the low after the sync can be shallow. 2, as in
+// the field-tested build
 #define TM01X_METAKOM_UNREAD_MAX 2U
 
 // One call keeps sending words for this long; the app calls again while its retry window lasts
@@ -292,7 +291,7 @@ static bool tm01x_send_word_cyfral(uint32_t period_estimate, bool release_pull) 
  */
 typedef enum {
     Tm01xMetakomBitRead,
-    // Its low had not shown by 7/8 of a period: the shallow low after the sync
+    // Its low had not shown by 7/8 of a period, as with the shallow low after the sync
     Tm01xMetakomBitUnread,
     // Its low did not end in time: the blank is gone or something holds the line
     Tm01xMetakomBitLost,
@@ -394,7 +393,7 @@ static bool tm01x_line_stays_quiet(void) {
     const uint32_t window = tm01x_cycles(TM01X_QUIET_CHECK_MS * 1000U);
     const bool level = tm01x_line_high();
     const bool quiet = !tm01x_line_wait_level(!level, from, window);
-    tm01x_wait_until(from, TM01X_QUIET_CHECK_MS * 1000U);
+    furi_hal_cortex_timer_wait((FuriHalCortexTimer){.start = from, .value = window});
     return quiet;
 }
 
@@ -560,7 +559,7 @@ static iButtonTm01xEraseResult
         quiet[0],
         presence ? "a presence" : "no presence",
         outcome,
-        misses >= TM01X_WORD_MISSES_MAX ? ", code lost" : "");
+        misses >= TM01X_WORD_MISSES_MAX ? ", stopped: no word could be sent" : "");
 
     // The app retries both for a while, then gives up
     if(cleared) return iButtonTm01xEraseResultErased;
@@ -577,8 +576,8 @@ static void tm01x_power_cycle(OneWireHost* host) {
 }
 
 /**
- * What is on the contacts, with the front end running: a code leaves its period in *period, and
- * the result is then NoKey.
+ * What is on the contacts; call with the front end running. A code leaves its period in *period,
+ * and the result is then NoKey.
  */
 static iButtonTm01xEraseResult
     tm01x_sense_key(OneWireHost* host, uint32_t* period, bool* metakom) {
@@ -606,18 +605,16 @@ static iButtonTm01xEraseResult tm01x_erase(void) {
     if(period) {
         tm01x_power_cycle(host);
         result = tm01x_sense_key(host, &period, &metakom);
-        if(!period) {
-            FURI_LOG_I(TAG, "No code after powering the blank off and on");
+        if(period) {
+            // The comparator follows the code, and the pin sends the words
+            onewire_host_start(host);
+            result = tm01x_unlock_and_clear(host, period, metakom);
+        } else if(result == iButtonTm01xEraseResultNoKey) {
             // Failed, not NoKey: a blank still on the pins must end in a message. A lifted one
             // shows as missing on the next call.
-            if(result == iButtonTm01xEraseResultNoKey) result = iButtonTm01xEraseResultFailed;
+            FURI_LOG_I(TAG, "No code and no 1-Wire after powering the blank off and on");
+            result = iButtonTm01xEraseResultFailed;
         }
-    }
-
-    if(period) {
-        // The comparator follows the code, and the pin sends the words
-        onewire_host_start(host);
-        result = tm01x_unlock_and_clear(host, period, metakom);
     }
 
     tm01x_front_end_stop();
