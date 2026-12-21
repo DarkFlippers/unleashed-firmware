@@ -9,7 +9,8 @@
 
 #define TAG "Iso14443_3aListener"
 
-#define ISO14443_3A_LISTENER_MAX_BUFFER_SIZE (256)
+// Room for the CRC appended to a 256-byte reply (a 64-page FAST_READ)
+#define ISO14443_3A_LISTENER_MAX_BUFFER_SIZE (256 + ISO14443_CRC_SIZE)
 
 static bool iso14443_3a_listener_halt_received(BitBuffer* buf) {
     bool halt_cmd_received = false;
@@ -99,13 +100,13 @@ NfcCommand iso14443_3a_listener_run(NfcGenericEvent event, void* context) {
         command = NfcCommandSleep;
     } else if(nfc_event->type == NfcEventTypeRxEnd) {
         if(iso14443_3a_listener_halt_received(nfc_event->data.buffer)) {
-            // IDLE unless the upper protocol opts in to HALT (only WUPA wakes it)
-            command = NfcCommandSleep;
+            // HALT (only WUPA wakes it) unless a callback is set and does not return Halt
+            command = NfcCommandHalt;
             if(instance->callback) {
                 instance->iso14443_3a_event.type = Iso14443_3aListenerEventTypeHalted;
-                if(instance->callback(instance->generic_event, instance->context) ==
+                if(instance->callback(instance->generic_event, instance->context) !=
                    NfcCommandHalt) {
-                    command = NfcCommandHalt;
+                    command = NfcCommandSleep;
                 }
             }
         } else {

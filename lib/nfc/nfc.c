@@ -195,7 +195,6 @@ static bool nfc_trace_short_frame(uint8_t command, bool timed, uint32_t duration
 
 static void nfc_trace_rx_unanswered(Nfc* instance, FuriHalNfcEvent event) {
     const bool timed = nfc_trace_rx_span(instance, event);
-    // Not into rx_buffer: a failed RxEnd read hands the listener whatever is left there
     uint8_t data[NFC_MAX_BUFFER_SIZE];
     size_t bits = 0;
     if(furi_hal_nfc_listener_rx(data, sizeof(data), &bits) != FuriHalNfcErrorNone) return;
@@ -323,15 +322,23 @@ static int32_t nfc_worker_listener(void* context) {
             nfc_event.type = NfcEventTypeRxEnd;
             const FuriHalNfcError rx_error = furi_hal_nfc_listener_rx(
                 instance->rx_buffer, sizeof(instance->rx_buffer), &instance->rx_bits);
+            if(instance->trace_callback) nfc_trace_rx_span(instance, event);
+            if(rx_error != FuriHalNfcErrorNone) {
+                // rx_buffer still holds the previous frame. With a field drop in the batch the
+                // empty FIFO is expected and the FieldOff branch above already idled the card
+                if(!(event & FuriHalNfcEventFieldOff)) {
+                    furi_hal_nfc_listener_enable_rx();
+                    FURI_LOG_W(TAG, "Listener rx error %d", rx_error);
+                }
+                continue;
+            }
             const bool with_parity = furi_hal_nfc_iso14443a_listener_is_raw_rx_parity() &&
                                      instance->rx_bits > BITS_IN_BYTE &&
                                      (instance->rx_bits % (BITS_IN_BYTE + 1)) == 0;
             nfc_rx_decode(instance, event_data.buffer, with_parity);
             if(instance->trace_callback) {
-                nfc_trace_rx_span(instance, event);
                 instance->trace_rx_parity = with_parity;
-                // A failed read leaves the previous frame in rx_buffer
-                instance->trace_rx_pending = (rx_error == FuriHalNfcErrorNone);
+                instance->trace_rx_pending = true;
             }
             command = instance->callback(nfc_event, instance->context);
             nfc_trace_flush_rx(instance);

@@ -38,11 +38,15 @@ typedef struct __attribute__((packed)) {
     uint32_t tick; /**< furi_get_tick() when recorded: unwraps the 32-bit cycle counter */
 } NfcTraceRecord;
 
-/** Most data bytes a record may carry. */
-#define NFC_TRACE_RECORD_MAX_DATA (256U)
+/** Most data bytes a record may carry: a 256-byte reply and its CRC. */
+#define NFC_TRACE_RECORD_MAX_DATA (258U)
+
+/** Most payload bytes a record may carry: data and its parity. */
+#define NFC_TRACE_RECORD_MAX_PAYLOAD \
+    (NFC_TRACE_RECORD_MAX_DATA + (NFC_TRACE_RECORD_MAX_DATA + 7U) / 8U)
 
 /** Most PM3 bytes one record converts to: header, data and parity (an activation is less). */
-#define NFC_TRACE_PM3_MAX_OUTPUT (8U + NFC_TRACE_RECORD_MAX_DATA + NFC_TRACE_RECORD_MAX_DATA / 8U)
+#define NFC_TRACE_PM3_MAX_OUTPUT (8U + NFC_TRACE_RECORD_MAX_PAYLOAD)
 
 typedef struct {
     bool iso14443a;

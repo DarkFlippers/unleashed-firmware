@@ -154,6 +154,13 @@ static void ibutton_worker_write_set_target(iButtonWriteTarget target, void* con
     furi_delay_ms(50);
 }
 
+// Any message means the app wants something else: stop, or another mode
+static bool ibutton_worker_write_aborted(void* context) {
+    iButtonWorker* worker = context;
+
+    return furi_message_queue_get_count(worker->messages) > 0;
+}
+
 void ibutton_worker_mode_write_id_tick(iButtonWorker* worker) {
     furi_assert(worker->key);
 
@@ -173,6 +180,7 @@ void ibutton_worker_mode_write_id_tick(iButtonWorker* worker) {
         .mask = worker->write_target_mask,
         .target_cb = ibutton_worker_write_set_target,
         .context = worker,
+        .abort_cb = ibutton_worker_write_aborted,
     };
 
     const bool success =

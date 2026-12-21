@@ -47,6 +47,8 @@ bool furi_hal_nfc_iso14443a_listener_is_raw_rx_parity(void) {
 // requested: lib/nfc's wish, any tech; active: RXE_PTA unmasked here and reported as an event
 static bool iso14443_3a_unanswered_rx_requested = false;
 static bool iso14443_3a_unanswered_rx_active = false;
+// Transparent mode latches no EOF: check the field at the next wait, after the trace's timestamp
+static bool iso14443_3a_transparent_tx_done = false;
 
 static void furi_hal_nfc_iso14443a_listener_apply_unanswered_rx(
     const FuriHalSpiBusHandle* handle,
@@ -146,6 +148,7 @@ static FuriHalNfcError furi_hal_nfc_iso14443a_listener_init(const FuriHalSpiBusH
     // Enable interrupts
     st25r3916_mask_irq(handle, ~FURI_HAL_NFC_ISO14443A_LISTENER_IRQS);
     iso14443_3a_unanswered_rx_active = false;
+    iso14443_3a_transparent_tx_done = false;
     // Enable auto collision resolution
     st25r3916_clear_reg_bits(
         handle, ST25R3916_REG_PASSIVE_TARGET, ST25R3916_REG_PASSIVE_TARGET_d_106_ac_a);
@@ -182,6 +185,10 @@ static FuriHalNfcEvent furi_hal_nfc_iso14443_3a_listener_wait_event(uint32_t tim
     const FuriHalSpiBusHandle* handle = &furi_hal_spi_bus_handle_nfc;
     furi_hal_nfc_iso14443a_listener_apply_unanswered_rx(
         handle, iso14443_3a_unanswered_rx_requested);
+    if(iso14443_3a_transparent_tx_done) {
+        iso14443_3a_transparent_tx_done = false;
+        furi_hal_nfc_listener_tx_check_field(0);
+    }
     FuriHalNfcEvent event = furi_hal_nfc_wait_event_common(timeout_ms);
 
     if(event & FuriHalNfcEventRxUnanswered) {
@@ -359,17 +366,14 @@ FuriHalNfcError furi_hal_nfc_iso4443a_listener_tx(
     size_t tx_bits) {
     FuriHalNfcError error = FuriHalNfcErrorNone;
 
-    do {
-        error = furi_hal_nfc_common_fifo_tx(handle, tx_data, tx_bits);
-        if(error != FuriHalNfcErrorNone) break;
-
-        bool tx_end = furi_hal_nfc_event_wait_for_specific_irq(handle, ST25R3916_IRQ_MASK_TXE, 10);
-        if(!tx_end) {
-            error = FuriHalNfcErrorCommunicationTimeout;
-            break;
-        }
-
-    } while(false);
+    const uint32_t irq = furi_hal_nfc_common_fifo_tx(handle, tx_data, tx_bits);
+    // TXE fires after the last bit: 9 bits per byte (parity) at 128/fc each, plus 10 ms margin
+    const uint32_t tx_ms = 10 + tx_bits * 9 / 8 * 128 / (FURI_HAL_NFC_CARRIER_HZ / 1000);
+    const uint32_t tx_irq =
+        furi_hal_nfc_event_wait_for_specific_irq(handle, ST25R3916_IRQ_MASK_TXE, tx_ms);
+    if(!(tx_irq & ST25R3916_IRQ_MASK_TXE)) error = FuriHalNfcErrorCommunicationTimeout;
+    // The TX wait eats IRQs too
+    furi_hal_nfc_listener_tx_check_field(irq | tx_irq);
 
     return error;
 }
@@ -398,6 +402,7 @@ FuriHalNfcError furi_hal_nfc_iso14443a_listener_tx_custom_parity(
     // Configure gpio back to SPI and exit transparent
     furi_hal_spi_bus_handle_init(&furi_hal_spi_bus_handle_nfc);
     st25r3916_direct_cmd(handle, ST25R3916_CMD_UNMASK_RECEIVE_DATA);
+    iso14443_3a_transparent_tx_done = true;
 
     return FuriHalNfcErrorNone;
 }
