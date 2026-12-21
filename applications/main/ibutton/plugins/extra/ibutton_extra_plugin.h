@@ -20,9 +20,9 @@ extern "C" {
 typedef enum {
     iButtonTm01xEraseResultNoKey, /**< Nothing on the contacts sends a code or answers */
     iButtonTm01xEraseResultNotLocked, /**< The key answers 1-Wire: nothing to erase */
-    iButtonTm01xEraseResultErased, /**< The blank answers 1-Wire again after the clear */
-    iButtonTm01xEraseResultFailed, /**< A Cyfral or Metakom code that never went quiet */
-    iButtonTm01xEraseResultStillLocked, /**< A blank went quiet, but not back to 1-Wire */
+    iButtonTm01xEraseResultErased, /**< After the clear, it sends no code and answers 1-Wire */
+    iButtonTm01xEraseResultFailed, /**< A Cyfral or Metakom code that took no word, or was lost */
+    iButtonTm01xEraseResultStillLocked, /**< Took a word, but was no Dallas key after the clear */
 } iButtonTm01xEraseResult;
 
 typedef struct {
