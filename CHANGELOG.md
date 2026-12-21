@@ -6,6 +6,7 @@
 - iButton: **Erase TM01x blanks locked as Cyfral or Metakom (Extra Actions > Erase TM01x)** (by @mishamyte | PR #1316, #1318, #1319, #1320)
 - iButton: **Write DS1990 keys onto Arctic Bear blanks** (by @mishamyte | PR #1317)
 - iButton: **Write Cyfral and Metakom keys onto RW057CM blanks (off by default: iButton > Settings > Write Blanks)** (by @mishamyte | PR #1321)
+- iButton: **Write generic Dallas keys (unknown family codes) onto TM01x blanks** (by @mishamyte | PR #1322)
 ## Other changes
 - None yet.
 <br><br>
