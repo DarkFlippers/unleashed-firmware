@@ -8,6 +8,7 @@
 
 #include <core/thread.h>
 #include <core/message_queue.h>
+#include <core/semaphore.h>
 
 #include "ibutton_worker.h"
 
@@ -35,6 +36,7 @@ struct iButtonWorker {
     iButtonProtocols* protocols;
     iButtonWorkerMode mode_index;
     FuriMessageQueue* messages;
+    FuriSemaphore* stopped;
     FuriThread* thread;
 
     iButtonWorkerReadCallback read_cb;

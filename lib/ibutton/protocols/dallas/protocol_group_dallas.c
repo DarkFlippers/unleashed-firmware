@@ -6,12 +6,6 @@
 
 #include "../../ibutton_write_targets_i.h"
 
-#define IBUTTON_ONEWIRE_ROM_SIZE 8U
-
-_Static_assert(
-    IBUTTON_ONEWIRE_ROM_SIZE == IBUTTON_BLANK_ROM_SIZE,
-    "A Dallas key is handed to the blank writers as its ROM");
-
 typedef struct {
     OneWireHost* host;
     OneWireSlave* bus;
@@ -105,7 +99,7 @@ static iButtonProtocolLocalId
 static bool ibutton_protocol_group_dallas_detect(
     iButtonProtocolGroupDallas* group,
     iButtonProtocolLocalId* id) {
-    uint8_t rom_data[IBUTTON_ONEWIRE_ROM_SIZE];
+    uint8_t rom_data[IBUTTON_BLANK_ROM_SIZE];
     OneWireHost* host = group->host;
 
     onewire_host_start(host);
@@ -128,16 +122,19 @@ static bool ibutton_protocol_group_dallas_detect(
     return true;
 }
 
-static void ibutton_protocol_group_dallas_read(
+static bool ibutton_protocol_group_dallas_read(
     iButtonProtocolGroupDallas* group,
     iButtonProtocolData* data,
     iButtonProtocolLocalId id) {
     furi_assert(id < iButtonProtocolDSMax);
+    const iButtonProtocolDallasBase* protocol = ibutton_protocols_dallas[id];
 
-    /* Considering any found 1-Wire device a success.
-     * It can be checked later with ibutton_key_is_valid(). */
-    ibutton_protocols_dallas[id]->read(group->host, data);
+    const bool complete = protocol->read(group->host, data);
     onewire_host_stop(group->host);
+
+    // A bad ROM is a read the app reports as a CRC error. A failure with a good one, or with the
+    // zeroes the data started as, means the key was lifted.
+    return complete || !protocol->is_valid(data);
 }
 
 static iButtonWriteTargetMask ibutton_protocol_group_dallas_get_write_targets(
@@ -160,7 +157,7 @@ static bool ibutton_protocol_group_dallas_write_id(
     // Requires every Dallas protocol to expose its ROM here, which the blank writers assume.
     iButtonEditableData rom;
     protocol->get_editable_data(&rom, data);
-    furi_check(rom.size == IBUTTON_ONEWIRE_ROM_SIZE);
+    furi_check(rom.size == IBUTTON_BLANK_ROM_SIZE);
 
     const iButtonWriteTargetRequest request = {
         .type = iButtonBlankKeyTypeDallas,
@@ -332,7 +329,7 @@ const iButtonProtocolGroupBase ibutton_protocol_group_dallas = {
     .get_name = (iButtonProtocolGroupGetStringFunc)ibutton_protocol_group_dallas_get_name,
 
     .detect = (iButtonProtocolGroupDetectFunc)ibutton_protocol_group_dallas_detect,
-    .read = (iButtonProtocolGroupApplyFunc)ibutton_protocol_group_dallas_read,
+    .read = (iButtonProtocolGroupReadFunc)ibutton_protocol_group_dallas_read,
     .get_write_targets =
         (iButtonProtocolGroupGetTargetsFunc)ibutton_protocol_group_dallas_get_write_targets,
     .write_id = (iButtonProtocolGroupWriteIdFunc)ibutton_protocol_group_dallas_write_id,

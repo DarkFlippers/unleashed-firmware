@@ -1,4 +1,4 @@
-#include "blank.h"
+#include "rw1990.h"
 
 #include <furi.h>
 #include <bit_lib/bit_lib.h>
@@ -11,7 +11,6 @@
 #define ARCTIC_BEAR_CMD_IDENTIFY  0xDD
 #define ARCTIC_BEAR_CMD_WRITE_ROM 0xA6
 #define ARCTIC_BEAR_CMD_COMMIT    0x4D
-#define ARCTIC_BEAR_CMD_READ_ROM  0x33
 
 #define ARCTIC_BEAR_COMMIT_MS 40 // the TMD-5S wait; nothing shorter was tried
 
@@ -60,22 +59,12 @@ static bool arctic_bear_write_rom(OneWireHost* host, const uint8_t* data, size_t
     return taken;
 }
 
-static bool arctic_bear_read_rom(OneWireHost* host, uint8_t* rom, size_t size) {
-    FURI_CRITICAL_ENTER();
-    const bool present = onewire_host_reset(host);
-    if(present) {
-        onewire_host_write(host, ARCTIC_BEAR_CMD_READ_ROM);
-        onewire_host_read_bytes(host, rom, size);
-    }
-    FURI_CRITICAL_EXIT();
-
-    return present;
-}
-
-static bool arctic_bear_write_dallas(
+static bool arctic_bear_write(
     OneWireHost* host,
+    iButtonBlankKeyType type,
     const uint8_t* data,
     const iButtonWriteTargetContext* write_ctx) {
+    UNUSED(type);
     UNUSED(write_ctx);
 
     onewire_host_set_timings_default(host);
@@ -86,7 +75,7 @@ static bool arctic_bear_write_dallas(
     furi_delay_ms(ARCTIC_BEAR_COMMIT_MS);
 
     uint8_t rom[IBUTTON_BLANK_ROM_SIZE];
-    if(!arctic_bear_read_rom(host, rom, sizeof(rom))) {
+    if(!rw1990_read_rom(host, rom, sizeof(rom))) {
         FURI_LOG_W(TAG, "No presence after the commit");
         return false;
     }
@@ -108,5 +97,5 @@ const iButtonBlank ibutton_blank_arctic_bear = {
     // Other blanks only get its identify query, which writes nothing
     .enabled_by_default = true,
     .identify = arctic_bear_identify,
-    .write = {[iButtonBlankKeyTypeDallas] = arctic_bear_write_dallas},
+    .write = {[iButtonBlankKeyTypeDallas] = arctic_bear_write},
 };

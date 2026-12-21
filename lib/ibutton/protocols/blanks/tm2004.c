@@ -43,10 +43,12 @@ static bool tm2004_write(OneWireHost* host, const uint8_t* data, size_t data_siz
     return i == data_size;
 }
 
-static bool tm2004_write_dallas(
+static bool tm2004_write_masked(
     OneWireHost* host,
+    iButtonBlankKeyType type,
     const uint8_t* data,
     const iButtonWriteTargetContext* write_ctx) {
+    UNUSED(type);
     UNUSED(write_ctx);
 
     FURI_CRITICAL_ENTER();
@@ -59,5 +61,5 @@ static bool tm2004_write_dallas(
 const iButtonBlank ibutton_blank_tm2004 = {
     .name = "TM2004",
     .enabled_by_default = true,
-    .write = {[iButtonBlankKeyTypeDallas] = tm2004_write_dallas},
+    .write = {[iButtonBlankKeyTypeDallas] = tm2004_write_masked},
 };

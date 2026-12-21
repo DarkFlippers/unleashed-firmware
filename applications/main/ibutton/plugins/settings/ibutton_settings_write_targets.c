@@ -8,6 +8,7 @@ static struct {
 } page;
 
 // Listed in this order, not the enum's, which saved masks pin: Arctic Bear sits with the RW1990s.
+// It is not the order of the attempts either: RW057CM is above TM01x, yet tried after it.
 static const iButtonWriteTarget ibutton_settings_write_targets_rows[] = {
     iButtonWriteTargetRW1990_1,
     iButtonWriteTargetRW1990_2,

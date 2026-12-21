@@ -30,6 +30,8 @@ bool ibutton_scene_rpc_on_event(void* context, SceneManagerEvent event) {
         if(event.event == iButtonCustomEventRpcLoadFile) {
             bool result = false;
 
+            // A load moves the data an emulation already running reads from
+            ibutton_worker_stop(ibutton->worker);
             if(ibutton_load_key(ibutton, false)) {
                 ibutton_rpc_start_emulation(ibutton);
                 result = true;

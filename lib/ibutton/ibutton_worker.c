@@ -17,6 +17,7 @@ typedef struct {
     iButtonMessageType type;
     union {
         iButtonKey* key;
+        bool confirm; /**< Stop only: release worker->stopped once idle */
     } data;
 } iButtonMessage;
 
@@ -29,6 +30,7 @@ iButtonWorker* ibutton_worker_alloc(iButtonProtocols* protocols) {
 
     worker->protocols = protocols;
     worker->messages = furi_message_queue_alloc(1, sizeof(iButtonMessage));
+    worker->stopped = furi_semaphore_alloc(1, 0);
 
     worker->mode_index = iButtonWorkerModeIdle;
     // Honouring the user's setting is opt-in, see ibutton_worker_set_write_targets().
@@ -136,15 +138,25 @@ void ibutton_worker_emulate_start(iButtonWorker* worker, iButtonKey* key) {
 void ibutton_worker_stop(iButtonWorker* worker) {
     furi_check(worker);
 
-    iButtonMessage message = {.type = iButtonMessageStop};
+    // The caller goes on to reset, load or free the key, so it must not get there while the worker
+    // still uses it. A callback, on the worker's own thread, cannot wait for itself.
+    const bool confirm = furi_thread_get_state(worker->thread) != FuriThreadStateStopped &&
+                         furi_thread_get_current_id() != furi_thread_get_id(worker->thread);
+
+    iButtonMessage message = {.type = iButtonMessageStop, .data.confirm = confirm};
 
     furi_check(
         furi_message_queue_put(worker->messages, &message, FuriWaitForever) == FuriStatusOk);
+
+    if(confirm) {
+        furi_check(furi_semaphore_acquire(worker->stopped, FuriWaitForever) == FuriStatusOk);
+    }
 }
 
 void ibutton_worker_free(iButtonWorker* worker) {
     furi_check(worker);
 
+    furi_semaphore_free(worker->stopped);
     furi_message_queue_free(worker->messages);
     furi_thread_free(worker->thread);
 
@@ -206,6 +218,7 @@ static int32_t ibutton_worker_thread(void* thread_context) {
             case iButtonMessageStop:
                 ibutton_worker_switch_mode(worker, iButtonWorkerModeIdle);
                 ibutton_worker_set_key_p(worker, NULL);
+                if(message.data.confirm) furi_semaphore_release(worker->stopped);
                 break;
             case iButtonMessageRead:
                 ibutton_worker_set_key_p(worker, message.data.key);

@@ -104,18 +104,20 @@ static void ibutton_protocols_comparator_callback(bool level, void* context) {
     read_context->last_dwt_value = current_dwt_value;
 }
 
-// Told each code the decoders recognise, with its data in group->heard; true stops the listening.
-typedef bool (
-    *iButtonMiscHeardCallback)(iButtonProtocolGroupMisc* group, ProtocolId id, void* context);
+typedef struct {
+    iButtonProtocolGroupMisc* group;
+    ProtocolId id;
+    const iButtonProtocolData* data;
+} iButtonMiscExpectedCode;
 
-// Feeds the line, as the comparator senses it, to the decoders for up to timeout_ms. Leaves the
-// iButton pin analog. Returns true if heard stopped it.
-static bool ibutton_protocol_group_misc_listen(
+// Feeds the line, as the comparator senses it, to the decoders for up to timeout_ms, or until the
+// expected code if one is given. Leaves the iButton pin analog, and the data of the last such code
+// in group->heard. Returns its protocol, or PROTOCOL_NO.
+static ProtocolId ibutton_protocol_group_misc_listen(
     iButtonProtocolGroupMisc* group,
     uint32_t timeout_ms,
-    iButtonMiscHeardCallback heard,
-    void* context) {
-    bool stopped = false;
+    const iButtonMiscExpectedCode* expected) {
+    ProtocolId heard_id = PROTOCOL_NO;
 
     protocol_dict_decoders_start(group->dict);
 
@@ -148,14 +150,14 @@ static bool ibutton_protocol_group_misc_listen(
 
             if(decoded_index == PROTOCOL_NO) continue;
 
-            protocol_dict_get_data(
-                group->dict,
-                decoded_index,
-                group->heard,
-                protocol_dict_get_data_size(group->dict, decoded_index));
+            const size_t size = protocol_dict_get_data_size(group->dict, decoded_index);
+            protocol_dict_get_data(group->dict, decoded_index, group->heard, size);
 
-            if(heard(group, decoded_index, context)) {
-                stopped = true;
+            if(!expected) {
+                heard_id = decoded_index; // goes on: a read keeps the last code of its window
+            } else if(
+                decoded_index == expected->id && memcmp(group->heard, expected->data, size) == 0) {
+                heard_id = decoded_index;
                 break;
             }
         }
@@ -167,64 +169,33 @@ static bool ibutton_protocol_group_misc_listen(
 
     furi_stream_buffer_free(read_context.stream);
 
-    return stopped;
-}
-
-// Never stops: a read keeps the last code it heard in its whole window
-static bool ibutton_protocol_group_misc_any_heard(
-    iButtonProtocolGroupMisc* group,
-    ProtocolId id,
-    void* context) {
-    UNUSED(group);
-    ProtocolId* last_id = context;
-    *last_id = id;
-
-    return false;
+    return heard_id;
 }
 
 static bool ibutton_protocol_group_misc_detect(
     iButtonProtocolGroupMisc* group,
     iButtonProtocolLocalId* id) {
-    ProtocolId last_id = PROTOCOL_NO;
-    ibutton_protocol_group_misc_listen(
-        group, IBUTTON_MISC_READ_TIMEOUT, ibutton_protocol_group_misc_any_heard, &last_id);
-    if(last_id == PROTOCOL_NO) return false;
+    const ProtocolId heard_id =
+        ibutton_protocol_group_misc_listen(group, IBUTTON_MISC_READ_TIMEOUT, NULL);
+    if(heard_id == PROTOCOL_NO) return false;
 
-    *id = last_id;
+    *id = heard_id;
     return true;
 }
 
-static void ibutton_protocol_group_misc_read(
+static bool ibutton_protocol_group_misc_read(
     iButtonProtocolGroupMisc* group,
     iButtonProtocolData* data,
     iButtonProtocolLocalId id) {
     memcpy(data, group->heard, protocol_dict_get_data_size(group->dict, id));
-}
-
-typedef struct {
-    iButtonProtocolGroupMisc* group;
-    ProtocolId id;
-    const iButtonProtocolData* data;
-} iButtonMiscExpectedCode;
-
-static bool ibutton_protocol_group_misc_expected_heard(
-    iButtonProtocolGroupMisc* group,
-    ProtocolId id,
-    void* context) {
-    const iButtonMiscExpectedCode* expected = context;
-
-    return id == expected->id &&
-           memcmp(group->heard, expected->data, protocol_dict_get_data_size(group->dict, id)) == 0;
+    return true;
 }
 
 static bool ibutton_protocol_group_misc_hears_code(void* context) {
-    iButtonMiscExpectedCode* expected = context;
+    const iButtonMiscExpectedCode* expected = context;
 
     const bool heard = ibutton_protocol_group_misc_listen(
-        expected->group,
-        IBUTTON_MISC_HEAR_TIMEOUT,
-        ibutton_protocol_group_misc_expected_heard,
-        expected);
+                           expected->group, IBUTTON_MISC_HEAR_TIMEOUT, expected) != PROTOCOL_NO;
     if(!heard) FURI_LOG_W(TAG, "Written, but its code not heard");
 
     return heard;
@@ -418,7 +389,7 @@ const iButtonProtocolGroupBase ibutton_protocol_group_misc = {
     .get_name = (iButtonProtocolGroupGetStringFunc)ibutton_protocol_group_misc_get_name,
 
     .detect = (iButtonProtocolGroupDetectFunc)ibutton_protocol_group_misc_detect,
-    .read = (iButtonProtocolGroupApplyFunc)ibutton_protocol_group_misc_read,
+    .read = (iButtonProtocolGroupReadFunc)ibutton_protocol_group_misc_read,
     .get_write_targets =
         (iButtonProtocolGroupGetTargetsFunc)ibutton_protocol_group_misc_get_write_targets,
     .write_id = (iButtonProtocolGroupWriteIdFunc)ibutton_protocol_group_misc_write_id,

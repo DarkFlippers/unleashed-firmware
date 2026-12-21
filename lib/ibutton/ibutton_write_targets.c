@@ -85,8 +85,15 @@ bool ibutton_write_targets_write(
     const iButtonWriteTargetContext* write_ctx) {
     furi_check(host);
     furi_check(request);
-    furi_check(request->type < iButtonBlankKeyTypeMax);
     furi_check(write_ctx);
+
+    // Checked for every target, not just those tried: a wrong request must not depend on the
+    // user's settings to show, or show only after a blank has been written
+    furi_check(!(request->targets & ~ibutton_write_targets_for_key_type(request->type)));
+    for(iButtonWriteTarget target = 0; target < iButtonWriteTargetMax; target++) {
+        if(!(request->targets & IBUTTON_WRITE_TARGET_BIT(target))) continue;
+        furi_check(!ibutton_blanks[target]->confirm_by_code || request->hears_code);
+    }
 
     // Nothing to try: return before touching the bus rather than starting it, waiting out
     // the settle and looping over an empty mask.
@@ -104,8 +111,6 @@ bool ibutton_write_targets_write(
         if(write_ctx->abort_cb && write_ctx->abort_cb(write_ctx->context)) break;
 
         const iButtonBlank* blank = ibutton_blanks[target];
-        const iButtonBlankWriter write = blank->write[request->type];
-        furi_check(write); // the protocol named a blank that cannot carry its keys
 
         // Before the announcement, so a type the blank rules out costs no repaint.
         if(blank->identify && !blank->identify(host)) continue;
@@ -114,10 +119,9 @@ bool ibutton_write_targets_write(
         // listener repaint before the attempt starts.
         if(write_ctx->target_cb) write_ctx->target_cb(target, write_ctx->context);
 
-        success = write(host, request->data, write_ctx);
+        success = blank->write[request->type](host, request->type, request->data, write_ctx);
 
         if(success && blank->confirm_by_code) {
-            furi_check(request->hears_code);
             success = request->hears_code(request->context);
             // Listening took the pin, which the next target needs back
             if(!success) onewire_host_start(host);

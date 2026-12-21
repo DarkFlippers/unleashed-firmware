@@ -8,6 +8,7 @@
  * 3. Add it to both tables in ibutton_write_targets.c, and to the settings page of the iButton
  *    app. The build fails until each lists it.
  * 4. If it takes Dallas keys, name it in the write_targets of the Dallas protocols it can carry.
+ * 5. Bump the API minor version, as the enum is public, and update the iButton unit tests.
  */
 
 #pragma once
@@ -22,6 +23,7 @@ extern "C" {
 
 /** The key a blank is written with, and the form its writer gets the data in. */
 typedef enum {
+    iButtonBlankKeyTypeNone, /**< No blank carries it; what an omitted field means */
     iButtonBlankKeyTypeDallas, /**< The IBUTTON_BLANK_ROM_SIZE ROM bytes */
     iButtonBlankKeyTypeCyfral, /**< The 2 code bytes, in key file order */
     iButtonBlankKeyTypeMetakom, /**< The 4 code bytes, in key file order */
@@ -31,20 +33,22 @@ typedef enum {
 
 /** Write a key and verify it.
  *
- * Called with the scheduler running: a writer masks only what its timing needs. Long writes poll
+ * Called with the scheduler running: a writer masks only what its timing needs. The host is started,
+ * but keeps the slot timings of the writer before, so set them. Long writes poll
  * write_ctx->abort_cb, which may be NULL.
  *
- * @return     true if the blank holds the key
+ * @return     true if the blank holds the key; for a confirm_by_code blank, if it took the write
  */
 typedef bool (*iButtonBlankWriter)(
     OneWireHost* host,
+    iButtonBlankKeyType type,
     const uint8_t* data,
     const iButtonWriteTargetContext* write_ctx);
 
 typedef struct {
     const char* name;
 
-    /** Tried when the user has expressed no preference. */
+    /** Tried when the user has expressed no preference, or did so before this type existed. */
     bool enabled_by_default;
 
     /** Ask the blank whether it is this type, without writing anything. A blank that says yes is
@@ -52,7 +56,8 @@ typedef struct {
     bool (*identify)(OneWireHost* host);
 
     /** The writer alone cannot tell this type from another one that takes the same write: only
-     * the blank sending the code proves it. */
+     * the blank sending the code proves it, so write must end by powering it up. For Cyfral and
+     * Metakom only: nothing listens for a Dallas key. */
     bool confirm_by_code;
 
     /** NULL for a key type this blank cannot carry. */

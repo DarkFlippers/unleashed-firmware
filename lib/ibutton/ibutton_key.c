@@ -12,7 +12,7 @@ struct iButtonKey {
 iButtonKey* ibutton_key_alloc(size_t data_size) {
     iButtonKey* key = malloc(sizeof(iButtonKey));
 
-    // Not used: apps pass whatever they think fits, down to less than the protocol they then set
+    // Not used: apps pass less than the protocol they then set needs, too
     UNUSED(data_size);
 
     key->protocol_id = iButtonProtocolIdInvalid;

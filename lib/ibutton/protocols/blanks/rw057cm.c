@@ -28,6 +28,7 @@
 // The DUBL 057-2.1's power-off. A woken blank restarts after 300 ms too; a written one rides out
 // 200 ms on its capacitor.
 #define RW057CM_POWER_OFF_MS  751
+#define RW057CM_ABORT_POLL_MS 50
 // It wakes if a 100-150 ms low ends 300-350 ms after its power-up, and not at 275 or 375 ms.
 // Earlier, resets only meet its code; later, it ignores the low. Together they end at 325 ms.
 #define RW057CM_WAKE_AFTER_MS 200
@@ -44,11 +45,21 @@ static void rw057cm_power_cycle(void) {
     furi_hal_ibutton_pin_write(true);
 }
 
-static bool rw057cm_wake(OneWireHost* host) {
+static bool rw057cm_wake(OneWireHost* host, const iButtonWriteTargetContext* write_ctx) {
     onewire_host_set_timings_default(host);
 
+    // Polled: with no blank on the reader this is most of the attempt
+    furi_hal_ibutton_pin_write(false);
+    for(uint32_t elapsed = 0; elapsed < RW057CM_POWER_OFF_MS; elapsed += RW057CM_ABORT_POLL_MS) {
+        if(write_ctx->abort_cb && write_ctx->abort_cb(write_ctx->context)) {
+            furi_hal_ibutton_pin_write(true);
+            return false;
+        }
+        furi_delay_ms(MIN(RW057CM_POWER_OFF_MS - elapsed, (uint32_t)RW057CM_ABORT_POLL_MS));
+    }
+
     // The window is timed from its power-up
-    rw057cm_power_cycle();
+    furi_hal_ibutton_pin_write(true);
     furi_delay_ms(RW057CM_WAKE_AFTER_MS);
 
     furi_hal_ibutton_pin_write(false);
@@ -99,16 +110,16 @@ void rw057cm_make_rom(
 static bool rw057cm_write(
     OneWireHost* host,
     iButtonBlankKeyType type,
-    const uint8_t* code,
+    const uint8_t* data,
     const iButtonWriteTargetContext* write_ctx) {
     uint8_t rom[IBUTTON_BLANK_ROM_SIZE];
-    rw057cm_make_rom(rom, type, code);
+    rw057cm_make_rom(rom, type, data);
 
-    if(!rw057cm_wake(host)) return false;
+    if(!rw057cm_wake(host, write_ctx)) return false;
     if(write_ctx->abort_cb && write_ctx->abort_cb(write_ctx->context)) return false;
 
     if(!rw057cm_holds(host, rom) &&
-       !rw1990_write_v1(host, rom, sizeof(rom), write_ctx->abort_cb, write_ctx->context)) {
+       !rw1990_write_v1(host, iButtonBlankKeyTypeDallas, rom, write_ctx)) {
         FURI_LOG_I(TAG, "Woken, but the write failed");
         return false;
     }
@@ -118,30 +129,16 @@ static bool rw057cm_write(
     return true;
 }
 
-static bool rw057cm_write_cyfral(
-    OneWireHost* host,
-    const uint8_t* data,
-    const iButtonWriteTargetContext* write_ctx) {
-    return rw057cm_write(host, iButtonBlankKeyTypeCyfral, data, write_ctx);
-}
-
-static bool rw057cm_write_metakom(
-    OneWireHost* host,
-    const uint8_t* data,
-    const iButtonWriteTargetContext* write_ctx) {
-    return rw057cm_write(host, iButtonBlankKeyTypeMetakom, data, write_ctx);
-}
-
 const iButtonBlank ibutton_blank_rw057cm = {
     .name = "RW057CM",
-    // A plain RW1990.1 on the reader gets recoded with the key's Dallas ROM, and the write still
-    // reports failure
+    // On despite its cost: a plain RW1990.1 on the reader takes this ROM in place of its own, and
+    // the write still reports failure
     .enabled_by_default = true,
     // Any blank that takes an RW1990.1 write takes the ROM, but only this one then sends the code
     .confirm_by_code = true,
     .write =
         {
-            [iButtonBlankKeyTypeCyfral] = rw057cm_write_cyfral,
-            [iButtonBlankKeyTypeMetakom] = rw057cm_write_metakom,
+            [iButtonBlankKeyTypeCyfral] = rw057cm_write,
+            [iButtonBlankKeyTypeMetakom] = rw057cm_write,
         },
 };

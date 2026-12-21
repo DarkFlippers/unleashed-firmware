@@ -71,6 +71,7 @@ static uint32_t tm01x_frame_code(iButtonBlankKeyType type, const uint8_t* data) 
         return bit_lib_reverse_32_fast(protocol_cyfral_encode(code));
     }
 
+    furi_check(type == iButtonBlankKeyTypeMetakom);
     uint32_t code;
     memcpy(&code, data, sizeof(code));
     return code;
@@ -82,7 +83,7 @@ void tm01x_make_image(
     const uint8_t* data) {
     furi_check(type < iButtonBlankKeyTypeMax);
     const uint8_t prefix = tm01x_frames[type].frame_prefix;
-    furi_check(prefix); // a Dallas ID has no frame
+    furi_check(prefix); // only Cyfral and Metakom have a frame
     const uint32_t code = tm01x_frame_code(type, data);
 
     rom[0] = (uint8_t)(((prefix & 0x0F) << 4) | (code >> 28));
@@ -216,40 +217,17 @@ static bool tm01x_write_rom(OneWireHost* host, const uint8_t* data, size_t data_
     return tm01x_read_and_verify_dallas(host, data, data_size);
 }
 
-static bool tm01x_write_dallas(
+static bool tm01x_write(
     OneWireHost* host,
+    iButtonBlankKeyType type,
     const uint8_t* data,
     const iButtonWriteTargetContext* write_ctx) {
     UNUSED(write_ctx);
 
     FURI_CRITICAL_ENTER();
-    const bool success = tm01x_write_rom(host, data, IBUTTON_BLANK_ROM_SIZE);
-    FURI_CRITICAL_EXIT();
-
-    return success;
-}
-
-static bool tm01x_write_cyfral(
-    OneWireHost* host,
-    const uint8_t* data,
-    const iButtonWriteTargetContext* write_ctx) {
-    UNUSED(write_ctx);
-
-    FURI_CRITICAL_ENTER();
-    const bool success = tm01x_write_frame(host, iButtonBlankKeyTypeCyfral, data);
-    FURI_CRITICAL_EXIT();
-
-    return success;
-}
-
-static bool tm01x_write_metakom(
-    OneWireHost* host,
-    const uint8_t* data,
-    const iButtonWriteTargetContext* write_ctx) {
-    UNUSED(write_ctx);
-
-    FURI_CRITICAL_ENTER();
-    const bool success = tm01x_write_frame(host, iButtonBlankKeyTypeMetakom, data);
+    const bool success = (type == iButtonBlankKeyTypeDallas) ?
+                             tm01x_write_rom(host, data, IBUTTON_BLANK_ROM_SIZE) :
+                             tm01x_write_frame(host, type, data);
     FURI_CRITICAL_EXIT();
 
     return success;
@@ -260,8 +238,8 @@ const iButtonBlank ibutton_blank_tm01x = {
     .enabled_by_default = true,
     .write =
         {
-            [iButtonBlankKeyTypeDallas] = tm01x_write_dallas,
-            [iButtonBlankKeyTypeCyfral] = tm01x_write_cyfral,
-            [iButtonBlankKeyTypeMetakom] = tm01x_write_metakom,
+            [iButtonBlankKeyTypeDallas] = tm01x_write,
+            [iButtonBlankKeyTypeCyfral] = tm01x_write,
+            [iButtonBlankKeyTypeMetakom] = tm01x_write,
         },
 };

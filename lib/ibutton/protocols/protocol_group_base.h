@@ -64,10 +64,16 @@ typedef bool (*iButtonProtocolGroupGetIdFunc)(
 /**
  * Look for a key on the reader and tell its protocol.
  *
- * Once it returns true, read() must follow: it takes the data, into a buffer of the size the
+ * Once it returns true, read() must follow: it takes the data, into a zeroed buffer of the size the
  * protocol needs, and leaves the reader idle.
  */
 typedef bool (*iButtonProtocolGroupDetectFunc)(iButtonProtocolGroupData*, iButtonProtocolLocalId*);
+
+/** False if the key was gone before it was read; data it sent with an error still counts as read. */
+typedef bool (*iButtonProtocolGroupReadFunc)(
+    iButtonProtocolGroupData*,
+    iButtonProtocolData*,
+    iButtonProtocolLocalId);
 
 typedef bool (*iButtonProtocolGroupWriteFunc)(
     iButtonProtocolGroupData*,
@@ -110,7 +116,7 @@ typedef struct {
     iButtonProtocolGroupGetStringFunc get_name;
 
     iButtonProtocolGroupDetectFunc detect;
-    iButtonProtocolGroupApplyFunc read;
+    iButtonProtocolGroupReadFunc read;
     iButtonProtocolGroupGetTargetsFunc get_write_targets;
 
     iButtonProtocolGroupWriteIdFunc write_id;

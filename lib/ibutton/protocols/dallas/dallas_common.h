@@ -74,7 +74,7 @@ bool dallas_common_copy_scratchpad(
 /* Masks the scheduler itself, for a few bytes at a time */
 bool dallas_common_read_mem(OneWireHost* host, uint16_t address, uint8_t* data, size_t data_size);
 
-/* Combined operations, masking the scheduler themselves for one page at a time */
+/* Combined operations, masking the scheduler themselves for one transaction at a time */
 bool dallas_common_write_mem(
     OneWireHost* host,
     uint32_t timeout_us,

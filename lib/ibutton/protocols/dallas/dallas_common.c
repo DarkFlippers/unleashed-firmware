@@ -111,6 +111,49 @@ bool dallas_common_read_mem(OneWireHost* host, uint16_t address, uint8_t* data, 
     return true;
 }
 
+// A write goes page by page, each step a transaction of its own: the scheduler runs in between
+static bool dallas_common_select_page_device(OneWireHost* host) {
+    return onewire_host_reset(host) && dallas_common_skip_rom(host);
+}
+
+static bool dallas_common_read_page_scratchpad(
+    OneWireHost* host,
+    DallasCommonAddressRegs* regs,
+    uint8_t* scratch,
+    size_t size) {
+    FURI_CRITICAL_ENTER();
+    const bool success = dallas_common_select_page_device(host) &&
+                         dallas_common_read_scratchpad(host, regs, scratch, size);
+    FURI_CRITICAL_EXIT();
+
+    return success;
+}
+
+static bool dallas_common_write_page_scratchpad(
+    OneWireHost* host,
+    uint16_t address,
+    const uint8_t* data,
+    size_t size) {
+    FURI_CRITICAL_ENTER();
+    const bool success = dallas_common_select_page_device(host) &&
+                         dallas_common_write_scratchpad(host, address, data, size);
+    FURI_CRITICAL_EXIT();
+
+    return success;
+}
+
+static bool dallas_common_copy_page_scratchpad(
+    OneWireHost* host,
+    const DallasCommonAddressRegs* regs,
+    uint32_t timeout_us) {
+    FURI_CRITICAL_ENTER();
+    const bool success = dallas_common_select_page_device(host) &&
+                         dallas_common_copy_scratchpad(host, regs, timeout_us);
+    FURI_CRITICAL_EXIT();
+
+    return success;
+}
+
 static bool dallas_common_write_page(
     OneWireHost* host,
     uint32_t timeout_us,
@@ -120,30 +163,15 @@ static bool dallas_common_write_page(
     size_t page_size) {
     DallasCommonAddressRegs regs;
 
-    // Write scratchpad with the page value
-    if(!onewire_host_reset(host)) return false;
-    if(!dallas_common_skip_rom(host)) return false;
-    if(!dallas_common_write_scratchpad(host, address, data, page_size)) return false;
-
-    // Read back the scratchpad contents and address registers
-    if(!onewire_host_reset(host)) return false;
-    if(!dallas_common_skip_rom(host)) return false;
-    if(!dallas_common_read_scratchpad(host, &regs, scratch, page_size)) return false;
-
-    // Verify scratchpad contents
+    // Verify the scratchpad before it is written to internal memory
+    if(!dallas_common_write_page_scratchpad(host, address, data, page_size)) return false;
+    if(!dallas_common_read_page_scratchpad(host, &regs, scratch, page_size)) return false;
     if(memcmp(data, scratch, page_size) != 0) return false;
 
-    // Write scratchpad to internal memory
-    if(!onewire_host_reset(host)) return false;
-    if(!dallas_common_skip_rom(host)) return false;
-    if(!dallas_common_copy_scratchpad(host, &regs, timeout_us)) return false;
+    if(!dallas_common_copy_page_scratchpad(host, &regs, timeout_us)) return false;
 
-    // Read back the address registers again
-    if(!onewire_host_reset(host)) return false;
-    if(!dallas_common_skip_rom(host)) return false;
-    if(!dallas_common_read_scratchpad(host, &regs, scratch, 0)) return false;
-
-    // Check if AA flag is set
+    // The AA flag tells that the copy was made
+    if(!dallas_common_read_page_scratchpad(host, &regs, scratch, 0)) return false;
     return regs.fields.status & DALLAS_COMMON_STATUS_FLAG_AA;
 }
 
@@ -160,10 +188,7 @@ bool dallas_common_write_mem(
     bool success = true;
 
     for(size_t i = 0; i < data_size && success; i += page_size) {
-        // Masked a page at a time, so the scheduler runs in between
-        FURI_CRITICAL_ENTER();
         success = dallas_common_write_page(host, timeout_us, i, data + i, scratch, page_size);
-        FURI_CRITICAL_EXIT();
     }
 
     free(scratch);

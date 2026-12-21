@@ -1,6 +1,5 @@
 #include <furi.h>
 #include <furi_hal.h>
-#include <bit_lib/bit_lib.h>
 
 #include "protocol_cyfral.h"
 

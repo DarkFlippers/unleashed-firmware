@@ -1,5 +1,4 @@
 #include "rw1990.h"
-#include "blank.h"
 
 #include <furi.h>
 #include <bit_lib/bit_lib.h>
@@ -16,8 +15,6 @@
 #define RW1990_2_CMD_WRITE_ROM         0xD5
 
 #define DS1990_CMD_READ_ROM 0x33
-
-#define RW1990_ROM_SIZE_MAX 8U
 
 #define RW1990_UNLOCK_US      5000
 #define RW1990_BIT_PROGRAM_US 5000
@@ -53,7 +50,7 @@ static bool rw1990_v1_write_bit_watched(OneWireHost* host, bool bit, uint32_t wa
 }
 
 bool rw1990_read_rom(OneWireHost* host, uint8_t* rom, size_t size) {
-    furi_check(size <= RW1990_ROM_SIZE_MAX);
+    furi_check(size <= IBUTTON_BLANK_ROM_SIZE);
 
     FURI_CRITICAL_ENTER();
 
@@ -69,7 +66,7 @@ bool rw1990_read_rom(OneWireHost* host, uint8_t* rom, size_t size) {
 }
 
 static bool rw1990_read_and_compare(OneWireHost* host, const uint8_t* data, size_t data_size) {
-    uint8_t rom[RW1990_ROM_SIZE_MAX];
+    uint8_t rom[IBUTTON_BLANK_ROM_SIZE];
 
     return rw1990_read_rom(host, rom, data_size) && memcmp(rom, data, data_size) == 0;
 }
@@ -134,8 +131,8 @@ static size_t rw1990_bits_to_change(const uint8_t* rom, const uint8_t* data, siz
     return bits;
 }
 
-static bool rw1990_aborted(Rw1990AbortCallback abort_cb, void* context) {
-    return abort_cb && abort_cb(context);
+static bool rw1990_aborted(const iButtonWriteTargetContext* write_ctx) {
+    return write_ctx->abort_cb && write_ctx->abort_cb(write_ctx->context);
 }
 
 // The blank takes every bit in order; only those `rom` lacks get the long rest.
@@ -145,8 +142,7 @@ static bool rw1990_low_power_pass(
     const uint8_t* data,
     const uint8_t* rom,
     size_t data_size,
-    Rw1990AbortCallback abort_cb,
-    void* context) {
+    const iButtonWriteTargetContext* write_ctx) {
     rw1990_masked(host, rw1990_v1_unlock);
     furi_delay_ms(RW1990_UNLOCK_US / 1000);
 
@@ -166,7 +162,7 @@ static bool rw1990_low_power_pass(
                 furi_delay_us(RW1990_LOW_POWER_KEPT_BIT_US);
             }
 
-            if(rw1990_aborted(abort_cb, context)) return false;
+            if(rw1990_aborted(write_ctx)) return false;
         }
     }
 
@@ -185,9 +181,8 @@ static bool rw1990_write_v1_low_power(
     OneWireHost* host,
     const uint8_t* data,
     size_t data_size,
-    Rw1990AbortCallback abort_cb,
-    void* context) {
-    uint8_t rom[RW1990_ROM_SIZE_MAX];
+    const iButtonWriteTargetContext* write_ctx) {
+    uint8_t rom[IBUTTON_BLANK_ROM_SIZE];
     size_t left = SIZE_MAX;
     size_t fewest_left = SIZE_MAX;
     uint8_t stalled = 0;
@@ -206,7 +201,7 @@ static bool rw1990_write_v1_low_power(
         // Done even if the last pass reset before its lock: these blanks take the lock, sent
         // without a reset, as ROM data
         if(left == 0) break;
-        if(pass >= RW1990_LOW_POWER_PASSES_MAX || rw1990_aborted(abort_cb, context)) break;
+        if(pass >= RW1990_LOW_POWER_PASSES_MAX || rw1990_aborted(write_ctx)) break;
 
         if(left < fewest_left) {
             fewest_left = left;
@@ -217,7 +212,7 @@ static bool rw1990_write_v1_low_power(
             break;
         }
 
-        blank_reset = !rw1990_low_power_pass(host, data, rom, data_size, abort_cb, context);
+        blank_reset = !rw1990_low_power_pass(host, data, rom, data_size, write_ctx);
     }
 
     onewire_host_set_timings_default(host);
@@ -229,21 +224,22 @@ static bool rw1990_write_v1_low_power(
 
 bool rw1990_write_v1(
     OneWireHost* host,
+    iButtonBlankKeyType type,
     const uint8_t* data,
-    size_t data_size,
-    Rw1990AbortCallback abort_cb,
-    void* context) {
+    const iButtonWriteTargetContext* write_ctx) {
+    UNUSED(type);
+
     FURI_CRITICAL_ENTER();
 
-    const bool written = rw1990_write_v1_standard(host, data, data_size);
+    const bool written = rw1990_write_v1_standard(host, data, IBUTTON_BLANK_ROM_SIZE);
     // TODO FL-3528: Better error handling
-    const bool success = written && rw1990_read_and_compare(host, data, data_size);
+    const bool success = written && rw1990_read_and_compare(host, data, IBUTTON_BLANK_ROM_SIZE);
 
     FURI_CRITICAL_EXIT();
 
     if(written) return success;
 
-    return rw1990_write_v1_low_power(host, data, data_size, abort_cb, context);
+    return rw1990_write_v1_low_power(host, data, IBUTTON_BLANK_ROM_SIZE, write_ctx);
 }
 
 static bool rw1990_write_v2(OneWireHost* host, const uint8_t* data, size_t data_size) {
@@ -276,18 +272,12 @@ static bool rw1990_write_v2(OneWireHost* host, const uint8_t* data, size_t data_
     return rw1990_read_and_compare(host, data, data_size);
 }
 
-static bool rw1990_1_write_dallas(
+static bool rw1990_2_write(
     OneWireHost* host,
+    iButtonBlankKeyType type,
     const uint8_t* data,
     const iButtonWriteTargetContext* write_ctx) {
-    return rw1990_write_v1(
-        host, data, IBUTTON_BLANK_ROM_SIZE, write_ctx->abort_cb, write_ctx->context);
-}
-
-static bool rw1990_2_write_dallas(
-    OneWireHost* host,
-    const uint8_t* data,
-    const iButtonWriteTargetContext* write_ctx) {
+    UNUSED(type);
     UNUSED(write_ctx);
 
     FURI_CRITICAL_ENTER();
@@ -300,11 +290,11 @@ static bool rw1990_2_write_dallas(
 const iButtonBlank ibutton_blank_rw1990_1 = {
     .name = "RW1990.1",
     .enabled_by_default = true,
-    .write = {[iButtonBlankKeyTypeDallas] = rw1990_1_write_dallas},
+    .write = {[iButtonBlankKeyTypeDallas] = rw1990_write_v1},
 };
 
 const iButtonBlank ibutton_blank_rw1990_2 = {
     .name = "RW1990.2",
     .enabled_by_default = true,
-    .write = {[iButtonBlankKeyTypeDallas] = rw1990_2_write_dallas},
+    .write = {[iButtonBlankKeyTypeDallas] = rw1990_2_write},
 };

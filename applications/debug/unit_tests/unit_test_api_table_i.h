@@ -9,7 +9,7 @@
 #include <task.h>
 
 #include <ibutton/ibutton_key_i.h>
-#include <ibutton/ibutton_protocols_i.h>
+#include <ibutton/ibutton_protocols.h>
 #include <ibutton/ibutton_write_targets_i.h>
 #include <ibutton/protocols/blanks/rw057cm.h>
 #include <ibutton/protocols/blanks/tm01x.h>
@@ -40,9 +40,13 @@ static constexpr auto unit_tests_api_table = sort(create_array_t<sym_entry>(
     API_METHOD(hitags_selftest, const char*, ()),
     API_METHOD(ibutton_key_get_protocol_data, iButtonProtocolData*, (const iButtonKey*)),
     API_METHOD(ibutton_key_get_protocol_data_size, size_t, (const iButtonKey*)),
-    API_METHOD(ibutton_protocols_get_data_size, size_t, (iButtonProtocolId)),
     API_METHOD(ibutton_write_targets_default, iButtonWriteTargetMask, ()),
     API_METHOD(ibutton_write_target_by_order, iButtonWriteTarget, (size_t)),
+    API_METHOD(ibutton_write_targets_for_key_type, iButtonWriteTargetMask, (iButtonBlankKeyType)),
+    API_METHOD(
+        ibutton_protocols_write_id_targets,
+        bool,
+        (iButtonProtocols*, iButtonKey*, const iButtonWriteTargetContext*)),
     API_METHOD(tm01x_make_image, void, (uint8_t*, iButtonBlankKeyType, const uint8_t*)),
     API_METHOD(rw057cm_make_rom, void, (uint8_t*, iButtonBlankKeyType, const uint8_t*)),
     API_VARIABLE(ibutton_protocols_misc_dict, const ProtocolBase* const*),

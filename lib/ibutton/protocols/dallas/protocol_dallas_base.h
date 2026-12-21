@@ -27,8 +27,8 @@ typedef struct {
     const char* manufacturer;
     const char* name;
 
-    /** read and write_copy are called with the scheduler running: each masks only what is on
-     * the bus at a time. */
+    /** read and write_copy are called with the scheduler running: each masks what its timing
+     * needs. */
     iButtonProtocolDallasReadWriteFunc read;
     iButtonProtocolDallasReadWriteFunc write_copy;
     iButtonProtocolDallasEmulateFunc emulate;

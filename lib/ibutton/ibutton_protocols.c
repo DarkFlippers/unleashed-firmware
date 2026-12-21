@@ -158,10 +158,11 @@ bool ibutton_protocols_read(iButtonProtocols* protocols, iButtonKey* key) {
 
         iButtonProtocolLocalId id;
         if(base->detect(group, &id)) {
-            // Sizes the data for read()
+            // Reset first, so nothing of the key held before can pass for the one on the reader
+            ibutton_key_reset(key);
             ibutton_key_set_protocol_id(key, id + offset);
-            base->read(group, ibutton_key_get_protocol_data(key), id);
-            return true;
+            if(base->read(group, ibutton_key_get_protocol_data(key), id)) return true;
+            break;
         }
         offset += base->protocol_count;
     }

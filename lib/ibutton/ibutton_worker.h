@@ -131,6 +131,9 @@ void ibutton_worker_emulate_start(iButtonWorker* worker, iButtonKey* key);
 
 /**
  * Stop all modes
+ *
+ * Returns once the worker no longer uses the key: a read or a write attempt under way is finished
+ * first. Called from a worker callback, it returns at once.
  * @param worker 
  */
 void ibutton_worker_stop(iButtonWorker* worker);

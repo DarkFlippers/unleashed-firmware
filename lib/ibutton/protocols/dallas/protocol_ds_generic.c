@@ -52,7 +52,14 @@ const iButtonProtocolDallasBase ibutton_protocol_ds_generic = {
 
 bool ds_generic_read(OneWireHost* host, iButtonProtocolData* protocol_data) {
     DallasGenericProtocolData* data = protocol_data;
-    return dallas_common_reset_and_read_rom(host, &data->rom_data);
+
+    // Its CRC is not checked, as in ds_generic_is_data_valid(): only a missing device fails a read
+    FURI_CRITICAL_ENTER();
+    const bool present = onewire_host_reset(host);
+    if(present) dallas_common_read_rom(host, &data->rom_data);
+    FURI_CRITICAL_EXIT();
+
+    return present;
 }
 
 static bool ds_generic_reset_callback(bool is_short, void* context) {
