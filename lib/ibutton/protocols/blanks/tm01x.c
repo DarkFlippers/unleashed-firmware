@@ -217,7 +217,7 @@ static bool tm01x_write_rom(OneWireHost* host, const uint8_t* data, size_t data_
     return tm01x_read_and_verify_dallas(host, data, data_size);
 }
 
-static bool tm01x_write(
+static iButtonBlankWriteResult tm01x_write(
     OneWireHost* host,
     iButtonBlankKeyType type,
     const uint8_t* data,
@@ -230,7 +230,7 @@ static bool tm01x_write(
                              tm01x_write_frame(host, type, data);
     FURI_CRITICAL_EXIT();
 
-    return success;
+    return success ? iButtonBlankWriteDone : iButtonBlankWriteFailed;
 }
 
 const iButtonBlank ibutton_blank_tm01x = {

@@ -22,10 +22,16 @@
 
 // The low-power write, measured on one blank that resets during the standard one
 #define RW1990_LOW_POWER_REST_MS     25 // after a changed bit or a reset; 15 ms left more bits
+// Doubled up to the max while the blank is silent: ours answers after the first rest, but one
+// user's (#1143) mostly did not. How long that one needs is not measured.
+#define RW1990_LOW_POWER_REST_MAX_MS 200
 #define RW1990_LOW_POWER_KEPT_BIT_US 1000 // 1 ms was enough after a bit the blank already holds
 #define RW1990_LOW_POWER_WATCH_US    200 // its reset pulse: low 41-49 us after release, ~138 us
 #define RW1990_LOW_POWER_PASSES_MAX  32 // a 50-bit rewrite took 6-18
 #define RW1990_LOW_POWER_STALLED_MAX 8 // 2x the worst seen: one bit took 4 passes
+// With this few bits left, a pass that changes none is common on such a blank. A guess: our blank
+// took about 3 in 10 bits a pass.
+#define RW1990_LOW_POWER_FEW_BITS    8
 
 typedef void (*Rw1990Transaction)(OneWireHost* host);
 
@@ -168,43 +174,80 @@ static bool rw1990_low_power_pass(
     return true;
 }
 
+// Read the ROM between passes. A blank that reset, or does not answer, gets growing rests to
+// recharge. False if it stays silent (~0.4 s), as a lifted one does, or the write was aborted.
+static bool rw1990_low_power_read(
+    OneWireHost* host,
+    uint8_t* rom,
+    size_t size,
+    bool blank_reset,
+    const iButtonWriteTargetContext* write_ctx) {
+    if(!blank_reset && rw1990_read_rom(host, rom, size)) return true;
+
+    for(uint32_t rest = RW1990_LOW_POWER_REST_MS; rest <= RW1990_LOW_POWER_REST_MAX_MS;
+        rest *= 2) {
+        if(!ibutton_blank_write_delay(write_ctx, rest)) return false;
+        if(rw1990_read_rom(host, rom, size)) return true;
+    }
+
+    return false;
+}
+
 // Some RW1990.1-compatible blanks draw more while programming a bit than the pull-up feeds
 // them, and the bus is their only supply. A standard write-0 slot after a bit that changed
 // browns them out: they reset mid-write. They tolerate a shorter write-0 slot and a rest after
 // each changed bit, yet still leave bits unwritten, so this rewrites what differs pass after
 // pass. The scheduler runs between transactions.
-static bool rw1990_write_v1_low_power(
+static iButtonBlankWriteResult rw1990_write_v1_low_power(
     OneWireHost* host,
     const uint8_t* data,
     size_t data_size,
     const iButtonWriteTargetContext* write_ctx) {
     uint8_t rom[IBUTTON_BLANK_ROM_SIZE];
-    size_t left = SIZE_MAX;
+    size_t left = SIZE_MAX; // until the blank is first read
+    size_t first_left = SIZE_MAX;
     size_t fewest_left = SIZE_MAX;
     uint8_t stalled = 0;
     uint8_t pass = 0;
     bool blank_reset = true;
+    const char* stop;
 
     onewire_host_set_timings_short_write_0(host);
 
-    // Reads the blank before each pass and after the last, so the result is never a pass old
+    // Reads the blank before each pass and after the last, so only an abort can miss the last one
     for(;; ++pass) {
-        // Let the blank recharge after a reset before reading it
-        if(blank_reset) furi_delay_ms(RW1990_LOW_POWER_REST_MS);
-        if(!rw1990_read_rom(host, rom, data_size)) break;
+        if(!rw1990_low_power_read(host, rom, data_size, blank_reset, write_ctx)) {
+            stop = ibutton_blank_write_aborted(write_ctx) ? "aborted" : "no answer";
+            break;
+        }
 
         left = rw1990_bits_to_change(rom, data, data_size);
+        if(pass == 0) first_left = left;
+
         // Done even if the last pass reset before its lock: these blanks take the lock, sent
         // without a reset, as ROM data
-        if(left == 0) break;
-        if(pass >= RW1990_LOW_POWER_PASSES_MAX || ibutton_blank_write_aborted(write_ctx)) break;
+        if(left == 0) {
+            stop = "done";
+            break;
+        }
+        if(ibutton_blank_write_aborted(write_ctx)) {
+            stop = "aborted";
+            break;
+        }
+        if(pass >= RW1990_LOW_POWER_PASSES_MAX) {
+            stop = "pass limit";
+            break;
+        }
 
         if(left < fewest_left) {
             fewest_left = left;
             stalled = 0;
-        } else if((pass == 1 && !blank_reset) || ++stalled >= RW1990_LOW_POWER_STALLED_MAX) {
+        } else if(
+            (pass == 1 && !blank_reset && left > RW1990_LOW_POWER_FEW_BITS) ||
+            ++stalled >= RW1990_LOW_POWER_STALLED_MAX) {
             // A first pass that changed nothing without a reset: a key touched to the reader
             // mid-write faked the reset, so let the next blank type try
+            stop = "stalled";
             break;
         }
 
@@ -213,12 +256,20 @@ static bool rw1990_write_v1_low_power(
 
     onewire_host_set_timings_default(host);
 
-    FURI_LOG_I(TAG, "Low-power write: %u passes, %d bits left", pass, (int)left);
+    if(left == SIZE_MAX) {
+        FURI_LOG_I(TAG, "Low-power write: %s before the first pass", stop);
+    } else {
+        FURI_LOG_I(
+            TAG, "Low-power write: %s, %u passes, %u bits left", stop, pass, (unsigned)left);
+    }
 
-    return left == 0;
+    if(left == 0) return iButtonBlankWriteDone;
+
+    // No other blank type takes these bits, so its writer could only undo them
+    return fewest_left < first_left ? iButtonBlankWriteUnfinished : iButtonBlankWriteFailed;
 }
 
-bool rw1990_write_v1(
+iButtonBlankWriteResult rw1990_write_v1(
     OneWireHost* host,
     iButtonBlankKeyType type,
     const uint8_t* data,
@@ -233,7 +284,7 @@ bool rw1990_write_v1(
 
     FURI_CRITICAL_EXIT();
 
-    if(written) return success;
+    if(written) return success ? iButtonBlankWriteDone : iButtonBlankWriteFailed;
 
     return rw1990_write_v1_low_power(host, data, IBUTTON_BLANK_ROM_SIZE, write_ctx);
 }
@@ -268,7 +319,7 @@ static bool rw1990_write_v2(OneWireHost* host, const uint8_t* data, size_t data_
     return rw1990_read_and_compare(host, data, data_size);
 }
 
-static bool rw1990_2_write(
+static iButtonBlankWriteResult rw1990_2_write(
     OneWireHost* host,
     iButtonBlankKeyType type,
     const uint8_t* data,
@@ -280,7 +331,7 @@ static bool rw1990_2_write(
     const bool success = rw1990_write_v2(host, data, IBUTTON_BLANK_ROM_SIZE);
     FURI_CRITICAL_EXIT();
 
-    return success;
+    return success ? iButtonBlankWriteDone : iButtonBlankWriteFailed;
 }
 
 const iButtonBlank ibutton_blank_rw1990_1 = {

@@ -28,7 +28,6 @@
 // The DUBL 057-2.1's power-off. A woken blank restarts after 300 ms too; a written one rides out
 // 200 ms on its capacitor.
 #define RW057CM_POWER_OFF_MS  751
-#define RW057CM_ABORT_POLL_MS 50
 // It wakes if a 100-150 ms low ends 300-350 ms after its power-up, and not at 275 or 375 ms.
 // Earlier, resets only meet its code; later, it ignores the low. Together they end at 325 ms.
 #define RW057CM_WAKE_AFTER_MS 200
@@ -41,18 +40,11 @@
 // OneWireHost cannot hold the line low for milliseconds, so the long lows drive the iButton pin
 // False if the write was aborted meanwhile: this is most of an attempt, so it polls
 static bool rw057cm_power_cycle(const iButtonWriteTargetContext* write_ctx) {
-    bool aborted = false;
-
     furi_hal_ibutton_pin_write(false);
-    for(uint32_t left = RW057CM_POWER_OFF_MS; left && !aborted;) {
-        const uint32_t wait = MIN(left, (uint32_t)RW057CM_ABORT_POLL_MS);
-        furi_delay_ms(wait);
-        left -= wait;
-        aborted = ibutton_blank_write_aborted(write_ctx);
-    }
+    const bool completed = ibutton_blank_write_delay(write_ctx, RW057CM_POWER_OFF_MS);
     furi_hal_ibutton_pin_write(true);
 
-    return !aborted;
+    return completed;
 }
 
 static bool rw057cm_wake(OneWireHost* host, const iButtonWriteTargetContext* write_ctx) {
@@ -107,7 +99,7 @@ void rw057cm_make_rom(
     rom[IBUTTON_BLANK_ROM_SIZE - 1] = maxim_crc8(rom, IBUTTON_BLANK_ROM_SIZE - 1, MAXIM_CRC8_INIT);
 }
 
-static bool rw057cm_write(
+static iButtonBlankWriteResult rw057cm_write(
     OneWireHost* host,
     iButtonBlankKeyType type,
     const uint8_t* data,
@@ -115,16 +107,19 @@ static bool rw057cm_write(
     uint8_t rom[IBUTTON_BLANK_ROM_SIZE];
     rw057cm_make_rom(rom, type, data);
 
-    if(!rw057cm_wake(host, write_ctx)) return false;
-    if(ibutton_blank_write_aborted(write_ctx)) return false;
+    if(!rw057cm_wake(host, write_ctx)) return iButtonBlankWriteFailed;
+    if(ibutton_blank_write_aborted(write_ctx)) return iButtonBlankWriteFailed;
 
-    if(!rw057cm_holds(host, rom) &&
-       !rw1990_write_v1(host, iButtonBlankKeyTypeDallas, rom, write_ctx)) {
-        FURI_LOG_I(TAG, "Woken, but the write failed");
-        return false;
+    if(!rw057cm_holds(host, rom)) {
+        const iButtonBlankWriteResult result =
+            rw1990_write_v1(host, iButtonBlankKeyTypeDallas, rom, write_ctx);
+        if(result != iButtonBlankWriteDone) {
+            FURI_LOG_I(TAG, "Woken, but the write failed");
+            return result;
+        }
     }
 
-    return rw057cm_power_cycle(write_ctx);
+    return rw057cm_power_cycle(write_ctx) ? iButtonBlankWriteDone : iButtonBlankWriteFailed;
 }
 
 const iButtonBlank ibutton_blank_rw057cm = {

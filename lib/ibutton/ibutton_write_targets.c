@@ -119,7 +119,9 @@ bool ibutton_write_targets_write(
         // listener repaint before the attempt starts.
         if(write_ctx->target_cb) write_ctx->target_cb(target, write_ctx->context);
 
-        success = blank->write[request->type](host, request->type, request->data, write_ctx);
+        const iButtonBlankWriteResult result =
+            blank->write[request->type](host, request->type, request->data, write_ctx);
+        success = result == iButtonBlankWriteDone;
 
         if(success && blank->confirm_by_code) {
             success = request->hears_code(request->context);
@@ -128,7 +130,7 @@ bool ibutton_write_targets_write(
         }
 
         // A failed write ends the pass too: the other writers' commands are not this blank's.
-        if(blank->identify) break;
+        if(blank->identify || result == iButtonBlankWriteUnfinished) break;
     }
 
     onewire_host_stop(host);

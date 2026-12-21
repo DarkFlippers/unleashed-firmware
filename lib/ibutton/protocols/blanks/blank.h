@@ -31,15 +31,21 @@ typedef enum {
     iButtonBlankKeyTypeMax,
 } iButtonBlankKeyType;
 
+typedef enum {
+    iButtonBlankWriteFailed, /**< Try the next type */
+    /** The blank holds the key; for a confirm_by_code blank, it took the write */
+    iButtonBlankWriteDone,
+    /** The blank is this type and took part of the key: no other type is tried on it */
+    iButtonBlankWriteUnfinished,
+} iButtonBlankWriteResult;
+
 /** Write a key and verify it.
  *
  * Called with the scheduler running: a writer masks only what its timing needs. The host is started,
  * but keeps the slot timings of the writer before, so set them. Long writes poll
- * ibutton_blank_write_aborted().
- *
- * @return     true if the blank holds the key; for a confirm_by_code blank, if it took the write
+ * ibutton_blank_write_aborted(), and wait with ibutton_blank_write_delay().
  */
-typedef bool (*iButtonBlankWriter)(
+typedef iButtonBlankWriteResult (*iButtonBlankWriter)(
     OneWireHost* host,
     iButtonBlankKeyType type,
     const uint8_t* data,
@@ -68,6 +74,12 @@ typedef struct {
 static inline bool ibutton_blank_write_aborted(const iButtonWriteTargetContext* write_ctx) {
     return write_ctx->abort_cb && write_ctx->abort_cb(write_ctx->context);
 }
+
+/** Wait, polling for an abort. Call it with the scheduler running.
+ *
+ * @return     false if the write should be given up, which may cut the wait short
+ */
+bool ibutton_blank_write_delay(const iButtonWriteTargetContext* write_ctx, uint32_t ms);
 
 extern const iButtonBlank ibutton_blank_rw1990_1;
 extern const iButtonBlank ibutton_blank_rw1990_2;

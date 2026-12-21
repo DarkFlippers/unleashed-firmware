@@ -59,7 +59,7 @@ static bool arctic_bear_write_rom(OneWireHost* host, const uint8_t* data, size_t
     return taken;
 }
 
-static bool arctic_bear_write(
+static iButtonBlankWriteResult arctic_bear_write(
     OneWireHost* host,
     iButtonBlankKeyType type,
     const uint8_t* data,
@@ -69,7 +69,9 @@ static bool arctic_bear_write(
 
     onewire_host_set_timings_default(host);
 
-    if(!arctic_bear_write_rom(host, data, IBUTTON_BLANK_ROM_SIZE)) return false;
+    if(!arctic_bear_write_rom(host, data, IBUTTON_BLANK_ROM_SIZE)) {
+        return iButtonBlankWriteFailed;
+    }
 
     // Unmasked: the blank needs no bus activity while it commits
     furi_delay_ms(ARCTIC_BEAR_COMMIT_MS);
@@ -77,7 +79,7 @@ static bool arctic_bear_write(
     uint8_t rom[IBUTTON_BLANK_ROM_SIZE];
     if(!rw1990_read_rom(host, rom, sizeof(rom))) {
         FURI_LOG_W(TAG, "No presence after the commit");
-        return false;
+        return iButtonBlankWriteFailed;
     }
 
     if(memcmp(rom, data, sizeof(rom)) != 0) {
@@ -86,10 +88,10 @@ static bool arctic_bear_write(
             "Read back %016llX, wrote %016llX",
             bit_lib_bytes_to_num_be(rom, sizeof(rom)),
             bit_lib_bytes_to_num_be(data, sizeof(rom)));
-        return false;
+        return iButtonBlankWriteFailed;
     }
 
-    return true;
+    return iButtonBlankWriteDone;
 }
 
 const iButtonBlank ibutton_blank_arctic_bear = {

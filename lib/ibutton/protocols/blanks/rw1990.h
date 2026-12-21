@@ -6,7 +6,7 @@
  *
  * Masks the whole standard write (~0.6 s), then only one transaction at a time in the low-power
  * retry for a blank that resets mid-write (~10 s), which is what polls abort_cb. */
-bool rw1990_write_v1(
+iButtonBlankWriteResult rw1990_write_v1(
     OneWireHost* host,
     iButtonBlankKeyType type,
     const uint8_t* data,
