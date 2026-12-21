@@ -188,11 +188,8 @@ bool ibutton_protocols_write_id_targets(
     furi_check(key);
 
     // A caller that names no targets never gets one the user has to opt into, such as RW057CM
-    iButtonWriteTargetContext default_ctx = {.mask = 0};
-    if(!write_ctx) {
-        default_ctx.mask = ibutton_write_targets_default();
-        write_ctx = &default_ctx;
-    }
+    const iButtonWriteTargetContext default_ctx = {.mask = ibutton_write_targets_default()};
+    if(!write_ctx) write_ctx = &default_ctx;
 
     const iButtonProtocolId id = ibutton_key_get_protocol_id(key);
     iButtonProtocolData* data = ibutton_key_get_protocol_data(key);

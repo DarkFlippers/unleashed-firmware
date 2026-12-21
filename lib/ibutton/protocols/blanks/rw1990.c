@@ -51,7 +51,7 @@ static bool rw1990_v1_write_bit_watched(OneWireHost* host, bool bit, uint32_t wa
     return !blank_reset;
 }
 
-static bool rw1990_read_rom(OneWireHost* host, uint8_t* rom, size_t size) {
+bool rw1990_read_rom(OneWireHost* host, uint8_t* rom, size_t size) {
     furi_check(size <= RW1990_ROM_SIZE_MAX);
 
     FURI_CRITICAL_ENTER();

@@ -17,5 +17,8 @@ bool rw1990_write_v1(
     Rw1990AbortCallback abort_cb,
     void* context);
 
+/** Masks the scheduler itself. True if a blank answered the reset; rom then holds what it sent. */
+bool rw1990_read_rom(OneWireHost* host, uint8_t* rom, size_t size);
+
 /** Expects the caller to mask the scheduler. */
 bool rw1990_write_v2(OneWireHost* host, const uint8_t* data, size_t data_size);

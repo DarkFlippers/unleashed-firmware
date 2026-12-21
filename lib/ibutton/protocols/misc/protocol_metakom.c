@@ -358,11 +358,9 @@ static bool protocol_metakom_write_id(
     switch(target) {
     case iButtonWriteTargetTM01x:
         return tm01x_write_metakom(host, proto->data);
-    case iButtonWriteTargetRW057CM: {
-        uint8_t rom[RW057CM_ROM_SIZE];
-        rw057cm_rom_from_metakom(rom, (const uint8_t*)&proto->data);
-        return rw057cm_write(host, rom, sizeof(rom), write_ctx);
-    }
+    case iButtonWriteTargetRW057CM:
+        return rw057cm_write_metakom(
+            host, (const uint8_t*)&proto->data, write_ctx->abort_cb, write_ctx->context);
     default:
         return false;
     }

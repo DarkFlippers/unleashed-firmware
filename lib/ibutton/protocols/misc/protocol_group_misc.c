@@ -225,9 +225,7 @@ static bool ibutton_protocol_group_misc_hears_code(
     free(expected.heard);
     if(!heard) FURI_LOG_W("RW057CM", "Written, but its code not heard");
 
-    // The listening left the pin analog: restart the bus for any target ordered after RW057CM
-    onewire_host_start(group->host);
-
+    // Leaves the pin analog: RW057CM is the last target, so only onewire_host_stop() follows
     return heard;
 }
 

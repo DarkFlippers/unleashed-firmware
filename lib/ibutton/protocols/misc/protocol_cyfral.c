@@ -353,11 +353,9 @@ static bool protocol_cyfral_write_id(
         // significant bit first; a TM01x takes the 32 code bits most significant first.
         return tm01x_write_cyfral(
             host, bit_lib_reverse_32_fast(protocol_cyfral_encoder_encode(proto->data)));
-    case iButtonWriteTargetRW057CM: {
-        uint8_t rom[RW057CM_ROM_SIZE];
-        rw057cm_rom_from_cyfral(rom, (const uint8_t*)&proto->data);
-        return rw057cm_write(host, rom, sizeof(rom), write_ctx);
-    }
+    case iButtonWriteTargetRW057CM:
+        return rw057cm_write_cyfral(
+            host, (const uint8_t*)&proto->data, write_ctx->abort_cb, write_ctx->context);
     default:
         return false;
     }
