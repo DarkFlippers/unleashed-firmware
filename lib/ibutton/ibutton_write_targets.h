@@ -28,6 +28,7 @@ typedef enum {
     iButtonWriteTargetTM2004,
     iButtonWriteTargetTM01x,
     iButtonWriteTargetArcticBear,
+    iButtonWriteTargetRW057CM,
 
     iButtonWriteTargetMax,
 } iButtonWriteTarget;

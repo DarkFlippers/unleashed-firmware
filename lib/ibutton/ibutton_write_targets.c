@@ -3,6 +3,7 @@
 #include <furi.h>
 
 #include "protocols/blanks/arctic_bear.h"
+#include "protocols/blanks/rw057cm.h"
 #include "protocols/blanks/rw1990.h"
 #include "protocols/blanks/tm01x.h"
 #include "protocols/blanks/tm2004.h"
@@ -18,7 +19,7 @@ _Static_assert(
 _Static_assert(
     iButtonWriteTargetRW1990_1 == 0 && iButtonWriteTargetRW1990_2 == 1 &&
         iButtonWriteTargetTM2004 == 2 && iButtonWriteTargetTM01x == 3 &&
-        iButtonWriteTargetArcticBear == 4,
+        iButtonWriteTargetArcticBear == 4 && iButtonWriteTargetRW057CM == 5,
     "Saved masks pin these bit positions - append new targets, never reorder");
 
 static const char* const ibutton_write_target_names[iButtonWriteTargetMax] = {
@@ -27,16 +28,19 @@ static const char* const ibutton_write_target_names[iButtonWriteTargetMax] = {
     [iButtonWriteTargetTM2004] = "TM2004",
     [iButtonWriteTargetTM01x] = "TM01x",
     [iButtonWriteTargetArcticBear] = "Arctic Bear",
+    [iButtonWriteTargetRW057CM] = "RW057CM",
 };
 
 // Targets that identify the blank go first, so a blank one of them claims never gets the
-// commands of the writers that cannot check.
+// commands of the writers that cannot check. RW057CM goes last, so a TM01x blank gets its own
+// Cyfral or Metakom write rather than the Dallas form of the key.
 static const iButtonWriteTarget ibutton_write_target_order[] = {
     iButtonWriteTargetArcticBear,
     iButtonWriteTargetRW1990_1,
     iButtonWriteTargetRW1990_2,
     iButtonWriteTargetTM2004,
     iButtonWriteTargetTM01x,
+    iButtonWriteTargetRW057CM,
 };
 
 // Sized by its rows, so a target appended without a row here fails the build.
@@ -58,6 +62,10 @@ static bool ibutton_write_target_is_default(iButtonWriteTarget target) {
     case iButtonWriteTargetArcticBear:
         // Other blanks only get its identify query, which writes nothing.
         return true;
+    case iButtonWriteTargetRW057CM:
+        // A plain RW1990.1 blank on the reader takes the key's Dallas form instead, though the
+        // write then reports failure.
+        return false;
     case iButtonWriteTargetMax:
         break;
     }
@@ -100,6 +108,7 @@ iButtonWriteTargetDetection
     case iButtonWriteTargetRW1990_2:
     case iButtonWriteTargetTM2004:
     case iButtonWriteTargetTM01x:
+    case iButtonWriteTargetRW057CM:
         return iButtonWriteTargetDetectionUnknown;
     case iButtonWriteTargetArcticBear:
         return arctic_bear_identify(host) ? iButtonWriteTargetDetectionIdentified :
@@ -150,6 +159,9 @@ bool ibutton_write_target_write(
     case iButtonWriteTargetArcticBear:
         // Masks the scheduler itself: its commit wait must run unmasked
         return arctic_bear_write(host, data, data_size);
+    case iButtonWriteTargetRW057CM:
+        // Masks the scheduler itself: its power cycle must run unmasked
+        return rw057cm_write(host, data, data_size, write_ctx);
     case iButtonWriteTargetMax:
         break;
     }

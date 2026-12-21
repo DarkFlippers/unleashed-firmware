@@ -4,6 +4,7 @@
 
 #include "protocol_cyfral.h"
 
+#include "../blanks/rw057cm.h"
 #include "../blanks/tm01x.h"
 
 #define CYFRAL_DATA_SIZE sizeof(uint16_t)
@@ -342,15 +343,24 @@ static void protocol_cyfral_render_brief_data(ProtocolCyfral* proto, FuriString*
 static bool protocol_cyfral_write_id(
     OneWireHost* host,
     iButtonWriteTarget target,
-    const iButtonProtocolData* data) {
-    if(target != iButtonWriteTargetTM01x) return false;
-
+    const iButtonProtocolData* data,
+    const iButtonWriteTargetContext* write_ctx) {
     const ProtocolCyfral* proto = data;
 
-    // The encoder yields the code in the order the emulated device sends it, least
-    // significant bit first; a blank takes the 32 code bits most significant first.
-    return tm01x_write_cyfral(
-        host, bit_lib_reverse_32_fast(protocol_cyfral_encoder_encode(proto->data)));
+    switch(target) {
+    case iButtonWriteTargetTM01x:
+        // The encoder yields the code in the order the emulated device sends it, least
+        // significant bit first; a blank takes the 32 code bits most significant first.
+        return tm01x_write_cyfral(
+            host, bit_lib_reverse_32_fast(protocol_cyfral_encoder_encode(proto->data)));
+    case iButtonWriteTargetRW057CM: {
+        uint8_t rom[RW057CM_ROM_SIZE];
+        rw057cm_rom_from_cyfral(rom, data);
+        return rw057cm_write(host, rom, sizeof(rom), write_ctx);
+    }
+    default:
+        return false;
+    }
 }
 
 const iButtonProtocolMiscBase ibutton_protocol_misc_cyfral = {
@@ -375,7 +385,8 @@ const iButtonProtocolMiscBase ibutton_protocol_misc_cyfral = {
             .render_uid = (ProtocolRenderData)protocol_cyfral_render_uid,
             .render_brief_data = (ProtocolRenderData)protocol_cyfral_render_brief_data,
         },
-    .write_targets = IBUTTON_WRITE_TARGET_BIT(iButtonWriteTargetTM01x),
+    .write_targets = IBUTTON_WRITE_TARGET_BIT(iButtonWriteTargetTM01x) |
+                     IBUTTON_WRITE_TARGET_BIT(iButtonWriteTargetRW057CM),
     .write_id = protocol_cyfral_write_id,
     // A Cyfral code carries no check digit, so every value that can be typed is a valid key.
     .is_valid = NULL,

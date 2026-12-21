@@ -3,6 +3,7 @@
 
 #include "protocol_metakom.h"
 
+#include "../blanks/rw057cm.h"
 #include "../blanks/tm01x.h"
 
 #define METAKOM_DATA_SIZE sizeof(uint32_t)
@@ -341,20 +342,29 @@ static void protocol_metakom_render_error(FuriString* result, const iButtonProto
 static bool protocol_metakom_write_id(
     OneWireHost* host,
     iButtonWriteTarget target,
-    const iButtonProtocolData* data) {
-    if(target != iButtonWriteTargetTM01x) return false;
-
+    const iButtonProtocolData* data,
+    const iButtonWriteTargetContext* write_ctx) {
     const ProtocolMetakom* proto = data;
 
     // Deliberately duplicates the check the misc group makes before starting the bus: this
-    // is the last gate before a write that locks the blank as a Metakom key until it is
+    // is the last gate before a write that locks a TM01x blank as a Metakom key until it is
     // erased, so write_id() does not rely on its caller having asked.
     if(!protocol_metakom_is_valid(data)) {
         FURI_LOG_W("Metakom", "Refusing to write a key with odd parity");
         return false;
     }
 
-    return tm01x_write_metakom(host, proto->data);
+    switch(target) {
+    case iButtonWriteTargetTM01x:
+        return tm01x_write_metakom(host, proto->data);
+    case iButtonWriteTargetRW057CM: {
+        uint8_t rom[RW057CM_ROM_SIZE];
+        rw057cm_rom_from_metakom(rom, data);
+        return rw057cm_write(host, rom, sizeof(rom), write_ctx);
+    }
+    default:
+        return false;
+    }
 }
 
 const iButtonProtocolMiscBase ibutton_protocol_misc_metakom = {
@@ -379,7 +389,8 @@ const iButtonProtocolMiscBase ibutton_protocol_misc_metakom = {
             .render_uid = (ProtocolRenderData)protocol_metakom_render_uid,
             .render_brief_data = (ProtocolRenderData)protocol_metakom_render_brief_data,
         },
-    .write_targets = IBUTTON_WRITE_TARGET_BIT(iButtonWriteTargetTM01x),
+    .write_targets = IBUTTON_WRITE_TARGET_BIT(iButtonWriteTargetTM01x) |
+                     IBUTTON_WRITE_TARGET_BIT(iButtonWriteTargetRW057CM),
     .write_id = protocol_metakom_write_id,
     .is_valid = protocol_metakom_is_valid,
     .is_writable = protocol_metakom_is_valid,

@@ -11,18 +11,21 @@
  * Write protocol data into a blank of a specific type.
  *
  * The protocol chooses the blank writer and hands it the code to program; the
- * writer lays the code out in the frame its blank expects.
+ * writer lays the code out in the frame its blank expects. Called with the scheduler
+ * running: each writer masks only what its timing needs.
  *
- * @param host    OneWire host instance.
- * @param target  Blank type to address, one of the protocol's write_targets.
- * @param data    Protocol data, `base.data_size` bytes.
+ * @param host       OneWire host instance.
+ * @param target     Blank type to address, one of the protocol's write_targets.
+ * @param data       Protocol data, `base.data_size` bytes.
+ * @param write_ctx  Not NULL; its abort_cb is polled during a long write.
  *
  * @returns true if the blank was written and verified.
  */
 typedef bool (*iButtonProtocolMiscWriteIdFunc)(
     OneWireHost* host,
     iButtonWriteTarget target,
-    const iButtonProtocolData* data);
+    const iButtonProtocolData* data,
+    const iButtonWriteTargetContext* write_ctx);
 
 /**
  * Check the protocol's own redundancy in a key's data.

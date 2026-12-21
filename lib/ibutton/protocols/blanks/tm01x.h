@@ -30,6 +30,8 @@ bool tm01x_write_dallas(OneWireHost* host, const uint8_t* data, size_t data_size
 /**
  * Write a Cyfral code into a TM01x blank and finalize it.
  *
+ * Masks the scheduler itself, so call it with the scheduler running.
+ *
  * @param host  OneWire host instance.
  * @param code  32 code bits of the frame, most significant bit first, in the
  *              order they go on the wire.
@@ -41,6 +43,8 @@ bool tm01x_write_cyfral(OneWireHost* host, uint32_t code);
 
 /**
  * Write a Metakom code into a TM01x blank and finalize it.
+ *
+ * Masks the scheduler itself, so call it with the scheduler running.
  *
  * @param host  OneWire host instance.
  * @param code  32 code bits of the frame, most significant bit first, in the
