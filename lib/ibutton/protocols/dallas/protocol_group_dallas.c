@@ -112,10 +112,12 @@ static bool ibutton_protocol_group_dallas_detect(
 
     onewire_host_reset_search(host);
 
-    // Some keys ignore Search ROM but answer Read ROM. The CRC keeps noise from passing for a key.
+    // Some keys ignore Search ROM but answer Read ROM. Noise or a Cyfral/Metakom key may pass the
+    // CRC by chance, but not read the same twice.
     if(!found) {
         found = dallas_common_reset_and_read_rom(host, &rom_data) &&
-                dallas_common_is_valid_crc(&rom_data);
+                dallas_common_is_valid_crc(&rom_data) &&
+                dallas_common_is_still_there(host, &rom_data);
     }
 
     if(!found) {
