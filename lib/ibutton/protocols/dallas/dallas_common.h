@@ -55,7 +55,8 @@ bool dallas_common_read_rom(OneWireHost* host, DallasCommonRomData* rom_data);
  * CRC */
 bool dallas_common_reset_and_read_rom(OneWireHost* host, DallasCommonRomData* rom_data);
 
-/* Masks the scheduler itself. For after a memory read: a lifted key reads as FF, with no error */
+/* Masks the scheduler itself. True if the ROM reads the same again: a lifted key reads as FF, with
+ * no error */
 bool dallas_common_is_still_there(OneWireHost* host, const DallasCommonRomData* rom_data);
 
 /* Masks the scheduler itself, for a few bytes at a time */
