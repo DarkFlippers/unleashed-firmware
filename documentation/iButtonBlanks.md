@@ -58,9 +58,18 @@ If the Flipper says `No enabled blank can write this key` or `No blanks enabled`
 
 ### TM01A
 
-- After a Cyfral or Metakom write, the blank is locked: it sends its code, but cannot be written again.
-- To unlock it, use `iButton -> Extra Actions -> Erase TM01x`. After that, you can write it again.
-- Writing a Dallas key does not lock it.
+**Why it needs erasing.** A Cyfral or Metakom write locks the blank. It works as a key, but it cannot be written again. Erase it first if you want to put another key on it, or if you wrote the wrong one. A Dallas write does not lock it, so there is nothing to erase.
+
+**How to erase it:**
+
+1. Open `iButton -> Extra Actions -> Erase TM01x`.
+2. Hold the blank to the Flipper's iButton contacts. Keep it still until `Successfully erased!`.
+3. Write the new key with `Write ID`. An erased blank accepts Cyfral, Metakom and Dallas keys again.
+
+If you see another message:
+
+- `Nothing to Erase`: the blank is not locked. You can write it right away.
+- `Cannot Erase`: the blank was not held well, or it is not a TM01x. Press `Back`, open `Erase TM01x` again and retry.
 
 ### Blanks with the RW057CM protocol
 
