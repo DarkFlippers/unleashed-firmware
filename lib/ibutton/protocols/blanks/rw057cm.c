@@ -14,8 +14,8 @@
  *
  * After a power-up it sends its code and ignores 1-Wire, but reset non-stop from the power-up it
  * comes to answer as a Dallas key. When varies too much to time, even on one blank: 0.2-0.9 s on
- * the four measured. An RW23 never woke on a Flipper, though a DUBL 057-2.1 writes it with the same
- * commands. After a write a blank sends no code until it is powered off; then it sends the new one.
+ * the four measured. After a write it sends no code until it is powered off; then it sends the new
+ * one.
  *
  * A write power-cycles and wakes the blank (~1-1.7 s, ~2.3 s if it fails), writes the ROM as an
  * RW1990.1 unless the blank already holds it, and power-cycles it again (~0.75 s). The power cycles
