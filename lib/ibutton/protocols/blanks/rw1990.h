@@ -21,9 +21,6 @@ iButtonBlankWriteResult rw1990_write_v1(
  * holds what it sent. */
 bool rw1990_read_rom(OneWireHost* host, uint8_t* rom, size_t size);
 
-/** Like rw1990_read_rom(), but true only if a second read agrees. */
-bool rw1990_read_rom_steady(OneWireHost* host, uint8_t* rom, size_t size);
-
 #ifdef __cplusplus
 }
 #endif
