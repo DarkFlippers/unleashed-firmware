@@ -360,6 +360,5 @@ const iButtonProtocolMiscBase ibutton_protocol_misc_metakom = {
         },
     .blank_key_type = iButtonBlankKeyTypeMetakom,
     .is_valid = protocol_metakom_is_valid,
-    .is_writable = protocol_metakom_is_valid,
     .render_error = protocol_metakom_render_error,
 };

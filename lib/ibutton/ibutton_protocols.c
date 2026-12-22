@@ -203,6 +203,10 @@ bool ibutton_protocols_write_id_targets(
     iButtonProtocolData* data = ibutton_key_get_protocol_data(key);
 
     GET_PROTOCOL_GROUP(id);
+
+    // The last gate: an invalid code can lock a TM01x blank until it is erased
+    if(!GROUP_BASE->is_writable(GROUP_DATA, data, PROTOCOL_ID)) return false;
+
     return GROUP_BASE->write_id(GROUP_DATA, data, PROTOCOL_ID, write_ctx);
 }
 

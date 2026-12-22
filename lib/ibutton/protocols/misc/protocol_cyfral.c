@@ -361,6 +361,5 @@ const iButtonProtocolMiscBase ibutton_protocol_misc_cyfral = {
     .blank_key_type = iButtonBlankKeyTypeCyfral,
     // A Cyfral code carries no check digit, so every value that can be typed is a valid key.
     .is_valid = NULL,
-    .is_writable = NULL,
     .render_error = NULL,
 };

@@ -15,18 +15,6 @@
 typedef bool (*iButtonProtocolMiscIsValidFunc)(const iButtonProtocolData* data);
 
 /**
- * Check whether the protocol can program the data into a blank.
- *
- * Whether the data is valid for reading is a separate question, answered by
- * is_valid().
- *
- * @param data  Protocol data, `base.data_size` bytes.
- *
- * @returns true if the protocol can write the data into a blank.
- */
-typedef bool (*iButtonProtocolMiscIsWritableFunc)(const iButtonProtocolData* data);
-
-/**
  * Explain to the user why is_valid() rejected the data.
  *
  * @param result  String to append the explanation to.
@@ -42,12 +30,8 @@ typedef struct {
     /** How blanks are asked to carry the key: any blank with a writer for it is tried. */
     const iButtonBlankKeyType blank_key_type;
 
-    /** NULL means "every value is valid", as for a protocol with no redundancy. */
+    /** Also decides whether a blank may be written. NULL means "every value is valid". */
     const iButtonProtocolMiscIsValidFunc is_valid;
-
-    /** The only gate before a write that can lock a TM01x blank until it is erased. NULL means
-     * "no restriction", as for a protocol that writes any data it is given. */
-    const iButtonProtocolMiscIsWritableFunc is_writable;
 
     /** NULL means "nothing to explain", as for a protocol with no redundancy. */
     const iButtonProtocolMiscRenderErrorFunc render_error;

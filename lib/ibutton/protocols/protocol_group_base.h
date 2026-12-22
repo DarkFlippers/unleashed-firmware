@@ -26,7 +26,7 @@ typedef bool (*iButtonProtocolGroupIsValidFunc)(
     iButtonProtocolLocalId);
 
 /**
- * Check whether the protocol can program the data into a blank.
+ * Check whether a blank could carry the data.
  *
  * Deliberately not is_valid(): the two ask different questions. A Dallas ROM whose CRC
  * does not match is still something a blank can carry, and writing one is a thing people

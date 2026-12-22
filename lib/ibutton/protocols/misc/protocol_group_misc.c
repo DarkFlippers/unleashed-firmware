@@ -219,10 +219,6 @@ static bool ibutton_protocol_group_misc_write_id(
 
     const iButtonProtocolMiscBase* protocol = ibutton_protocols_misc[id];
 
-    // Before the bus is started, so a key the protocol refuses costs neither the settle nor a
-    // moment of driving the line.
-    if(protocol->is_writable && !protocol->is_writable(data)) return false;
-
     iButtonMiscExpectedCode expected = {.group = group, .id = id, .data = data};
     const iButtonWriteTargetRequest request = {
         .type = protocol->blank_key_type,
@@ -346,17 +342,6 @@ static bool ibutton_protocol_group_misc_is_valid(
     return protocol->is_valid ? protocol->is_valid(data) : true;
 }
 
-static bool ibutton_protocol_group_misc_is_writable(
-    iButtonProtocolGroupMisc* group,
-    const iButtonProtocolData* data,
-    iButtonProtocolLocalId id) {
-    UNUSED(group);
-    furi_assert(id < iButtonProtocolMiscMax);
-
-    const iButtonProtocolMiscBase* protocol = ibutton_protocols_misc[id];
-    return protocol->is_writable ? protocol->is_writable(data) : true;
-}
-
 static void ibutton_protocol_group_misc_get_editable_data(
     iButtonProtocolGroupMisc* group,
     iButtonProtocolData* data,
@@ -408,7 +393,8 @@ const iButtonProtocolGroupBase ibutton_protocol_group_misc = {
     .render_error = (iButtonProtocolGroupRenderFunc)ibutton_protocol_group_misc_render_error,
 
     .is_valid = (iButtonProtocolGroupIsValidFunc)ibutton_protocol_group_misc_is_valid,
-    .is_writable = (iButtonProtocolGroupIsWritableFunc)ibutton_protocol_group_misc_is_writable,
+    // An invalid code is no frame at all, so no blank can carry it
+    .is_writable = (iButtonProtocolGroupIsWritableFunc)ibutton_protocol_group_misc_is_valid,
     .get_editable_data =
         (iButtonProtocolGroupGetDataFunc)ibutton_protocol_group_misc_get_editable_data,
     .apply_edits = (iButtonProtocolGroupApplyFunc)ibutton_protocol_group_misc_apply_edits,
