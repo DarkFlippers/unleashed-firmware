@@ -288,9 +288,6 @@ Min level: 3
 Max level: 3
 Weight: 3
 
-# Not listed yet, so not shipped: L1_Chinese_new_year_128x64 and L1_Lion_dance_128x64.
-# Seasonal, list them in late January (Lunar New Year 2027 is February 6), both with levels 1-3 and weight 3
-
 # Level-up animations: level 0 keeps them out of the idle rotation
 Name: Levelup1_128x64
 Min butthurt: 0
