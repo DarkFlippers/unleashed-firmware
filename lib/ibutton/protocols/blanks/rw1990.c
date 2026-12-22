@@ -74,6 +74,12 @@ static bool rw1990_read_and_compare(OneWireHost* host, const uint8_t* data, size
     return rw1990_read_rom(host, rom, data_size) && memcmp(rom, data, data_size) == 0;
 }
 
+// Bits lost to a bouncing contact read as 1 and could pass for progress, and a partly written ROM
+// has no valid CRC to check, so two reads must agree
+bool rw1990_read_rom_steady(OneWireHost* host, uint8_t* rom, size_t size) {
+    return rw1990_read_rom(host, rom, size) && rw1990_read_and_compare(host, rom, size);
+}
+
 static void rw1990_v1_unlock(OneWireHost* host) {
     onewire_host_reset(host);
     onewire_host_write(host, RW1990_1_CMD_WRITE_RECORD_FLAG);
@@ -169,12 +175,6 @@ static bool rw1990_low_power_pass(
     furi_delay_ms(RW1990_LOCK_US / 1000);
 
     return true;
-}
-
-// Bits lost to a bouncing contact read as 1 and could pass for progress, and a partly written ROM
-// has no valid CRC to check, so two reads must agree
-static bool rw1990_read_rom_steady(OneWireHost* host, uint8_t* rom, size_t size) {
-    return rw1990_read_rom(host, rom, size) && rw1990_read_and_compare(host, rom, size);
 }
 
 // Read the ROM between passes. A blank that reset, or does not answer, gets growing rests to
