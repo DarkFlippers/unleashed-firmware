@@ -13,15 +13,13 @@
  * ROM lays out, see rw057cm_make_rom().
  *
  * After a power-up it sends its code and ignores 1-Wire, but reset non-stop from the power-up it
- * comes to answer as a Dallas key: after 0.2-0.9 s on the four blanks measured, and one of them
- * alone spans that range. An RW23 never did on a Flipper, though a DUBL 057-2.1 writes it with the
- * same commands. After a write a blank sends no code until it is powered off; then it sends the new
- * one.
+ * comes to answer as a Dallas key. When varies too much to time, even on one blank: 0.2-0.9 s on
+ * the four measured. An RW23 never woke on a Flipper, though a DUBL 057-2.1 writes it with the same
+ * commands. After a write a blank sends no code until it is powered off; then it sends the new one.
  *
- * A write power-cycles and wakes the blank (~1-1.7 s, ~2.3 s if none answers), writes the ROM as an
- * RW1990.1 unless the blank already holds it, and power-cycles it again (~0.75 s). The long lows
- * drive the iButton pin directly, so host must be started on that pin; they are waited out
- * unmasked.
+ * A write power-cycles and wakes the blank (~1-1.7 s, ~2.3 s if it fails), writes the ROM as an
+ * RW1990.1 unless the blank already holds it, and power-cycles it again (~0.75 s). The power cycles
+ * drive the iButton pin directly, so host must be started on that pin.
  */
 
 // The family code of the DS1990 it is written as
@@ -33,8 +31,7 @@
 // The slowest answer measured came 0.89 s after the power-up
 #define RW057CM_WAKE_TIMEOUT_MS 1500
 
-// OneWireHost cannot hold the line low this long, so it drives the pin. False if the write was
-// aborted.
+// Drives the pin itself: OneWireHost has no such long low. False if the write was aborted.
 static bool rw057cm_power_cycle(const iButtonWriteTargetContext* write_ctx) {
     furi_hal_ibutton_pin_write(false);
     const bool completed = ibutton_blank_write_delay(write_ctx, RW057CM_POWER_OFF_MS);
@@ -43,7 +40,7 @@ static bool rw057cm_power_cycle(const iButtonWriteTargetContext* write_ctx) {
     return completed;
 }
 
-// True once the blank answers; held is then its ROM. False if it never did, or the write was aborted.
+// True once a steady ROM is read, left in held. False on a timeout or an abort.
 static bool rw057cm_wake(
     OneWireHost* host,
     uint8_t held[IBUTTON_BLANK_ROM_SIZE],
@@ -62,8 +59,8 @@ static bool rw057cm_wake(
         if(rw1990_read_rom(host, held, IBUTTON_BLANK_ROM_SIZE)) {
             answered = true;
 
-            // Its code can fake a presence pulse, but hardly one ROM twice; all bytes alike is a
-            // line nobody drives
+            // Its code can fake a presence pulse, but hardly the same ROM twice. All bytes alike is
+            // an idle or a stuck line.
             uint8_t again[IBUTTON_BLANK_ROM_SIZE];
             awake = memcmp(held, &held[1], IBUTTON_BLANK_ROM_SIZE - 1) != 0 &&
                     rw1990_read_rom(host, again, sizeof(again)) &&
@@ -74,7 +71,16 @@ static bool rw057cm_wake(
         if(awake) return true;
     } while(furi_get_tick() - start < furi_ms_to_ticks(RW057CM_WAKE_TIMEOUT_MS));
 
-    if(answered) FURI_LOG_I(TAG, "Something answers, but with no steady ROM");
+    // Its code alone can get here, so the last read tells the cases apart
+    if(answered) {
+        FURI_LOG_I(
+            TAG,
+            "Not woken: presence seen, last read %02X %02X .. %02X",
+            held[0],
+            held[1],
+            held[7]);
+    }
+
     return false;
 }
 
