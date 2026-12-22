@@ -140,8 +140,7 @@ bool ibutton_scene_write_on_event(void* context, SceneManagerEvent event) {
             // A pass that announced several blank types gave up, so drop the last one -
             // leaving it up claims that type is being tried until the next tick a second later.
             // A pass that announced one type or none keeps it: that type is the only candidate
-            // left, and an attempt with no blank fails at its first reset, so its name would
-            // only flash.
+            // left.
             if(scene_manager_get_scene_state(scene_manager, iButtonSceneWrite) > 1) {
                 ibutton_scene_write_draw(ibutton, NULL);
             }

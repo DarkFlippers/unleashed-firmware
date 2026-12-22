@@ -12,14 +12,14 @@
  * An RW057CM is a universal blank: written as an RW1990.1, it sends the Cyfral or Metakom code its
  * ROM lays out, see rw057cm_make_rom().
  *
- * After a power-up it sends its code and ignores 1-Wire, unless the line is held low for 100-150 ms
- * ending 300-350 ms after the power-up, then reset from within ~5 ms of the release: it answers the
- * 3rd reset (measured on a Flipper). After a write it sends no code until it is powered off; then
- * it sends the new one.
+ * After a power-up it sends its code and ignores 1-Wire, but reset non-stop from the power-up it
+ * comes to answer as a Dallas key. When varies too much to time, even on one blank: 0.2-0.9 s on
+ * the four measured. After a write it sends no code until it is powered off; then it sends the new
+ * one.
  *
- * A write power-cycles and wakes the blank (~1.1 s), writes the ROM as an RW1990.1 unless the blank
- * already holds it, and power-cycles it again (~0.75 s). The long lows drive the iButton pin
- * directly, so host must be started on that pin; they are waited out unmasked.
+ * A write power-cycles and wakes the blank (~1-1.7 s, ~2.3 s if it fails), writes the ROM as an
+ * RW1990.1 unless the blank already holds it, and power-cycles it again (~0.75 s). The power cycles
+ * drive the iButton pin directly, so host must be started on that pin.
  */
 
 // The family code of the DS1990 it is written as
@@ -27,18 +27,11 @@
 
 // The DUBL 057-2.1's power-off. A woken blank restarts after 300 ms too; a written one rides out
 // 200 ms on its capacitor.
-#define RW057CM_POWER_OFF_MS  751
-// It wakes if a 100-150 ms low ends 300-350 ms after its power-up, and not at 275 or 375 ms.
-// Earlier, resets only meet its code; later, it ignores the low. Together they end at 325 ms.
-#define RW057CM_WAKE_AFTER_MS 200
-#define RW057CM_WAKE_LOW_MS   125
-// With this gap it answers the 3rd reset, ~6 ms after the release, but keeps sending its code if
-// the 1st comes later than ~5 ms
-#define RW057CM_WAKE_GAP_US   1500
-#define RW057CM_WAKE_RESETS   8
+#define RW057CM_POWER_OFF_MS    751
+// The slowest answer measured came 0.89 s after the power-up
+#define RW057CM_WAKE_TIMEOUT_MS 1500
 
-// OneWireHost cannot hold the line low for milliseconds, so the long lows drive the iButton pin
-// False if the write was aborted meanwhile: this is most of an attempt, so it polls
+// Drives the pin itself: OneWireHost has no such long low. False if the write was aborted.
 static bool rw057cm_power_cycle(const iButtonWriteTargetContext* write_ctx) {
     furi_hal_ibutton_pin_write(false);
     const bool completed = ibutton_blank_write_delay(write_ctx, RW057CM_POWER_OFF_MS);
@@ -47,36 +40,53 @@ static bool rw057cm_power_cycle(const iButtonWriteTargetContext* write_ctx) {
     return completed;
 }
 
-static bool rw057cm_wake(OneWireHost* host, const iButtonWriteTargetContext* write_ctx) {
+// True once a steady ROM is read, left in held. False on a timeout or an abort.
+static bool rw057cm_wake(
+    OneWireHost* host,
+    uint8_t held[IBUTTON_BLANK_ROM_SIZE],
+    const iButtonWriteTargetContext* write_ctx) {
     onewire_host_set_timings_default(host);
 
-    // The window is timed from its power-up
     if(!rw057cm_power_cycle(write_ctx)) return false;
-    furi_delay_ms(RW057CM_WAKE_AFTER_MS);
 
-    furi_hal_ibutton_pin_write(false);
-    furi_delay_ms(RW057CM_WAKE_LOW_MS);
+    bool answered = false;
+    const uint32_t start = furi_get_tick();
 
-    bool present = false;
+    do {
+        furi_delay_ms(1);
 
-    // Released under the mask, so nothing delays the 1st reset past ~5 ms
-    FURI_CRITICAL_ENTER();
-    furi_hal_ibutton_pin_write(true);
-    for(size_t i = 0; i < RW057CM_WAKE_RESETS && !present; i++) {
-        furi_delay_us(RW057CM_WAKE_GAP_US);
-        present = onewire_host_reset(host);
+        bool awake = false;
+        if(rw1990_read_rom(host, held, IBUTTON_BLANK_ROM_SIZE)) {
+            answered = true;
+
+            // Its code can fake a presence pulse, but hardly the same ROM twice. All bytes alike is
+            // an idle or a stuck line.
+            uint8_t again[IBUTTON_BLANK_ROM_SIZE];
+            awake = memcmp(held, &held[1], IBUTTON_BLANK_ROM_SIZE - 1) != 0 &&
+                    rw1990_read_rom(host, again, sizeof(again)) &&
+                    memcmp(held, again, sizeof(again)) == 0;
+        }
+
+        if(ibutton_blank_write_aborted(write_ctx)) return false;
+        if(awake) return true;
+    } while(furi_get_tick() - start < furi_ms_to_ticks(RW057CM_WAKE_TIMEOUT_MS));
+
+    // Its code alone can get here, so the last read tells the cases apart
+    if(answered) {
+        FURI_LOG_I(
+            TAG,
+            "Not woken: presence seen, last read %02X %02X .. %02X",
+            held[0],
+            held[1],
+            held[7]);
     }
-    FURI_CRITICAL_EXIT();
 
-    return present;
+    return false;
 }
 
 // Spares a retry the rewrite. A woken RW057CM reads its CRC back as FF, and sends its code whatever
 // CRC it stores; a plain RW1990.1 that took this ROM on an earlier pass reads it back whole.
-static bool rw057cm_holds(OneWireHost* host, const uint8_t* rom) {
-    uint8_t held[IBUTTON_BLANK_ROM_SIZE];
-    if(!rw1990_read_rom(host, held, sizeof(held))) return false;
-
+static bool rw057cm_holds(const uint8_t* held, const uint8_t* rom) {
     const size_t crc_at = IBUTTON_BLANK_ROM_SIZE - 1;
     return memcmp(held, rom, crc_at) == 0 && (held[crc_at] == rom[crc_at] || held[crc_at] == 0xFF);
 }
@@ -107,10 +117,10 @@ static iButtonBlankWriteResult rw057cm_write(
     uint8_t rom[IBUTTON_BLANK_ROM_SIZE];
     rw057cm_make_rom(rom, type, data);
 
-    if(!rw057cm_wake(host, write_ctx)) return iButtonBlankWriteFailed;
-    if(ibutton_blank_write_aborted(write_ctx)) return iButtonBlankWriteFailed;
+    uint8_t held[IBUTTON_BLANK_ROM_SIZE];
+    if(!rw057cm_wake(host, held, write_ctx)) return iButtonBlankWriteFailed;
 
-    if(!rw057cm_holds(host, rom)) {
+    if(!rw057cm_holds(held, rom)) {
         const iButtonBlankWriteResult result =
             rw1990_write_v1(host, iButtonBlankKeyTypeDallas, rom, write_ctx);
         if(result != iButtonBlankWriteDone) {
