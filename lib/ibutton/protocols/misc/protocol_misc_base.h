@@ -30,7 +30,7 @@ typedef struct {
     /** How blanks are asked to carry the key: any blank with a writer for it is tried. */
     const iButtonBlankKeyType blank_key_type;
 
-    /** Also decides whether a blank may be written. NULL means "every value is valid". */
+    /** No blank is written with a code it rejects. NULL means "every value is valid". */
     const iButtonProtocolMiscIsValidFunc is_valid;
 
     /** NULL means "nothing to explain", as for a protocol with no redundancy. */

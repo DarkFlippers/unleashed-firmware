@@ -131,6 +131,23 @@ MU_TEST(ibutton_test_metakom_odd_parity) {
     mu_check(!odd_writable);
 }
 
+// People write such a ROM on purpose, so unlike a Metakom code with odd parity it has its blanks
+MU_TEST(ibutton_test_dallas_bad_crc) {
+    iButtonKey* key = ibutton_test_key_alloc("DS1990");
+    const iButtonWriteTargetMask good = ibutton_protocols_get_write_targets(protocols, key);
+
+    uint8_t* rom = ibutton_key_get_protocol_data(key);
+    rom[0] = 0x01;
+    const bool valid = ibutton_protocols_is_valid(protocols, key);
+    const bool writable = ibutton_protocols_is_writable(protocols, key);
+    const iButtonWriteTargetMask bad = ibutton_protocols_get_write_targets(protocols, key);
+    ibutton_key_free(key);
+
+    mu_check(!valid);
+    mu_check(writable);
+    mu_assert_int_eq(good, bad);
+}
+
 MU_TEST(ibutton_test_tm01x_image) {
     static const uint8_t cyfral[] = {0x1D, 0xED, 0xED, 0xB7, 0xE0, 0x00, 0x00, 0x00};
     static const uint8_t metakom[] = {0x29, 0xF0, 0x56, 0x0B, 0xE0, 0x00, 0x00, 0x00};
@@ -540,6 +557,7 @@ MU_TEST_SUITE(ibutton_test_suite) {
     MU_RUN_TEST(ibutton_test_cyfral_round_trip);
     MU_RUN_TEST(ibutton_test_metakom_round_trip);
     MU_RUN_TEST(ibutton_test_metakom_odd_parity);
+    MU_RUN_TEST(ibutton_test_dallas_bad_crc);
     MU_RUN_TEST(ibutton_test_tm01x_image);
     MU_RUN_TEST(ibutton_test_rw057cm_rom);
     MU_RUN_TEST(ibutton_test_write_targets);

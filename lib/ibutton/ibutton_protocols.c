@@ -177,12 +177,10 @@ iButtonWriteTargetMask
     furi_check(key);
 
     const iButtonProtocolId id = ibutton_key_get_protocol_id(key);
+    const iButtonProtocolData* data = ibutton_key_get_protocol_data(key);
 
     GET_PROTOCOL_GROUP(id);
-
-    if(!GROUP_BASE->get_write_targets) return 0;
-
-    return GROUP_BASE->get_write_targets(GROUP_DATA, PROTOCOL_ID);
+    return GROUP_BASE->get_write_targets(GROUP_DATA, data, PROTOCOL_ID);
 }
 
 bool ibutton_protocols_write_id(iButtonProtocols* protocols, iButtonKey* key) {
@@ -203,10 +201,6 @@ bool ibutton_protocols_write_id_targets(
     iButtonProtocolData* data = ibutton_key_get_protocol_data(key);
 
     GET_PROTOCOL_GROUP(id);
-
-    // The last gate: an invalid code can lock a TM01x blank until it is erased
-    if(!GROUP_BASE->is_writable(GROUP_DATA, data, PROTOCOL_ID)) return false;
-
     return GROUP_BASE->write_id(GROUP_DATA, data, PROTOCOL_ID, write_ctx);
 }
 
@@ -402,7 +396,7 @@ bool ibutton_protocols_is_writable(iButtonProtocols* protocols, const iButtonKey
     const iButtonProtocolData* data = ibutton_key_get_protocol_data(key);
 
     GET_PROTOCOL_GROUP(id);
-    return GROUP_BASE->is_writable(GROUP_DATA, data, PROTOCOL_ID);
+    return GROUP_BASE->get_write_targets(GROUP_DATA, data, PROTOCOL_ID) != 0;
 }
 
 void ibutton_protocols_get_editable_data(

@@ -25,18 +25,6 @@ typedef bool (*iButtonProtocolGroupIsValidFunc)(
     const iButtonProtocolData*,
     iButtonProtocolLocalId);
 
-/**
- * Check whether a blank could carry the data.
- *
- * Deliberately not is_valid(): the two ask different questions. A Dallas ROM whose CRC
- * does not match is still something a blank can carry, and writing one is a thing people
- * do on purpose, while a Metakom frame with odd parity is not a frame at all.
- */
-typedef bool (*iButtonProtocolGroupIsWritableFunc)(
-    iButtonProtocolGroupData*,
-    const iButtonProtocolData*,
-    iButtonProtocolLocalId);
-
 typedef void (*iButtonProtocolGroupGetDataFunc)(
     iButtonProtocolGroupData*,
     iButtonProtocolData*,
@@ -80,8 +68,12 @@ typedef bool (*iButtonProtocolGroupWriteFunc)(
     iButtonProtocolData*,
     iButtonProtocolLocalId);
 
-typedef iButtonWriteTargetMask (
-    *iButtonProtocolGroupGetTargetsFunc)(iButtonProtocolGroupData*, iButtonProtocolLocalId);
+/** Blanks that can carry this very key: none for data that is no frame at all, as a Metakom code
+ * with odd parity. A Dallas ROM with a wrong CRC has some: people write those on purpose. */
+typedef iButtonWriteTargetMask (*iButtonProtocolGroupGetTargetsFunc)(
+    iButtonProtocolGroupData*,
+    const iButtonProtocolData*,
+    iButtonProtocolLocalId);
 
 typedef bool (*iButtonProtocolGroupWriteIdFunc)(
     iButtonProtocolGroupData*,
@@ -134,7 +126,6 @@ typedef struct {
     iButtonProtocolGroupRenderFunc render_error;
 
     iButtonProtocolGroupIsValidFunc is_valid;
-    iButtonProtocolGroupIsWritableFunc is_writable;
     iButtonProtocolGroupGetDataFunc get_editable_data;
 
     iButtonProtocolGroupApplyFunc apply_edits;

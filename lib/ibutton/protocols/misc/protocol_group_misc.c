@@ -201,11 +201,25 @@ static bool ibutton_protocol_group_misc_hears_code(void* context) {
     return heard;
 }
 
-static iButtonWriteTargetMask ibutton_protocol_group_misc_get_write_targets(
+static bool ibutton_protocol_group_misc_is_valid(
     iButtonProtocolGroupMisc* group,
+    const iButtonProtocolData* data,
     iButtonProtocolLocalId id) {
     UNUSED(group);
     furi_assert(id < iButtonProtocolMiscMax);
+
+    const iButtonProtocolMiscBase* protocol = ibutton_protocols_misc[id];
+    return protocol->is_valid ? protocol->is_valid(data) : true;
+}
+
+static iButtonWriteTargetMask ibutton_protocol_group_misc_get_write_targets(
+    iButtonProtocolGroupMisc* group,
+    const iButtonProtocolData* data,
+    iButtonProtocolLocalId id) {
+    furi_assert(id < iButtonProtocolMiscMax);
+
+    // The only gate before a write: an invalid code can lock a TM01x blank until it is erased
+    if(!ibutton_protocol_group_misc_is_valid(group, data, id)) return 0;
 
     return ibutton_write_targets_for_key_type(ibutton_protocols_misc[id]->blank_key_type);
 }
@@ -223,7 +237,7 @@ static bool ibutton_protocol_group_misc_write_id(
     const iButtonWriteTargetRequest request = {
         .type = protocol->blank_key_type,
         .data = data,
-        .targets = ibutton_write_targets_for_key_type(protocol->blank_key_type),
+        .targets = ibutton_protocol_group_misc_get_write_targets(group, data, id),
         .hears_code = ibutton_protocol_group_misc_hears_code,
         .context = &expected,
     };
@@ -331,17 +345,6 @@ static void ibutton_protocol_group_misc_render_error(
     if(protocol->render_error) protocol->render_error(result, data);
 }
 
-static bool ibutton_protocol_group_misc_is_valid(
-    iButtonProtocolGroupMisc* group,
-    const iButtonProtocolData* data,
-    iButtonProtocolLocalId id) {
-    UNUSED(group);
-    furi_assert(id < iButtonProtocolMiscMax);
-
-    const iButtonProtocolMiscBase* protocol = ibutton_protocols_misc[id];
-    return protocol->is_valid ? protocol->is_valid(data) : true;
-}
-
 static void ibutton_protocol_group_misc_get_editable_data(
     iButtonProtocolGroupMisc* group,
     iButtonProtocolData* data,
@@ -393,8 +396,6 @@ const iButtonProtocolGroupBase ibutton_protocol_group_misc = {
     .render_error = (iButtonProtocolGroupRenderFunc)ibutton_protocol_group_misc_render_error,
 
     .is_valid = (iButtonProtocolGroupIsValidFunc)ibutton_protocol_group_misc_is_valid,
-    // An invalid code is no frame at all, so no blank can carry it
-    .is_writable = (iButtonProtocolGroupIsWritableFunc)ibutton_protocol_group_misc_is_valid,
     .get_editable_data =
         (iButtonProtocolGroupGetDataFunc)ibutton_protocol_group_misc_get_editable_data,
     .apply_edits = (iButtonProtocolGroupApplyFunc)ibutton_protocol_group_misc_apply_edits,
