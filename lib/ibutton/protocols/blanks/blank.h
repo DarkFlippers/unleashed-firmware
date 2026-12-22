@@ -9,6 +9,7 @@
  *    app. The build fails until each lists it.
  * 4. If it takes Dallas keys, name it in the write_targets of the Dallas protocols it can carry.
  * 5. Bump the API minor version, as the enum is public, and update the iButton unit tests.
+ * 6. Add it to documentation/iButtonBlanks.md, and update the date and version there.
  */
 
 #pragma once
