@@ -2,6 +2,7 @@
 
 #include <furi_hal_resources.h>
 
+#include "dallas_common.h"
 #include "protocol_group_dallas_defs.h"
 
 #include "../../ibutton_write_targets_i.h"
@@ -99,17 +100,24 @@ static iButtonProtocolLocalId
 static bool ibutton_protocol_group_dallas_detect(
     iButtonProtocolGroupDallas* group,
     iButtonProtocolLocalId* id) {
-    uint8_t rom_data[IBUTTON_BLANK_ROM_SIZE];
+    DallasCommonRomData rom_data;
     OneWireHost* host = group->host;
 
     onewire_host_start(host);
     furi_delay_ms(100);
 
     FURI_CRITICAL_ENTER();
-    const bool found = onewire_host_search(host, rom_data, OneWireHostSearchModeNormal);
+    bool found = onewire_host_search(host, rom_data.bytes, OneWireHostSearchModeNormal);
     FURI_CRITICAL_EXIT();
 
     onewire_host_reset_search(host);
+
+    // Some keys answer only Read ROM. Read twice: noise or a Cyfral/Metakom key can pass one CRC
+    if(!found) {
+        found = dallas_common_reset_and_read_rom(host, &rom_data) &&
+                dallas_common_is_valid_crc(&rom_data) &&
+                dallas_common_is_still_there(host, &rom_data);
+    }
 
     if(!found) {
         onewire_host_stop(host);
@@ -118,7 +126,7 @@ static bool ibutton_protocol_group_dallas_detect(
 
     /* If a 1-Wire device was found, id is guaranteed to be
      * one of the known keys or DSGeneric. */
-    *id = ibutton_protocol_group_dallas_get_id_by_family_code(rom_data[0]);
+    *id = ibutton_protocol_group_dallas_get_id_by_family_code(rom_data.fields.family_code);
     return true;
 }
 

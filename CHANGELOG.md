@@ -8,6 +8,7 @@
 - iButton: **Write Cyfral and Metakom keys onto RW057CM blanks** (by @mishamyte | PR #1321)
 - iButton: **Write generic Dallas keys (unknown family codes) onto TM01x blanks** (by @mishamyte | PR #1322)
 - iButton: **Rework blank type handling, take only the memory a key needs, stop DS1996 reads and Write Copy from freezing the system, and never show the previous key as a new read** (by @mishamyte | PR #1325 | Closes #1324)
+- iButton: **Read Dallas keys that do not answer Search ROM** (by @mishamyte | PR #1328 | Fixes #1327)
 - Desktop: **Add three dolphin animations: door reader and Miata at the gate (levels 2-3), bolt thrown in the Zone (level 3)** (by @mishamyte | PR #1329)
 ## Other changes
 - None yet.
