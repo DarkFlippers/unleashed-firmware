@@ -51,26 +51,17 @@ bool dallas_common_skip_rom(OneWireHost* host);
 
 bool dallas_common_read_rom(OneWireHost* host, DallasCommonRomData* rom_data);
 
-bool dallas_common_write_scratchpad(
-    OneWireHost* host,
-    uint16_t address,
-    const uint8_t* data,
-    size_t data_size);
+/* Masks the scheduler itself. False if no device answered or the line was shorted; true with a bad
+ * CRC */
+bool dallas_common_reset_and_read_rom(OneWireHost* host, DallasCommonRomData* rom_data);
 
-bool dallas_common_read_scratchpad(
-    OneWireHost* host,
-    DallasCommonAddressRegs* regs,
-    uint8_t* data,
-    size_t data_size);
+/* Masks the scheduler itself. For after a memory read: a lifted key reads as FF, with no error */
+bool dallas_common_is_still_there(OneWireHost* host, const DallasCommonRomData* rom_data);
 
-bool dallas_common_copy_scratchpad(
-    OneWireHost* host,
-    const DallasCommonAddressRegs* regs,
-    uint32_t timeout_us);
-
+/* Masks the scheduler itself, for a few bytes at a time */
 bool dallas_common_read_mem(OneWireHost* host, uint16_t address, uint8_t* data, size_t data_size);
 
-/* Combined operations */
+/* Combined operations, masking the scheduler themselves for one transaction at a time */
 bool dallas_common_write_mem(
     OneWireHost* host,
     uint32_t timeout_us,

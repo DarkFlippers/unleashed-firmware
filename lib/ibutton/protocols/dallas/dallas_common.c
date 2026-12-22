@@ -11,6 +11,8 @@
 #define DALLAS_COMMON_COPY_SCRATCH_MIN_TIMEOUT_US 5U
 #define DALLAS_COMMON_COPY_SCRATCH_POLL_COUNT     20U
 
+#define DALLAS_COMMON_READ_MEM_CHUNK_SIZE 8U
+
 #define DALLAS_COMMON_END_ADDRESS_MASK 0x01F
 #define DALLAS_COMMON_STATUS_FLAG_PF   (1U << 5)
 #define DALLAS_COMMON_STATUS_FLAG_OF   (1U << 6)
@@ -35,61 +37,126 @@ bool dallas_common_read_rom(OneWireHost* host, DallasCommonRomData* rom_data) {
     return dallas_common_is_valid_crc(rom_data);
 }
 
-bool dallas_common_write_scratchpad(
-    OneWireHost* host,
-    uint16_t address,
-    const uint8_t* data,
-    size_t data_size) {
-    onewire_host_write(host, DALLAS_COMMON_CMD_WRITE_SCRATCH);
-    onewire_host_write(host, (uint8_t)address);
-    onewire_host_write(host, (uint8_t)(address >> BITS_IN_BYTE));
+bool dallas_common_reset_and_read_rom(OneWireHost* host, DallasCommonRomData* rom_data) {
+    FURI_CRITICAL_ENTER();
+    const bool present = onewire_host_reset(host);
+    if(present) dallas_common_read_rom(host, rom_data);
+    FURI_CRITICAL_EXIT();
 
-    onewire_host_write_bytes(host, data, data_size);
-
-    return true;
+    // No device has family code 0: the line was shorted. All zeroes would pass the CRC.
+    return present && rom_data->fields.family_code != 0;
 }
 
-bool dallas_common_read_scratchpad(
-    OneWireHost* host,
-    DallasCommonAddressRegs* regs,
-    uint8_t* data,
-    size_t data_size) {
-    onewire_host_write(host, DALLAS_COMMON_CMD_READ_SCRATCH);
-    onewire_host_read_bytes(host, regs->bytes, sizeof(DallasCommonAddressRegs));
-    onewire_host_read_bytes(host, data, data_size);
+bool dallas_common_is_still_there(OneWireHost* host, const DallasCommonRomData* rom_data) {
+    DallasCommonRomData now;
 
-    return true;
-}
-
-bool dallas_common_copy_scratchpad(
-    OneWireHost* host,
-    const DallasCommonAddressRegs* regs,
-    uint32_t timeout_us) {
-    onewire_host_write(host, DALLAS_COMMON_CMD_COPY_SCRATCH);
-    onewire_host_write_bytes(host, regs->bytes, sizeof(DallasCommonAddressRegs));
-
-    const uint32_t poll_delay =
-        MAX(timeout_us / DALLAS_COMMON_COPY_SCRATCH_POLL_COUNT,
-            DALLAS_COMMON_COPY_SCRATCH_MIN_TIMEOUT_US);
-
-    uint32_t time_elapsed;
-    for(time_elapsed = 0; time_elapsed < timeout_us; time_elapsed += poll_delay) {
-        if(!onewire_host_read_bit(host)) break;
-        furi_delay_us(poll_delay);
-    }
-
-    return time_elapsed < timeout_us;
+    return dallas_common_reset_and_read_rom(host, &now) &&
+           memcmp(now.bytes, rom_data->bytes, sizeof(now.bytes)) == 0;
 }
 
 bool dallas_common_read_mem(OneWireHost* host, uint16_t address, uint8_t* data, size_t data_size) {
+    FURI_CRITICAL_ENTER();
     onewire_host_write(host, DALLAS_COMMON_CMD_READ_MEM);
 
     onewire_host_write(host, (uint8_t)address);
     onewire_host_write(host, (uint8_t)(address >> BITS_IN_BYTE));
+    FURI_CRITICAL_EXIT();
 
-    onewire_host_read_bytes(host, data, (uint16_t)data_size);
+    // The device waits for the next read slot as long as it takes, so the scheduler runs in between
+    for(size_t i = 0; i < data_size; i += DALLAS_COMMON_READ_MEM_CHUNK_SIZE) {
+        const size_t chunk_size = MIN(data_size - i, DALLAS_COMMON_READ_MEM_CHUNK_SIZE);
+
+        FURI_CRITICAL_ENTER();
+        onewire_host_read_bytes(host, data + i, (uint16_t)chunk_size);
+        FURI_CRITICAL_EXIT();
+    }
 
     return true;
+}
+
+// A write goes page by page, each step a transaction of its own: the scheduler runs in between
+static bool dallas_common_select_device(OneWireHost* host) {
+    return onewire_host_reset(host) && dallas_common_skip_rom(host);
+}
+
+static bool dallas_common_write_scratchpad(
+    OneWireHost* host,
+    uint16_t address,
+    const uint8_t* data,
+    size_t data_size) {
+    FURI_CRITICAL_ENTER();
+    const bool present = dallas_common_select_device(host);
+    if(present) {
+        onewire_host_write(host, DALLAS_COMMON_CMD_WRITE_SCRATCH);
+        onewire_host_write(host, (uint8_t)address);
+        onewire_host_write(host, (uint8_t)(address >> BITS_IN_BYTE));
+        onewire_host_write_bytes(host, data, data_size);
+    }
+    FURI_CRITICAL_EXIT();
+
+    return present;
+}
+
+static bool dallas_common_read_scratchpad(
+    OneWireHost* host,
+    DallasCommonAddressRegs* regs,
+    uint8_t* data,
+    size_t data_size) {
+    FURI_CRITICAL_ENTER();
+    const bool present = dallas_common_select_device(host);
+    if(present) {
+        onewire_host_write(host, DALLAS_COMMON_CMD_READ_SCRATCH);
+        onewire_host_read_bytes(host, regs->bytes, sizeof(DallasCommonAddressRegs));
+        onewire_host_read_bytes(host, data, data_size);
+    }
+    FURI_CRITICAL_EXIT();
+
+    return present;
+}
+
+static bool dallas_common_copy_scratchpad(
+    OneWireHost* host,
+    const DallasCommonAddressRegs* regs,
+    uint32_t timeout_us) {
+    const uint32_t poll_delay =
+        MAX(timeout_us / DALLAS_COMMON_COPY_SCRATCH_POLL_COUNT,
+            DALLAS_COMMON_COPY_SCRATCH_MIN_TIMEOUT_US);
+    uint32_t time_elapsed = timeout_us;
+
+    FURI_CRITICAL_ENTER();
+    if(dallas_common_select_device(host)) {
+        onewire_host_write(host, DALLAS_COMMON_CMD_COPY_SCRATCH);
+        onewire_host_write_bytes(host, regs->bytes, sizeof(DallasCommonAddressRegs));
+
+        for(time_elapsed = 0; time_elapsed < timeout_us; time_elapsed += poll_delay) {
+            if(!onewire_host_read_bit(host)) break;
+            furi_delay_us(poll_delay);
+        }
+    }
+    FURI_CRITICAL_EXIT();
+
+    return time_elapsed < timeout_us;
+}
+
+static bool dallas_common_write_page(
+    OneWireHost* host,
+    uint32_t timeout_us,
+    uint16_t address,
+    const uint8_t* data,
+    uint8_t* scratch,
+    size_t page_size) {
+    DallasCommonAddressRegs regs;
+
+    // Verify the scratchpad before it is written to internal memory
+    if(!dallas_common_write_scratchpad(host, address, data, page_size)) return false;
+    if(!dallas_common_read_scratchpad(host, &regs, scratch, page_size)) return false;
+    if(memcmp(data, scratch, page_size) != 0) return false;
+
+    if(!dallas_common_copy_scratchpad(host, &regs, timeout_us)) return false;
+
+    // The AA flag tells that the copy was made
+    if(!dallas_common_read_scratchpad(host, &regs, scratch, 0)) return false;
+    return regs.fields.status & DALLAS_COMMON_STATUS_FLAG_AA;
 }
 
 bool dallas_common_write_mem(
@@ -101,43 +168,16 @@ bool dallas_common_write_mem(
     // Data size must be a multiple of page size
     furi_check(data_size % page_size == 0);
 
-    DallasCommonAddressRegs regs;
     uint8_t* scratch = malloc(page_size);
+    bool success = true;
 
-    size_t i;
-    for(i = 0; i < data_size; i += page_size) {
-        const uint8_t* data_ptr = data + i;
-
-        // Write scratchpad with the next page value
-        if(!onewire_host_reset(host)) break;
-        if(!dallas_common_skip_rom(host)) break;
-        if(!dallas_common_write_scratchpad(host, i, data_ptr, page_size)) break;
-
-        // Read back the scratchpad contents and address registers
-        if(!onewire_host_reset(host)) break;
-        if(!dallas_common_skip_rom(host)) break;
-        if(!dallas_common_read_scratchpad(host, &regs, scratch, page_size)) break;
-
-        // Verify scratchpad contents
-        if(memcmp(data_ptr, scratch, page_size) != 0) break;
-
-        // Write scratchpad to internal memory
-        if(!onewire_host_reset(host)) break;
-        if(!dallas_common_skip_rom(host)) break;
-        if(!dallas_common_copy_scratchpad(host, &regs, timeout_us)) break;
-
-        // Read back the address registers again
-        if(!onewire_host_reset(host)) break;
-        if(!dallas_common_skip_rom(host)) break;
-        if(!dallas_common_read_scratchpad(host, &regs, scratch, 0)) break;
-
-        // Check if AA flag is set
-        if(!(regs.fields.status & DALLAS_COMMON_STATUS_FLAG_AA)) break;
+    for(size_t i = 0; i < data_size && success; i += page_size) {
+        success = dallas_common_write_page(host, timeout_us, i, data + i, scratch, page_size);
     }
 
     free(scratch);
 
-    return i == data_size;
+    return success;
 }
 
 bool dallas_common_emulate_search_rom(OneWireSlave* bus, const DallasCommonRomData* rom_data) {

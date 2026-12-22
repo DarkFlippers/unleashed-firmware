@@ -2,6 +2,7 @@
 #include "ibutton_protocols.h"
 
 #include <core/check.h>
+#include <toolbox/api_lock.h>
 
 typedef enum {
     iButtonMessageEnd,
@@ -17,6 +18,7 @@ typedef struct {
     iButtonMessageType type;
     union {
         iButtonKey* key;
+        FuriApiLock lock; /**< Stop only: unlocked once idle, NULL if nobody waits */
     } data;
 } iButtonMessage;
 
@@ -100,9 +102,7 @@ void ibutton_worker_write_id_start(iButtonWorker* worker, iButtonKey* key) {
     furi_check(key);
 
     // Refused before the worker starts, not in the tick: letting the attempt fail would be
-    // reported as "no blank detected", indistinguishable from an empty reader, and write
-    // mode's quant is a second, so a veto raised in the tick would leave "Writing ID" up for
-    // that long first.
+    // reported as "no blank detected", indistinguishable from an empty reader.
     if(!ibutton_protocols_is_writable(worker->protocols, key)) {
         ibutton_worker_write_report(worker, iButtonWorkerWriteCannotWrite);
         return;
@@ -136,10 +136,22 @@ void ibutton_worker_emulate_start(iButtonWorker* worker, iButtonKey* key) {
 void ibutton_worker_stop(iButtonWorker* worker) {
     furi_check(worker);
 
-    iButtonMessage message = {.type = iButtonMessageStop};
+    // The caller goes on to reset, load or free the key, so it must not get there while the worker
+    // still uses it. A callback, on the worker's own thread, cannot wait for itself.
+    const bool wait = furi_thread_get_state(worker->thread) != FuriThreadStateStopped &&
+                      furi_thread_get_current_id() != furi_thread_get_id(worker->thread);
+
+    iButtonMessage message = {
+        .type = iButtonMessageStop,
+        .data.lock = wait ? api_lock_alloc_locked() : NULL,
+    };
 
     furi_check(
         furi_message_queue_put(worker->messages, &message, FuriWaitForever) == FuriStatusOk);
+
+    if(message.data.lock) {
+        api_lock_wait_unlock_and_free(message.data.lock);
+    }
 }
 
 void ibutton_worker_free(iButtonWorker* worker) {
@@ -171,6 +183,7 @@ void ibutton_worker_stop_thread(iButtonWorker* worker) {
 void ibutton_worker_switch_mode(iButtonWorker* worker, iButtonWorkerMode mode) {
     ibutton_worker_modes[worker->mode_index].stop(worker);
     worker->mode_index = mode;
+    worker->wait = ibutton_worker_modes[mode].quant;
     ibutton_worker_modes[worker->mode_index].start(worker);
 }
 
@@ -191,11 +204,12 @@ static int32_t ibutton_worker_thread(void* thread_context) {
     iButtonMessage message;
     FuriStatus status;
 
+    worker->wait = ibutton_worker_modes[worker->mode_index].quant;
     ibutton_worker_modes[worker->mode_index].start(worker);
 
     while(running) {
-        status = furi_message_queue_get(
-            worker->messages, &message, ibutton_worker_modes[worker->mode_index].quant);
+        const iButtonWorkerModeType* mode = &ibutton_worker_modes[worker->mode_index];
+        status = furi_message_queue_get(worker->messages, &message, worker->wait);
         if(status == FuriStatusOk) {
             switch(message.type) {
             case iButtonMessageEnd:
@@ -206,6 +220,7 @@ static int32_t ibutton_worker_thread(void* thread_context) {
             case iButtonMessageStop:
                 ibutton_worker_switch_mode(worker, iButtonWorkerModeIdle);
                 ibutton_worker_set_key_p(worker, NULL);
+                if(message.data.lock) api_lock_unlock(message.data.lock);
                 break;
             case iButtonMessageRead:
                 ibutton_worker_set_key_p(worker, message.data.key);
@@ -230,7 +245,9 @@ static int32_t ibutton_worker_thread(void* thread_context) {
                 break;
             }
         } else if(status == FuriStatusErrorTimeout) {
-            ibutton_worker_modes[worker->mode_index].tick(worker);
+            // Before the tick, which may switch the mode
+            worker->wait = mode->quant;
+            mode->tick(worker);
         } else {
             furi_crash("iButton worker error");
         }
