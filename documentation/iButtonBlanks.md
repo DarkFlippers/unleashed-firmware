@@ -64,7 +64,7 @@ If the Flipper says `No enabled blank can write this key` or `No blanks enabled`
 
 1. Open `iButton -> Extra Actions -> Erase TM01x`.
 2. Hold the blank to the Flipper's iButton contacts. Keep it still until `Successfully erased!`.
-3. Write the new key with `Write ID`. An erased blank accepts Cyfral, Metakom and Dallas keys again.
+3. Write the new key with `Write ID`. An erased blank accepts any key listed for TM01A in the [table](#keys-and-blanks).
 
 If you see another message:
 
