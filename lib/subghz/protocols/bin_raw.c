@@ -363,8 +363,14 @@ void* subghz_protocol_decoder_bin_raw_alloc(SubGhzEnvironment* environment) {
     return instance;
 }
 
+static void subghz_protocol_decoder_bin_raw_clear_capture(SubGhzProtocolDecoderBinRAW* instance) {
+    instance->decoder.parser_step = BinRAWDecoderStepNoParse;
+    instance->data_raw_ind = 0;
+}
+
 void subghz_protocol_decoder_bin_raw_release_buffers(SubGhzProtocolDecoderBinRAW* instance) {
     furi_assert(instance);
+    subghz_protocol_decoder_bin_raw_clear_capture(instance);
     free(instance->data_raw);
     free(instance->data);
     instance->data_raw = NULL;
@@ -382,8 +388,7 @@ void subghz_protocol_decoder_bin_raw_reset(void* context) {
 #ifdef BIN_RAW_DEBUG
     UNUSED(instance);
 #else
-    instance->decoder.parser_step = BinRAWDecoderStepNoParse;
-    instance->data_raw_ind = 0;
+    subghz_protocol_decoder_bin_raw_clear_capture(instance);
 #endif
 }
 
