@@ -1,6 +1,7 @@
 #pragma once
 
 #include <furi.h>
+#include <stdatomic.h>
 #include <furi_hal_bt.h>
 #include <furi_hal_usb.h>
 #include <furi_hal_usb_hid.h>
@@ -45,6 +46,8 @@ struct Hid {
     Bt* bt;
     Gui* gui;
     NotificationApp* notifications;
+    atomic_bool report_failed;
+    atomic_bool report_alert_pending;
     ViewDispatcher* view_dispatcher;
     SceneManager* scene_manager;
     Submenu* submenu;
@@ -77,16 +80,18 @@ void bt_hid_save_cfg(Hid* app);
 #define hid_model_connected(model) (true)
 #endif
 
-void hid_hal_keyboard_press(Hid* instance, uint16_t event);
-void hid_hal_keyboard_release(Hid* instance, uint16_t event);
-void hid_hal_keyboard_release_all(Hid* instance);
+bool hid_report_result(Hid* instance, bool success);
 
-void hid_hal_consumer_key_press(Hid* instance, uint16_t event);
-void hid_hal_consumer_key_release(Hid* instance, uint16_t event);
-void hid_hal_consumer_key_release_all(Hid* instance);
+bool hid_hal_keyboard_press(Hid* instance, uint16_t event);
+bool hid_hal_keyboard_release(Hid* instance, uint16_t event);
+bool hid_hal_keyboard_release_all(Hid* instance);
 
-void hid_hal_mouse_move(Hid* instance, int8_t dx, int8_t dy);
-void hid_hal_mouse_scroll(Hid* instance, int8_t delta);
-void hid_hal_mouse_press(Hid* instance, uint16_t event);
-void hid_hal_mouse_release(Hid* instance, uint16_t event);
-void hid_hal_mouse_release_all(Hid* instance);
+bool hid_hal_consumer_key_press(Hid* instance, uint16_t event);
+bool hid_hal_consumer_key_release(Hid* instance, uint16_t event);
+bool hid_hal_consumer_key_release_all(Hid* instance);
+
+bool hid_hal_mouse_move(Hid* instance, int8_t dx, int8_t dy);
+bool hid_hal_mouse_scroll(Hid* instance, int8_t delta);
+bool hid_hal_mouse_press(Hid* instance, uint16_t event);
+bool hid_hal_mouse_release(Hid* instance, uint16_t event);
+bool hid_hal_mouse_release_all(Hid* instance);
