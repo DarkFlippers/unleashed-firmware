@@ -208,6 +208,8 @@ static void nfc_cli_dump_execute(PipeSide* pipe, NfcCliActionContext* context) {
             const char* path = furi_string_get_cstr(instance->file_path);
             if(nfc_device_save(instance->nfc_device, path)) {
                 printf("Dump saved to \'%s\'\r\n", path);
+            } else {
+                printf(ANSI_FG_RED "Error: failed to save to \'%s\'\r\n" ANSI_RESET, path);
             }
         } else {
             printf(
