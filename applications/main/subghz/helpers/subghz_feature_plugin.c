@@ -58,7 +58,6 @@ const void* subghz_feature_plugin_load(
     const void* entry_point = NULL;
     PluginManagerError error = plugin_manager_load_single(*manager, path);
     if(error == PluginManagerErrorNone) {
-        // Checks the descriptor but not what it points at, so a .fal can still export nothing.
         entry_point = plugin_manager_get_ep(*manager, 0);
     }
     if(entry_point) {
