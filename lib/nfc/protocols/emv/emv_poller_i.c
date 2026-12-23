@@ -112,10 +112,10 @@ static bool
     uint8_t i = 0;
     bool success = false;
 
-    // Every case below bounds tlen against sizeof(the destination it writes to), in one of
-    // three forms: != for a fixed-width value, >= where the last byte is reserved for the
-    // NUL written at dest[tlen], and > where the whole field is usable because a separate
-    // *_len records how much of it is valid.
+    // tlen comes from the card. A copy must fit its destination: != sizeof where the value has
+    // to fill it, >= where a NUL follows, > otherwise. AFL and PDOL data hold any uint8_t tlen,
+    // so they need no such check. A case that reads or skips a fixed number of bytes rejects a
+    // shorter tlen, or it would use bytes past the value. Track 2 bounds its loops instead.
     switch(tag) {
     case EMV_TAG_LOG_FMT:
         if(tlen > sizeof(app->log_fmt)) return emv_tag_rejected(tag, tlen);
@@ -177,6 +177,7 @@ static bool
         FURI_LOG_T(TAG, "found EMV_TAG_APPL_NAME %x: %s", tag, app->application_name);
         break;
     case EMV_TAG_APPL_EFFECTIVE:
+        if(tlen < 3) return emv_tag_rejected(tag, tlen);
         app->effective_year = buff[i];
         app->effective_month = buff[i + 1];
         app->effective_day = buff[i + 2];
@@ -271,6 +272,7 @@ static bool
         FURI_LOG_T(TAG, "found EMV_TAG_PAN %x", tag);
         break;
     case EMV_TAG_EXP_DATE:
+        if(tlen < 3) return emv_tag_rejected(tag, tlen);
         app->exp_year = buff[i];
         app->exp_month = buff[i + 1];
         app->exp_day = buff[i + 2];
@@ -278,16 +280,19 @@ static bool
         FURI_LOG_T(TAG, "found EMV_TAG_EXP_DATE %x", tag);
         break;
     case EMV_TAG_CURRENCY_CODE:
+        if(tlen < 2) return emv_tag_rejected(tag, tlen);
         app->currency_code = (buff[i] << 8 | buff[i + 1]);
         success = true;
         FURI_LOG_T(TAG, "found EMV_TAG_CURRENCY_CODE %x", tag);
         break;
     case EMV_TAG_COUNTRY_CODE:
+        if(tlen < 2) return emv_tag_rejected(tag, tlen);
         app->country_code = (buff[i] << 8 | buff[i + 1]);
         success = true;
         FURI_LOG_T(TAG, "found EMV_TAG_COUNTRY_CODE %x", tag);
         break;
     case EMV_TAG_LOG_ENTRY:
+        if(tlen < 2) return emv_tag_rejected(tag, tlen);
         app->log_sfi = buff[i];
         app->log_records = buff[i + 1];
         success = true;
@@ -299,10 +304,12 @@ static bool
             app->log_records);
         break;
     case EMV_TAG_LAST_ONLINE_ATC:
+        if(tlen < 2) return emv_tag_rejected(tag, tlen);
         app->last_online_atc = (buff[i] << 8 | buff[i + 1]);
         success = true;
         break;
     case EMV_TAG_ATC:
+        if(tlen < 2) return emv_tag_rejected(tag, tlen);
         if(emv_trans_writable(app))
             app->trans[app->active_tr].atc = (buff[i] << 8 | buff[i + 1]);
         else
@@ -316,12 +323,12 @@ static bool
         success = true;
         break;
     case EMV_TAG_LOG_COUNTRY:
-        if(!emv_trans_writable(app)) return emv_tag_rejected(tag, tlen);
+        if(!emv_trans_writable(app) || tlen < 2) return emv_tag_rejected(tag, tlen);
         app->trans[app->active_tr].country = (buff[i] << 8 | buff[i + 1]);
         success = true;
         break;
     case EMV_TAG_LOG_CURRENCY:
-        if(!emv_trans_writable(app)) return emv_tag_rejected(tag, tlen);
+        if(!emv_trans_writable(app) || tlen < 2) return emv_tag_rejected(tag, tlen);
         app->trans[app->active_tr].currency = (buff[i] << 8 | buff[i + 1]);
         success = true;
         break;
@@ -338,6 +345,7 @@ static bool
         success = true;
         break;
     case EMV_TAG_PIN_TRY_COUNTER:
+        if(tlen < 1) return emv_tag_rejected(tag, tlen);
         app->pin_try_counter = buff[i];
         success = true;
         FURI_LOG_T(TAG, "found EMV_TAG_PIN_TRY_COUNTER %x: %d", tag, app->pin_try_counter);
