@@ -112,11 +112,10 @@ static bool
     uint8_t i = 0;
     bool success = false;
 
-    // Every case below bounds tlen against sizeof(the destination it writes to), in one of
-    // three forms: != for a fixed-width value, >= where the last byte is reserved for the
-    // NUL written at dest[tlen], and > where the whole field is usable because a separate
-    // *_len records how much of it is valid. Cases that read single bytes instead
-    // reject a tlen shorter than what they read.
+    // tlen comes from the card. A copy must fit its destination: != sizeof where the value has
+    // to fill it, >= where a NUL follows, > otherwise. AFL and PDOL data hold any uint8_t tlen,
+    // so they need no such check. A case that reads or skips a fixed number of bytes rejects a
+    // shorter tlen, or it would use bytes past the value. Track 2 bounds its loops instead.
     switch(tag) {
     case EMV_TAG_LOG_FMT:
         if(tlen > sizeof(app->log_fmt)) return emv_tag_rejected(tag, tlen);
