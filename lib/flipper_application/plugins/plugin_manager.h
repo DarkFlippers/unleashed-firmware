@@ -55,9 +55,9 @@ PluginManagerError plugin_manager_load_single(PluginManager* manager, const char
  * @param manager PluginManager instance
  * @param path Path to directory
  * @return PluginManagerErrorNone if the whole directory was read and every plugin of this
- *  application in it loaded - a directory that cannot be opened holds none, and so counts as
- *  success. Otherwise the error of one that did not; use plugin_manager_get_count() for how many
- *  did.
+ *  application in it loaded. Returns PluginManagerErrorLoaderError if the directory cannot be
+ *  opened, or the first error encountered while scanning. Use plugin_manager_get_count() for
+ *  the number of successfully loaded plugins.
  */
 PluginManagerError plugin_manager_load_all(PluginManager* manager, const char* path);
 
