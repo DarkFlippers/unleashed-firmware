@@ -12,6 +12,7 @@
 - Desktop: **Add three dolphin animations: door reader and Miata at the gate (levels 2-3), bolt thrown in the Zone (level 3)** (by @mishamyte | PR #1329)
 - NFC: **Fix EMV tags shorter than expected being read past their end** (by @Endika & @mishamyte | PR #1334)
 - NFC: **Fix endless EMV reads, an empty card shown when the first command fails, and transaction fields running together** (by @mishamyte | PR #1336 | Fixes #1335)
+- NFC: **Fix crashes on empty card replies and on saving some DESFire cards, DESFire cards opening with missing data after losing contact, and bank cards opening without a number when lost at the start of a read** (by @mishamyte | PR #1340 | Fixes #1337, #1338 & #1339)
 ## Other changes
 - None yet.
 <br><br>

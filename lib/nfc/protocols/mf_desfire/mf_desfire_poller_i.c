@@ -28,6 +28,9 @@ MfDesfireError mf_desfire_process_status_code(uint8_t status_code) {
         return MfDesfireErrorAuthentication;
     case NXP_NATIVE_COMMAND_STATUS_ILLEGAL_COMMAND_CODE:
         return MfDesfireErrorCommandNotSupported;
+    case NXP_NATIVE_COMMAND_STATUS_COMMAND_ABORTED:
+        // Means the previous reply broke off, not that the card declined this command
+        return MfDesfireErrorProtocol;
     default:
         return MfDesfireErrorRejected;
     }
@@ -549,6 +552,11 @@ MfDesfireError mf_desfire_poller_read_file_records(
         instance, id, MF_DESFIRE_CMD_READ_RECORDS, offset, size, data);
 }
 
+// Not Protocol: one file that always answers with a wrong length would fail the whole read
+static bool mf_desfire_error_is_lost_card(MfDesfireError error) {
+    return error == MfDesfireErrorTimeout || error == MfDesfireErrorNotPresent;
+}
+
 MfDesfireError mf_desfire_poller_read_file_data_multi(
     MfDesfirePoller* instance,
     const SimpleArray* file_ids,
@@ -597,6 +605,7 @@ MfDesfireError mf_desfire_poller_read_file_data_multi(
             error = mf_desfire_poller_read_file_records(
                 instance, file_id, 0, file_settings_cur->record.size, file_data);
         }
+        if(mf_desfire_error_is_lost_card(error)) break;
     }
 
     return error;
@@ -644,6 +653,12 @@ MfDesfireError
 
     } while(false);
 
+    // Save and the file view expect the same number of IDs, settings and data
+    if(simple_array_get_count(data->file_ids) != simple_array_get_count(data->file_data)) {
+        simple_array_reset(data->file_ids);
+        simple_array_reset(data->file_settings);
+    }
+
     return error;
 }
 
@@ -672,6 +687,7 @@ MfDesfireError mf_desfire_poller_read_applications(
             error = mf_desfire_poller_read_application(instance, current_app);
 
         } while(false);
+        if(mf_desfire_error_is_lost_card(error)) break;
     }
 
     return error;
