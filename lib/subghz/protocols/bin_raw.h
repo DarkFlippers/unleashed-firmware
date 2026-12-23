@@ -47,6 +47,9 @@ void* subghz_protocol_decoder_bin_raw_alloc(SubGhzEnvironment* environment);
  */
 void subghz_protocol_decoder_bin_raw_free(void* context);
 
+/** Release capture storage after the receiver has stopped and the decoder has been reset. */
+void subghz_protocol_decoder_bin_raw_release_buffers(SubGhzProtocolDecoderBinRAW* instance);
+
 /**
  * Reset decoder SubGhzProtocolDecoderBinRAW.
  * @param context Pointer to a SubGhzProtocolDecoderBinRAW instance

@@ -322,16 +322,16 @@ void subghz_scene_receiver_on_enter(void* context) {
         subghz_txrx_hopper_set_state(subghz->txrx, SubGhzHopperStateOFF);
     }
 
-    subghz_txrx_rx_start(subghz->txrx);
-
-    //this scene is re-entered every time a scene on top of it is closed, and RX is
-    //restarted from scratch above - drop whatever the decoders were in the middle of
-    //when RX went down
+    // Config leaves RX running. Join the worker before discarding capture buffers.
+    subghz_txrx_stop(subghz->txrx);
     subghz_receiver_reset(subghz_txrx_get_receiver(subghz->txrx));
-
-    //to use a universal decoder, we are looking for a link to it
     furi_check(
         subghz_txrx_load_decoder_by_name_protocol(subghz->txrx, SUBGHZ_PROTOCOL_BIN_RAW_NAME));
+    if(!(subghz->filter & SubGhzProtocolFlag_BinRAW)) {
+        subghz_protocol_decoder_bin_raw_release_buffers(
+            (SubGhzProtocolDecoderBinRAW*)subghz_txrx_get_decoder(subghz->txrx));
+    }
+    subghz_txrx_rx_start(subghz->txrx);
 
     // RX is running again by now, and the bar is worked out from the history
     furi_mutex_acquire(subghz->history_mutex, FuriWaitForever);

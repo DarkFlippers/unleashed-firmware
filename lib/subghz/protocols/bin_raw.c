@@ -363,12 +363,17 @@ void* subghz_protocol_decoder_bin_raw_alloc(SubGhzEnvironment* environment) {
     return instance;
 }
 
-void subghz_protocol_decoder_bin_raw_free(void* context) {
-    furi_assert(context);
-    SubGhzProtocolDecoderBinRAW* instance = context;
+void subghz_protocol_decoder_bin_raw_release_buffers(SubGhzProtocolDecoderBinRAW* instance) {
+    furi_assert(instance);
     free(instance->data_raw);
     free(instance->data);
-    free(instance);
+    instance->data_raw = NULL;
+    instance->data = NULL;
+}
+
+void subghz_protocol_decoder_bin_raw_free(void* context) {
+    subghz_protocol_decoder_bin_raw_release_buffers(context);
+    free(context);
 }
 
 void subghz_protocol_decoder_bin_raw_reset(void* context) {
