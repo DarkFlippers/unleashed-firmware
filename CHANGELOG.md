@@ -11,6 +11,7 @@
 - iButton: **Read Dallas keys that do not answer Search ROM** (by @mishamyte | PR #1328 | Fixes #1327)
 - Desktop: **Add three dolphin animations: door reader and Miata at the gate (levels 2-3), bolt thrown in the Zone (level 3)** (by @mishamyte | PR #1329)
 - NFC: **Fix EMV tags shorter than expected being read past their end** (by @Endika & @mishamyte | PR #1334)
+- NFC: **Fix endless EMV reads, an empty card shown when the first command fails, and transaction fields running together** (by @mishamyte | PR #1336 | Fixes #1335)
 ## Other changes
 - None yet.
 <br><br>

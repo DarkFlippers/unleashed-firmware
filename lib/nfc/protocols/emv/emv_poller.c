@@ -121,6 +121,7 @@ static NfcCommand emv_poller_handler_read_extra_data(EmvPoller* instance) {
 static NfcCommand emv_poller_handler_read_fail(EmvPoller* instance) {
     FURI_LOG_D(TAG, "Read failed");
     iso14443_4a_poller_halt(instance->iso14443_4a_poller);
+    instance->emv_event.type = EmvPollerEventTypeReadFailed;
     instance->emv_event.data->error = instance->error;
     NfcCommand command = instance->callback(instance->general_event, instance->context);
     instance->state = EmvPollerStateIdle;

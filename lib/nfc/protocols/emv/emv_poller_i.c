@@ -743,7 +743,8 @@ EmvError emv_poller_read_afl(EmvPoller* instance, bool bruteforce_sfi, uint16_t*
             uint8_t record_start = afl->data[i + 1];
             uint8_t record_end = afl->data[i + 2];
             // Iterate through all records in file
-            for(uint8_t record = record_start; record <= record_end; ++record) {
+            // record_end comes from the card: a uint8_t counter would never get past 0xFF
+            for(uint16_t record = record_start; record <= record_end; ++record) {
                 if((sfi <= 3) && (record <= 5))
                     FURI_BIT_SET(
                         *readed_mask,
