@@ -21,7 +21,8 @@
  * the heap, so this covers the record about to be stored plus the menu entry, the status
  * bar strings and the scene work that follow it. With old signals being deleted to make
  * room the list sits at this margin for as long as it keeps receiving, so every one of
- * those allocations happens at the edge and the margin has to hold the largest of them */
+ * those allocations happens at the edge and the margin has to hold the largest of them.
+ * BIN_RAW_BUF_HEAP_LEFT in bin_raw.c has to follow it */
 #define SUBGHZ_HISTORY_RESERVE_ITEM 6144
 
 /** A BinRAW capture prints up to 2048 bytes as hex text and grows by realloc, so the old
