@@ -41,8 +41,8 @@ void lfrfid_write_fill_t5577(LFRFIDWriteRequest* request, uint32_t block0, const
  * @param      bits     Encoded data; (maxblock - 4) * 32 bits are read from position 0
  * @param      invert   Invert every data bit. For a protocol whose T5577 word uses BIPHASE
  *                      (GProxII), not DIPHASE (FDX-B, Jablotron): the EM4305 has one biphase
- *                      mode for both. Not proven on a reader, and Proxmark3 inverts none of
- *                      the three (#1182)
+ *                      mode for both. Not proven on a real EM4305, and Proxmark3 inverts
+ *                      none of the three (#1182)
  */
 void lfrfid_write_fill_em4305(
     LFRFIDWriteRequest* request,

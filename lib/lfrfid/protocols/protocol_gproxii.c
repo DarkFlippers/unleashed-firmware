@@ -292,7 +292,7 @@ bool protocol_gproxii_write_data(ProtocolGProxII* protocol, void* data) {
             request,
             EM4x05_MODULATION_BIPHASE | EM4x05_SET_BITRATE(64) | (7 << EM4x05_MAXBLOCK_SHIFT),
             protocol->data,
-            true); // Inverted to make DIPHASE/BIPHASE.
+            true); // The T5577 word is BIPHASE, see invert in lfrfid_write_fill.h
         result = true;
     }
     return result;
