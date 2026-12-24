@@ -63,8 +63,8 @@ static void subghz_scene_plugin_on_exit(void* context) {
     if(subghz->scene_plugin) {
         subghz->scene_plugin->on_exit(subghz);
         subghz->scene_plugin = NULL;
-        // Outlives the scene's own reset and would point into the unmapped image: the list keeps
-        // its enter callback, which cannot be NULL.
+        // The list keeps its enter callback after a reset, and it points into the image about to
+        // be unmapped. NULL is not allowed, so a stub replaces it.
         variable_item_list_set_enter_callback(
             subghz->variable_item_list, subghz_scene_plugin_enter_stub, NULL);
         wheel_input_reset(subghz->wheel_input);

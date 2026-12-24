@@ -18,6 +18,7 @@ struct HidMouseJigglerStealth {
 
 typedef struct {
     bool connected;
+    bool refused; // Connected, but the last move was not taken, like in a BIOS setup
     bool running;
     int min_interval; // Minimum interval for random range
     int max_interval; // Maximum interval for random range
@@ -82,7 +83,7 @@ static void hid_mouse_jiggler_stealth_draw_callback(Canvas* canvas, void* contex
 
     // "Press Start to jiggle"
     canvas_set_font(canvas, FontPrimary);
-    if(model->running && !model->connected) {
+    if(model->running && (!model->connected || model->refused)) {
         elements_multiline_text(canvas, AlignLeft, 50, "Waiting for\nConnection...");
     } else {
         elements_multiline_text(canvas, AlignLeft, 50, "Press Start\nto jiggle");
@@ -133,9 +134,8 @@ static void hid_mouse_jiggler_stealth_timer_callback(void* context) {
     const int8_t move_x = hid_mouse_jiggler_stealth_random_move();
     const int8_t move_y = hid_mouse_jiggler_stealth_random_move();
 
-    // Check the link first: without one USB vibrates and Bluetooth can report success.
-    // A linked PC in its BIOS setup can still refuse the mouse
-    const bool sent = hid_hal_is_connected(hid) && hid_hal_mouse_move(hid, move_x, move_y);
+    // Check the link first: without it, USB vibrates and Bluetooth can still report success
+    const bool refused = hid_hal_is_connected(hid) && !hid_hal_mouse_move(hid, move_x, move_y);
     bool changed = false;
 
     with_view_model(
@@ -147,8 +147,8 @@ static void hid_mouse_jiggler_stealth_timer_callback(void* context) {
             if(model->running) {
                 furi_timer_start(hid_mouse_jiggler->timer, timer_period);
             }
-            changed = model->connected != sent;
-            model->connected = sent;
+            changed = model->refused != refused;
+            model->refused = refused;
         },
         changed);
 }
@@ -182,7 +182,7 @@ static bool hid_mouse_jiggler_stealth_input_callback(InputEvent* event, void* co
                 switch(event->key) {
                 case InputKeyOk:
                     model->running = !model->running;
-                    model->connected = hid_hal_is_connected(hid_mouse_jiggler->hid);
+                    model->refused = false;
                     ok_pressed = true;
                     running = model->running;
                     min_interval = model->min_interval;
@@ -288,9 +288,16 @@ void hid_mouse_jiggler_stealth_set_connected_status(
     HidMouseJigglerStealth* hid_mouse_jiggler,
     bool connected) {
     furi_assert(hid_mouse_jiggler);
+    bool changed = false;
     with_view_model(
         hid_mouse_jiggler->view,
         HidMouseJigglerStealthModel * model,
-        { model->connected = connected; },
-        true);
+        {
+            changed = model->connected != connected;
+            if(changed) {
+                model->connected = connected;
+                model->refused = false;
+            }
+        },
+        changed);
 }

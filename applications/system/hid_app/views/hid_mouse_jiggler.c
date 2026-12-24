@@ -14,6 +14,7 @@ struct HidMouseJiggler {
 
 typedef struct {
     bool connected;
+    bool refused; // Connected, but the last move was not taken, like in a BIOS setup
     bool running;
     int interval_idx;
     int timer_idx;
@@ -90,7 +91,7 @@ static void hid_mouse_jiggler_draw_callback(Canvas* canvas, void* context) {
     }
 
     canvas_set_font(canvas, FontPrimary);
-    if(model->running && !model->connected) {
+    if(model->running && (!model->connected || model->refused)) {
         elements_multiline_text(canvas, AlignLeft, 48, "Waiting for\nConnection...");
     } else {
         elements_multiline_text(canvas, AlignLeft, 48, "Press Start\nto jiggle");
@@ -141,19 +142,20 @@ static void hid_mouse_jiggler_timer_callback(void* context) {
 
     if(!running) return;
 
-    // Check the link first: without one USB vibrates and Bluetooth can report success.
-    // A linked PC in its BIOS setup can still refuse the mouse
+    // Check the link first: without it, USB vibrates and Bluetooth can still report success
+    const bool connected = hid_hal_is_connected(hid);
     const bool sent =
-        hid_hal_is_connected(hid) &&
+        connected &&
         hid_hal_mouse_move(hid, (counter % 2 == 0) ? -MOUSE_MOVE_SHORT : MOUSE_MOVE_SHORT, 0);
+    const bool refused = connected && !sent;
     bool changed = false;
 
     with_view_model(
         hid_mouse_jiggler->view,
         HidMouseJigglerModel * model,
         {
-            changed = model->connected != sent;
-            model->connected = sent;
+            changed = model->refused != refused;
+            model->refused = refused;
             // Count only moves that went out, or the next one goes the same way as the last
             if(sent) model->counter++;
         },
@@ -184,7 +186,7 @@ static bool hid_mouse_jiggler_input_callback(InputEvent* event, void* context) {
         {
             if(event->type == InputTypePress && event->key == InputKeyOk) {
                 model->running = !model->running;
-                model->connected = hid_hal_is_connected(hid_mouse_jiggler->hid);
+                model->refused = false;
                 if(model->running) {
                     model->start_tick = furi_get_tick();
                 }
@@ -267,9 +269,16 @@ View* hid_mouse_jiggler_get_view(HidMouseJiggler* hid_mouse_jiggler) {
 
 void hid_mouse_jiggler_set_connected_status(HidMouseJiggler* hid_mouse_jiggler, bool connected) {
     furi_assert(hid_mouse_jiggler);
+    bool changed = false;
     with_view_model(
         hid_mouse_jiggler->view,
         HidMouseJigglerModel * model,
-        { model->connected = connected; },
-        true);
+        {
+            changed = model->connected != connected;
+            if(changed) {
+                model->connected = connected;
+                model->refused = false;
+            }
+        },
+        changed);
 }

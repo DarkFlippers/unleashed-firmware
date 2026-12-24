@@ -22,11 +22,8 @@ static void hid_tick_callback(void* context) {
     Hid* app = context;
     // Polled, because USB changes its state in an interrupt, where a view model cannot be locked
     const bool connected = hid_hal_is_connected(app);
-    if(app->jiggler_connected != connected) {
-        app->jiggler_connected = connected;
-        hid_mouse_jiggler_set_connected_status(app->hid_mouse_jiggler, connected);
-        hid_mouse_jiggler_stealth_set_connected_status(app->hid_mouse_jiggler_stealth, connected);
-    }
+    hid_mouse_jiggler_set_connected_status(app->hid_mouse_jiggler, connected);
+    hid_mouse_jiggler_stealth_set_connected_status(app->hid_mouse_jiggler_stealth, connected);
 
     // Coalesce failures from input and timer callbacks without blocking the timer thread.
     if(atomic_exchange(&app->report_alert_pending, false)) {

@@ -13,6 +13,7 @@ static struct {
     ViewPort* view_port;
 } menu_style_redraw;
 
+// gui_update() is not exported, moving a hidden view port to the front asks for the same redraw
 static void menu_style_redraw_timer_callback(void* context) {
     UNUSED(context);
     if(!menu_style_redraw.view_port) {
@@ -35,7 +36,7 @@ static void menu_style_redraw_after(uint32_t ticks) {
 
 // Runs when the plugin is unloaded: by then the menu no longer draws with it
 static __attribute__((destructor)) void menu_style_redraw_free(void) {
-    // Waits for a running callback, so the view port is final after this
+    // Waits for a running callback, so nothing touches the view port after this
     if(menu_style_redraw.timer) furi_timer_free(menu_style_redraw.timer);
     if(menu_style_redraw.view_port) {
         gui_remove_view_port(menu_style_redraw.gui, menu_style_redraw.view_port);

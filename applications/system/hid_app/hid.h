@@ -47,7 +47,6 @@ struct Hid {
     Gui* gui;
     NotificationApp* notifications;
     atomic_bool ble_connected;
-    bool jiggler_connected; // Last state given to the jigglers; a repeat would hide a refused move
     atomic_bool report_failed;
     atomic_bool report_alert_pending;
     ViewDispatcher* view_dispatcher;

@@ -22,9 +22,9 @@
 - HID: **Vibrate once when USB Keyboard & Mouse or Bluetooth Remote fails to send a report** (by @jtpydk5gyh-alt | PR #1344)
 - HID: **Fix keys and mouse buttons staying pressed after Push To Talk and BadUSB, Push To Talk showing the wrong mute state, and wrong Bluetooth HID Information** (by @mishamyte | PR #1360 | Fixes #1357)
 - NFC: **Fix supported card parsers missing when another file, such as `.DS_Store`, is in their folder** (by @mishamyte | PR #1360 | Fixes #1358)
-- HID: **Mouse Jiggler: show "Waiting for Connection..." over USB too, and when the computer refuses the mouse** (by @mishamyte | PR #1361 | Closes #1157)
+- HID: **Mouse Jiggler and Mouse Jiggler Stealth: show "Waiting for Connection..." over USB too, and when the computer refuses the mouse** (by @mishamyte | PR #1361 | Closes #1157)
 - SubGHz: **Fix Read turning its Sound setting off when the speaker was busy, and a send from the mobile app reported as successful when there was no memory for it** (by @mishamyte | PR #1361 | Fixes #1354 & #1355)
-- NFC: **Fix `nfc dump -p <protocol> -t 0` in the CLI rebooting the Flipper** (by @mishamyte | PR #1361 | Fixes #1353)
+- NFC: **Fix `dump -p <protocol> -t 0` in the NFC CLI rebooting the Flipper** (by @mishamyte | PR #1361 | Fixes #1353)
 - Main Menu: **Fix Macintosh and 3D styles leaking memory each time the style is changed** (by @mishamyte | PR #1361 | Fixes #1359)
 - Apps: **`Remote Analyzer` - add option to save decoded keys as `.sub` files**
 - SubGHz: **Add dedicated AERF rolling-code protocol (69-bit KeeLoq HCS362, `433.92 MHz` `AM650`) with decode, TX and Add Manually support (Otros, Otros2, Collbaix, Hy-dom, Medva, Motorgate, Sabutom, Temp, VDS, or custom installer byte), replacing the generic KeeLoq AERF learning mode** (by @CamiAlfa & @xMasterX | PR #1330)
