@@ -789,6 +789,8 @@ static void hid_ptt_menu_callback(
         },
         true);
     hid_ptt_populate_help(hid_ptt, appIndex);
+    // As in hid_scene_main_on_enter(), which only sees the Push To Talk menu open.
+    atomic_store(&hid_ptt->hid->report_failed, false);
     view_dispatcher_switch_to_view(hid_ptt->hid->view_dispatcher, HidViewPushToTalk);
 }
 

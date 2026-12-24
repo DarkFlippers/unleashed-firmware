@@ -90,6 +90,7 @@ void ble_gatt_characteristic_delete(
  *  - For fixed data, fixed.ptr is used as the source if source==NULL
  *  - For callback-based data, collback.context is passed as the context
  *    if source==NULL 
+ * Returns true on error, unlike ble_gatt_service_add() and ble_gatt_service_delete()
  */
 bool ble_gatt_characteristic_update(
     uint16_t svc_handle,
