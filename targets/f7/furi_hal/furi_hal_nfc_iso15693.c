@@ -20,8 +20,9 @@
 #define FURI_HAL_NFC_ISO15693_RESP_PATTERN_0    (0x01U)
 #define FURI_HAL_NFC_ISO15693_RESP_PATTERN_1    (0x02U)
 
-// Derived experimentally
-#define FURI_HAL_NFC_ISO15693_POLLER_FWT_COMP_FC   (-1300)
+// Derived experimentally. The poller one follows the IRQ read time too, see
+// FURI_HAL_NFC_POLLER_FWT_COMP_FC
+#define FURI_HAL_NFC_ISO15693_POLLER_FWT_COMP_FC   (-1476)
 #define FURI_HAL_NFC_ISO15693_LISTENER_FDT_COMP_FC (2850)
 
 #define BITS_IN_BYTE (8U)
