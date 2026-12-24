@@ -48,6 +48,8 @@ static NfcCommand emv_poller_handler_idle(EmvPoller* instance) {
     bit_buffer_reset(instance->tx_buffer);
     bit_buffer_reset(instance->rx_buffer);
 
+    // A retry may meet another card
+    emv_reset(instance->data);
     iso14443_4a_copy(
         instance->data->iso14443_4a_data,
         iso14443_4a_poller_get_data(instance->iso14443_4a_poller));
@@ -72,14 +74,17 @@ static NfcCommand emv_poller_handler_select_ppse(EmvPoller* instance) {
 
 static NfcCommand emv_poller_handler_select_application(EmvPoller* instance) {
     instance->error = emv_poller_select_application(instance);
+    instance->state = EmvPollerStateGetProcessingOptions;
 
     if(instance->error == EmvErrorNone) {
         FURI_LOG_D(TAG, "Select application success");
+    } else if(instance->error == EmvErrorTimeout || instance->error == EmvErrorNotPresent) {
+        FURI_LOG_E(TAG, "Card lost at SELECT AID");
+        instance->state = EmvPollerStateReadFailed;
     } else {
         FURI_LOG_E(TAG, "Failed to select application");
         // We have to try GPO request with empty tag
     }
-    instance->state = EmvPollerStateGetProcessingOptions;
 
     return NfcCommandContinue;
 }

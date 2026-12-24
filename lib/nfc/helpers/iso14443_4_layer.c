@@ -198,7 +198,10 @@ Iso14443_4aError iso14443_4_layer_decode_response_pwt_ext(
         switch(block_type) {
         case ISO14443_4_BLOCK_PCB_I_:
             if(pcb_field == instance->pcb_prev) {
-                bit_buffer_copy_right(output_data, block_data, 1);
+                // A card may answer with a PCB and nothing else
+                if(bit_buffer_get_size_bytes(block_data) > 1) {
+                    bit_buffer_copy_right(output_data, block_data, 1);
+                }
                 ret = Iso14443_4aErrorNone;
             } else {
                 // send original request again
@@ -213,7 +216,6 @@ Iso14443_4aError iso14443_4_layer_decode_response_pwt_ext(
                 const uint8_t inf_field = bit_buffer_get_byte(block_data, 1);
                 //const uint8_t power_level = inf_field >> 6;
                 const uint8_t wtxm = inf_field & 0b111111;
-                //uint32_t fwt_temp = MIN((fwt * wtxm), fwt_max);
 
                 bit_buffer_append_byte(
                     output_data,

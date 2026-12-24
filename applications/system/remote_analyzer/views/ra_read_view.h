@@ -14,6 +14,7 @@ typedef struct RaReadView RaReadView;
 typedef enum {
     RaReadViewEventConfig,
     RaReadViewEventReset,
+    RaReadViewEventSave,
 } RaReadViewEvent;
 
 /** Kept separate from SubGhzProtocolType so the view does not pull in lib/subghz. */
@@ -35,8 +36,12 @@ View* ra_read_view_get_view(RaReadView* instance);
 void ra_read_view_set_callback(RaReadView* instance, RaReadViewCallback callback, void* context);
 
 /** Show a decoded signal. @p text is the decoder's own description, CRLF separated.
- * @p kind drives the static/dynamic badge in the header. */
-void ra_read_view_set_signal(RaReadView* instance, const char* text, RaReadViewKind kind);
+ * @p kind drives the static/dynamic badge in the header. @p saveable enables the OK Save hint. */
+void ra_read_view_set_signal(
+    RaReadView* instance,
+    const char* text,
+    RaReadViewKind kind,
+    bool saveable);
 
 /** Receiver strength for the header bar, in dBm. */
 void ra_read_view_set_rssi(RaReadView* instance, float rssi);
