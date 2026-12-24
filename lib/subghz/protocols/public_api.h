@@ -358,6 +358,26 @@ bool subghz_protocol_ppa_create_data(
     uint16_t cnt,
     SubGhzRadioPreset* preset);
 
+/**
+ * Key generator for Add Manually.
+ * @param context Pointer to a SubGhzProtocolEncoderAERF instance
+ * @param flipper_format Pointer to a FlipperFormat instance
+ * @param serial Serial number, 28 bit
+ * @param btn Button code, 4 bit
+ * @param cnt Press counter, 16 bit
+ * @param installer_byte Brand/installer byte (0x00..0xFF)
+ * @param preset Modulation to generate for, SubGhzRadioPreset
+ * @return true On success
+ */
+bool subghz_protocol_aerf_create_data(
+    void* context,
+    FlipperFormat* flipper_format,
+    uint32_t serial,
+    uint8_t btn,
+    uint16_t cnt,
+    uint8_t installer_byte,
+    SubGhzRadioPreset* preset);
+
 typedef struct SubGhzProtocolDecoderBinRAW SubGhzProtocolDecoderBinRAW;
 
 void subghz_protocol_decoder_bin_raw_data_input_rssi(

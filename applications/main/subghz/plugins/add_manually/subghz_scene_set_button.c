@@ -81,6 +81,10 @@ void subghz_scene_set_button_on_enter(void* context) {
         byte_ptr = &subghz->gen_info->nero_radio.btn;
         byte_count = sizeof(subghz->gen_info->nero_radio.btn);
         break;
+    case GenAERF:
+        byte_ptr = &subghz->gen_info->aerf.btn;
+        byte_count = sizeof(subghz->gen_info->aerf.btn);
+        break;
     // Not needed for these types
     case GenPhoenixV2:
     case GenData:
@@ -129,6 +133,7 @@ bool subghz_scene_set_button_on_event(void* context, SceneManagerEvent event) {
             case GenPrastel:
             case GenBelKorn:
             case GenPPA:
+            case GenAERF:
                 scene_manager_next_scene(subghz->scene_manager, SubGhzSceneSetCounter);
                 break;
             case GenNeroRadio:

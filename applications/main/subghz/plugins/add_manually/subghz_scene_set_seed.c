@@ -42,6 +42,11 @@ void subghz_scene_set_seed_on_enter(void* context) {
             byte_count = sizeof(subghz->gen_info->nice_flor_s.ic);
         }
         break;
+    case GenAERF:
+        byte_ptr = &subghz->gen_info->aerf.installer_byte;
+        byte_count = sizeof(subghz->gen_info->aerf.installer_byte);
+        swap = false;
+        break;
     // Not needed for these types
     case GenKeeloq:
     case GenAlutechAt4n:
@@ -80,7 +85,9 @@ void subghz_scene_set_seed_on_enter(void* context) {
     // Monarch, Phantom/Hiland, FAAC_FIX, Dea_Mio and Stilmatic reuse seed for their hop
     // discriminator and O-Code asks for its installer code here, so ask for each by the right name
     const char* header = "Enter SEED in hex";
-    if(subghz->gen_info->type == GenNiceFlorS) {
+    if(subghz->gen_info->type == GenAERF) {
+        header = "Enter ID byte in hex";
+    } else if(subghz->gen_info->type == GenNiceFlorS) {
         header = second ? "Enter CERT in hex" : "Enter IC in hex";
     } else if(
         (subghz->gen_info->type == GenKeeloqSeed) &&
@@ -153,6 +160,16 @@ bool subghz_scene_set_seed_on_event(void* context, SceneManagerEvent event) {
                     (uint32_t)subghz->gen_info->nice_flor_s.cert[0] << 16 |
                         (uint32_t)subghz->gen_info->nice_flor_s.cert[1] << 8 |
                         subghz->gen_info->nice_flor_s.cert[2]);
+                break;
+            case GenAERF:
+                generated_protocol = subghz_txrx_gen_aerf_protocol(
+                    subghz->txrx,
+                    subghz->gen_info->mod,
+                    subghz->gen_info->freq,
+                    subghz->gen_info->aerf.serial,
+                    subghz->gen_info->aerf.btn,
+                    subghz->gen_info->aerf.cnt,
+                    subghz->gen_info->aerf.installer_byte);
                 break;
             // Not needed for these types
             case GenKeeloq:

@@ -16,6 +16,7 @@ That list is only for default SubGHz app, apps like *Weather Station* have their
 *`FM` means you should try any existing FM modulations, `FSK???` means `FM???` in SubGHz - Read - Config*
 
 ### Garage Door Openers & Gate Openers (Boom barriers, roller shutters, etc.)
+- AERF `433.92MHz` `AM650` (69 bits, Dynamic, KeeLoq HCS362 based) (Collbaix, Hy-dom, Medva, Motorgate, Otros, Otros2, Sabutom, Temp, VDS, or custom installer byte) - Add Manually: **AERF**
 - Airforce `433.92MHz, 868MHz` `AM650` (18 bits, Static)
 - Allstar Firefly 318ALD31K `318MHz` `AM650` (18 bits, Static)
 - Alutech AT-4N `433.92MHz` `AM650` (72 bits, Dynamic)
@@ -112,14 +113,6 @@ The following manufacturers have KeeLoq support in Unleashed firmware:
 *In case if remote uses other serial bits or different encryption type and it was verified - it will be stated in the end*
 
 ### Garage Door Openers & Gate Openers (Boom barriers, roller shutters, etc.)
-- AERF Collbaix (KeeLoq, 64 bits) (10bit serial part in Hop - special learning)
-- AERF Hy dom (KeeLoq, 64 bits) (10bit serial part in Hop - special learning)
-- AERF Medva (KeeLoq, 64 bits) (10bit serial part in Hop - special learning)
-- AERF Motorgate (KeeLoq, 64 bits) (10bit serial part in Hop - special learning)
-- AERF Otros (KeeLoq, 64 bits) (10bit serial part in Hop - special learning)
-- AERF Sabutom (KeeLoq, 64 bits) (10bit serial part in Hop - special learning)
-- AERF Temp (KeeLoq, 64 bits) (10bit serial part in Hop - special learning)
-- AERF VDS (KeeLoq, 64 bits) (10bit serial part in Hop - special learning)
 - Allmatic - `868MHz` `AM650` (KeeLoq, 64 bits) (no serial part in Hop - magic XOR)
 - Aprimatic - `433.92MHz` `AM650` (KeeLoq, 64 bits) (12bit serial number art in Hop + 2bit "parity" in front of it replacing first 2 bits of serial)
 - ATA PTX4 (KeeLoq, 64 bits) (12bit serial part in Hop - normal learning)

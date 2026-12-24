@@ -73,6 +73,7 @@ typedef enum {
 /* One entry per system, with no band in the name: Add Manually asks for the frequency and
    modulation in a scene of its own, where every system can pick out of one shared list. */
 typedef enum {
+    SetTypeAERF,
     SetTypeAllmatic,
     SetTypeAlutechAT4L,
     SetTypeAlutechAT4N,
