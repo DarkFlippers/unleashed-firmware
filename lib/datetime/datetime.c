@@ -3,7 +3,7 @@
 
 #define TAG "DateTime"
 
-#define SECONDS_PER_MINUTE 60
+#define SECONDS_PER_MINUTE 60U
 #define SECONDS_PER_HOUR   (SECONDS_PER_MINUTE * 60)
 #define SECONDS_PER_DAY    (SECONDS_PER_HOUR * 24)
 #define MONTHS_COUNT       12
