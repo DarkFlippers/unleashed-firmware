@@ -55,13 +55,9 @@ const void* subghz_feature_plugin_load(
     *manager = plugin_manager_alloc(
         app_id, SUBGHZ_FEATURE_PLUGIN_API_VERSION, subghz_feature_plugin_resolver_acquire(subghz));
 
-    const void* entry_point = NULL;
     PluginManagerError error = plugin_manager_load_single(*manager, path);
     if(error == PluginManagerErrorNone) {
-        entry_point = plugin_manager_get_ep(*manager, 0);
-    }
-    if(entry_point) {
-        return entry_point;
+        return plugin_manager_get_ep(*manager, 0);
     }
 
     FURI_LOG_E(TAG, "Failed to load %s (error %d)", path, error);
