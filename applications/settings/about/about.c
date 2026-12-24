@@ -11,6 +11,7 @@
 #include <furi_hal_region.h>
 #include <furi_hal_bt.h>
 #include <furi_hal_info.h>
+#include <furi_hal_rtc.h>
 
 typedef DialogMessageButton (*AboutDialogScreen)(DialogsApp* dialogs, DialogMessage* message);
 
@@ -140,8 +141,12 @@ static DialogMessageButton hw_version_screen(DialogsApp* dialogs, DialogMessage*
         furi_string_cat_printf(buffer, "%02X", uid[i]);
     }
 
+    uint32_t uptime = furi_get_tick() / furi_kernel_get_tick_frequency();
+    furi_string_cat_printf(
+        buffer, "\nUptime: %luh%lum%lus", uptime / 60 / 60, uptime / 60 % 60, uptime % 60);
+
     dialog_message_set_header(message, "HW Version Info:", 0, 0, AlignLeft, AlignTop);
-    dialog_message_set_text(message, furi_string_get_cstr(buffer), 0, 13, AlignLeft, AlignTop);
+    dialog_message_set_text(message, furi_string_get_cstr(buffer), 0, 11, AlignLeft, AlignTop);
     result = dialog_message_show(dialogs, message);
     dialog_message_set_text(message, NULL, 0, 0, AlignLeft, AlignTop);
     dialog_message_set_header(message, NULL, 0, 0, AlignLeft, AlignTop);
@@ -167,20 +172,43 @@ static DialogMessageButton fw_version_screen(DialogsApp* dialogs, DialogMessage*
         furi_hal_info_get_api_version(&api_major, &api_minor);
         furi_string_cat_printf(
             buffer,
-            "%s [%s]\n%s%s [%d.%d] %s\n[%d] %s",
+            "%s [%s]\n%s%s [%d.%d] [%d]\n",
             version_get_version(ver),
             version_get_builddate(ver),
             version_get_dirty_flag(ver) ? "[!] " : "",
             version_get_githash(ver),
             api_major,
             api_minor,
-            c2_ver ? c2_ver->StackTypeString : "<none>",
-            version_get_target(ver),
-            version_get_gitbranch(ver));
+            version_get_target(ver));
     }
 
+    if(c2_ver && c2_ver->mode == BleGlueC2ModeStack && c2_ver->StackTypeString[0]) {
+        furi_string_cat_printf(
+            buffer,
+            "Radio: %s FUS:%d.%d.%d\n",
+            c2_ver->StackTypeString,
+            c2_ver->FusVersionMajor,
+            c2_ver->FusVersionMinor,
+            c2_ver->FusVersionSub);
+    } else if(c2_ver && c2_ver->mode == BleGlueC2ModeFUS) {
+        furi_string_cat_printf(
+            buffer,
+            "Radio: FUS %d.%d.%d\n",
+            c2_ver->FusVersionMajor,
+            c2_ver->FusVersionMinor,
+            c2_ver->FusVersionSub);
+    } else {
+        furi_string_cat_printf(buffer, "Radio: <none>\n");
+    }
+
+    furi_string_cat_printf(
+        buffer,
+        "[D:%s] %s",
+        furi_hal_rtc_is_flag_set(FuriHalRtcFlagDebug) ? "ON" : "OFF",
+        ver ? version_get_gitbranch(ver) : "");
+
     dialog_message_set_header(message, "FW Version Info:", 0, 0, AlignLeft, AlignTop);
-    dialog_message_set_text(message, furi_string_get_cstr(buffer), 0, 13, AlignLeft, AlignTop);
+    dialog_message_set_text(message, furi_string_get_cstr(buffer), 0, 11, AlignLeft, AlignTop);
     result = dialog_message_show(dialogs, message);
     dialog_message_set_text(message, NULL, 0, 0, AlignLeft, AlignTop);
     dialog_message_set_header(message, NULL, 0, 0, AlignLeft, AlignTop);
@@ -190,14 +218,14 @@ static DialogMessageButton fw_version_screen(DialogsApp* dialogs, DialogMessage*
 }
 
 const AboutDialogScreen about_screens[] = {
+    fw_version_screen,
+    hw_version_screen,
     unleashed_info_screen,
     unleashed_info_screen2,
     unleashed_info_screen3,
     product_screen,
     compliance_screen,
-    address_screen,
-    hw_version_screen,
-    fw_version_screen};
+    address_screen};
 
 int32_t about_settings_app(void* p) {
     UNUSED(p);
