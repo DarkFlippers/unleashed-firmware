@@ -69,8 +69,7 @@ size_t sample_budget(void) {
  * no per-protocol code here. Rolling codes (KeeLoq, Nice Flor-S, ...) bump and
  * re-encrypt their counter inside the encoder; custom firmware lets us zero that
  * step so the frame keeps its recorded counter, official firmware always yields
- * the NEXT one. The manufacturer keystores (system + user) are loaded so that
- * encryption works. */
+ * the NEXT one. */
 
 SubGhzEnvironment* subghz_env_setup(void) {
     SubGhzEnvironment* env = subghz_environment_alloc();
@@ -78,12 +77,10 @@ SubGhzEnvironment* subghz_env_setup(void) {
 
     subghz_environment_set_protocol_registry(env, (void*)&subghz_protocol_registry);
 
-    subghz_environment_set_came_atomo_rainbow_table_file_name(
-        env, "/ext/subghz/assets/came_atomo");
+    subghz_environment_set_came_atomo_rainbow_table_file_name(env, SUBGHZ_CAME_ATOMO_DIR_NAME);
     subghz_environment_set_alutech_at_4n_rainbow_table_file_name(
-        env, "/ext/subghz/assets/alutech_at_4n");
-    subghz_environment_set_nice_flor_s_rainbow_table_file_name(
-        env, "/ext/subghz/assets/nice_flor_s");
+        env, SUBGHZ_ALUTECH_AT_4N_DIR_NAME);
+    subghz_environment_set_nice_flor_s_rainbow_table_file_name(env, SUBGHZ_NICE_FLOR_S_DIR_NAME);
 
     return env;
 }
