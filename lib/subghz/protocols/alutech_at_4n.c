@@ -487,7 +487,10 @@ static bool subghz_protocol_encoder_alutech_at_4n_get_upload(
         FURI_LOG_D(TAG, "Button sucessfully changed to 0x%X", btn);
     }
 
-    if(subghz_block_generic_global.cnt_need_override) {
+    // Multiplier 0 keeps the counter, the app restores the original button that way. Mode 2 keeps
+    // it by itself.
+    if(subghz_block_generic_global.cnt_need_override ||
+       (alutech_at4n_counter_mode == 1 && furi_hal_subghz_get_rolling_counter_mult() == 0)) {
         bypass = true;
     }
 

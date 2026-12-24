@@ -500,7 +500,8 @@ static bool subghz_protocol_keeloq_gen_data(
     if(counter_up && prog_mode == PROG_MODE_OFF) {
         // Counter increment conditions
 
-        if(keeloq_counter_mode == 0 || bypass) {
+        // Multiplier 0 keeps the counter in every mode, the app restores the original button that way
+        if(keeloq_counter_mode == 0 || bypass || furi_hal_subghz_get_rolling_counter_mult() == 0) {
             // Check for OFEX (overflow experimental) mode
             if(furi_hal_subghz_get_rolling_counter_mult() != -0x7FFFFFFF || bypass) {
                 bypass = false;

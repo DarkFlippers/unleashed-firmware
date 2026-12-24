@@ -254,7 +254,10 @@ static bool
 
     // Reconstruction of the data
     // if we change counter/button in SignalSettings menu then we must bypass counter_modes, just gen and save signal file.
-    if(subghz_block_generic_global.cnt_need_override) bypass = true;
+    // Multiplier 0 keeps the counter in every mode, the app restores the original button that way
+    if(subghz_block_generic_global.cnt_need_override ||
+       furi_hal_subghz_get_rolling_counter_mult() == 0)
+        bypass = true;
 
     if(v2_phoenix_counter_mode == 0 || bypass) {
         // Check for OFEX (overflow experimental) mode
