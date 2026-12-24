@@ -28,6 +28,8 @@
 - System: **Expand random name generator with more words and themed pairs**
 - System: **Report a plugin folder that cannot be opened as an error, and skip plugins without an entry point instead of crashing on them** (by @jtpydk5gyh-alt | PR #1341)
 - Docs: **Add iButton blank compatibility and TM01x erase guide ([iButtonBlanks.md](https://github.com/DarkFlippers/unleashed-firmware/blob/dev/documentation/iButtonBlanks.md))** (by @mishamyte | PR #1333)
+- OFW: Storage: expose each file's modification time in `FileInfo.mtime` (`stat`/`dir_read` and `storage stat`), and fix post-2038 timestamp overflow
+- OFW: LFRFID: add `AVID` protocol for AVID encrypted pet tags (read, emulate, T5577 write)
 <br><br>
 
 ----
