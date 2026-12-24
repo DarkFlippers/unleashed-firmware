@@ -402,6 +402,7 @@ SubGhzProtocolStatus
         if(flipper_format_read_uint32(flipper_format, "CounterMode", &tmp_counter_mode, 1)) {
             nice_flors_counter_mode = (uint8_t)tmp_counter_mode;
         } else {
+            nice_flors_counter_mode = 0;
         }
 
         if(!flipper_format_rewind(flipper_format)) {
@@ -1259,6 +1260,7 @@ SubGhzProtocolStatus
         if(flipper_format_read_uint32(flipper_format, "CounterMode", &tmp_counter_mode, 1)) {
             nice_flors_counter_mode = (uint8_t)tmp_counter_mode;
         } else {
+            nice_flors_counter_mode = 0;
         }
 
         if(!flipper_format_rewind(flipper_format)) {
