@@ -957,8 +957,9 @@ static bool
                 consumed = nfc_protocol_support_get(protocol, instance)
                                ->scene_save_name.on_event(instance, event);
             } else {
-                consumed = scene_manager_search_and_switch_to_previous_scene(
-                    instance->scene_manager, NfcSceneStart);
+                // nfc_save() left the loading view on, and that one ignores Back
+                view_dispatcher_switch_to_view(instance->view_dispatcher, NfcViewTextInput);
+                consumed = true;
             }
         }
     }

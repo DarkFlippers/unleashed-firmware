@@ -10,8 +10,13 @@
 #include <gui/scene_manager.h>
 #include <gui/modules/submenu.h>
 #include <gui/modules/variable_item_list.h>
+#include <gui/modules/text_input.h>
+#include <gui/modules/popup.h>
 #include <notification/notification_messages.h>
 #include <dialogs/dialogs.h>
+#include <lib/flipper_format/flipper_format.h>
+#include <furi_hal_rtc.h>
+#include <storage/storage.h>
 
 #include "helpers/ra_settings.h"
 #include "helpers/ra_radio.h"
@@ -23,10 +28,16 @@
 #include "views/ra_read_view.h"
 #include "scenes/ra_scene.h"
 
+#define RA_SAVE_FOLDER  EXT_PATH("subghz/remote_analyzer")
+#define RA_SAVE_EXT     ".sub"
+#define RA_MAX_LEN_NAME 64
+
 typedef enum {
     RaViewIdSubmenu,
     RaViewIdRead,
     RaViewIdVarItemList,
+    RaViewIdTextInput,
+    RaViewIdPopup,
     /** Taken by whichever plugin is mapped, and given back on its way out. The analyzer and
      * the manual use the first; a Decode RAW has three screens and takes all of them. */
     RaViewIdPlugin,
@@ -38,6 +49,9 @@ typedef enum {
     RaCustomEventSignal = 100, /**< a protocol decoded a frame off the air */
     RaCustomEventReadConfig, /**< left on the Read screen */
     RaCustomEventReadReset, /**< right on the Read screen */
+    RaCustomEventReadSave, /**< OK on the Read screen (firmware protocols only) */
+    RaCustomEventSaveName, /**< filename confirmed in TextInput */
+    RaCustomEventSaveSuccess, /**< Saved popup closed or timed out */
     RaCustomEventTick, /**< the Read screen's RSSI and sweep, and the file pump */
     RaCustomEventConfigReset, /**< "Reset to default" in the config */
     RaCustomEventPluginMissing, /**< a .fal would not load */
@@ -65,6 +79,8 @@ typedef struct {
 
     Submenu* submenu;
     VariableItemList* var_item_list;
+    TextInput* text_input;
+    Popup* popup;
     RaReadView* read_view;
 
     RaRadio* radio;
@@ -75,10 +91,16 @@ typedef struct {
     uint32_t tuned_frequency;
     uint32_t tuned_preset_index;
 
-    /** The last frame's description and kind. Written on the worker thread, read on the GUI
-     * thread once the custom event lands, so they need the mutex. */
+    /** The last frame's description, serialized .sub payload (for firmware protocols) and kind.
+     * Written on the worker thread, read on the GUI thread once the custom event lands, so they
+     * need the mutex. */
     FuriString* signal_text;
+    FlipperFormat* signal_fff;
+    FuriString* signal_protocol;
+    DateTime signal_datetime;
+    bool signal_saveable;
     uint8_t signal_kind; // RaReadViewKind
+    char save_name[RA_MAX_LEN_NAME];
     /** The last code's text, and whether a code unlike it has arrived since the screen last
      * looked. A remote held down sends the same frame over and over, which is not news. */
     FuriString* signal_prev;

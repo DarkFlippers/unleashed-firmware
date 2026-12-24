@@ -311,15 +311,33 @@ void subghz_scene_receiver_on_enter(void* context) {
         subghz->subghz_receiver, subghz_scene_receiver_callback, subghz);
     subghz_txrx_set_rx_callback(subghz->txrx, subghz_scene_add_to_history_callback, subghz);
 
-    if(!subghz->history_full) {
-        subghz->state_notifications = SubGhzNotificationStateRx;
-    }
-
     // Check if hopping was enabled
     if(subghz->last_settings->enable_hopping) {
         subghz_txrx_hopper_set_state(subghz->txrx, SubGhzHopperStateRunning);
     } else {
         subghz_txrx_hopper_set_state(subghz->txrx, SubGhzHopperStateOFF);
+    }
+
+    // Config leaves RX running, and its thread writes to the BinRAW buffer
+    subghz_txrx_stop(subghz->txrx);
+    // The status bar below puts it back to idle if the history is full
+    subghz->state_notifications = SubGhzNotificationStateRx;
+
+    //to use a universal decoder, we are looking for a link to it
+    furi_check(
+        subghz_txrx_load_decoder_by_name_protocol(subghz->txrx, SUBGHZ_PROTOCOL_BIN_RAW_NAME));
+    SubGhzProtocolDecoderBinRAW* bin_raw =
+        (SubGhzProtocolDecoderBinRAW*)subghz_txrx_get_decoder(subghz->txrx);
+    if(READ_BIT(subghz->filter, SubGhzProtocolFlag_BinRAW)) {
+        // Now, before new signals fill the heap
+        if(!subghz_protocol_decoder_bin_raw_take_capture(bin_raw)) {
+            // Without a note: RX turns Sound off when it finds the speaker busy
+            notification_message(subghz->notifications, &sequence_blink_red_100);
+            notification_message(subghz->notifications, &sequence_double_vibro);
+        }
+    } else if(!subghz->last_settings->delete_old_signals) {
+        // With that setting on the heap stays full, and the buffer could not be taken again
+        subghz_protocol_decoder_bin_raw_free_capture(bin_raw);
     }
 
     subghz_txrx_rx_start(subghz->txrx);
@@ -328,10 +346,6 @@ void subghz_scene_receiver_on_enter(void* context) {
     //restarted from scratch above - drop whatever the decoders were in the middle of
     //when RX went down
     subghz_receiver_reset(subghz_txrx_get_receiver(subghz->txrx));
-
-    //to use a universal decoder, we are looking for a link to it
-    furi_check(
-        subghz_txrx_load_decoder_by_name_protocol(subghz->txrx, SUBGHZ_PROTOCOL_BIN_RAW_NAME));
 
     // RX is running again by now, and the bar is worked out from the history
     furi_mutex_acquire(subghz->history_mutex, FuriWaitForever);
@@ -446,7 +460,7 @@ bool subghz_scene_receiver_on_event(void* context, SceneManagerEvent event) {
             subghz->threshold_rssi, subghz_txrx_radio_device_get_rssi(subghz->txrx));
 
         subghz_receiver_rssi(subghz->subghz_receiver, ret_rssi.rssi);
-        // Feeding it is what makes it take its 10k of capture buffers
+        // Fed with BinRAW off, it would take the capture buffers
         if(READ_BIT(subghz->filter, SubGhzProtocolFlag_BinRAW)) {
             subghz_protocol_decoder_bin_raw_data_input_rssi(
                 (SubGhzProtocolDecoderBinRAW*)subghz_txrx_get_decoder(subghz->txrx),
