@@ -1,10 +1,10 @@
 /**
  * allstar_firefly.c  --  Allstar Firefly 318ALD31K native SubGHz protocol
  *
- * Implements the SubGhzProtocol vtable for the Supertex ED-9 based gate remote.
+ * Implements the SubGhzProtocol vtable for the Supertex ED-9 and Holtek HT6026 remotes.
  * Uses subghz_block_generic_serialize / deserialize for standard-format .sub
- * files, encoding the 9-position trinary DIP code as a uint64 (base-3, MSB
- * first: '+' = 2, '0' = 3, '-' = 0).
+ * files, encoding the 9-position trinary DIP code as 2 bits per switch, MSB
+ * first: '+' = 11, '0' = 10, '-' = 00.
  *
  * Saved file format:
  *   Filetype: Flipper SubGhz Key File
@@ -12,7 +12,7 @@
  *   Frequency: 318000000
  *   Preset: FuriHalSubGhzPresetOok650Async
  *   Protocol: Allstar Firefly
- *   Key: 00 00 00 00 00 00 34 B9
+ *   Key: 00 00 00 00 00 03 0A BC   (+--000++-)
  *   Bit: 18
  *
  * See allstar_firefly.h for full protocol documentation.
