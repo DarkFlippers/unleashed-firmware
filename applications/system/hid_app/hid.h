@@ -46,6 +46,7 @@ struct Hid {
     Bt* bt;
     Gui* gui;
     NotificationApp* notifications;
+    atomic_bool ble_connected;
     atomic_bool report_failed;
     atomic_bool report_alert_pending;
     ViewDispatcher* view_dispatcher;
@@ -72,17 +73,11 @@ struct Hid {
 void bt_hid_remove_pairing(Hid* app);
 void bt_hid_save_cfg(Hid* app);
 
-// Only BLE has a link to wait for, and a view model field cannot be read behind an #ifdef
-// inside a with_view_model() argument list.
-#ifdef HID_TRANSPORT_BLE
-#define hid_model_connected(model) ((model)->connected)
-#else
-#define hid_model_connected(model) (true)
-#endif
-
 // Warns once per failure streak. The *_release_all() calls stay out of it: views send them on
 // exit, where a failure is not something the user did.
 bool hid_report_result(Hid* instance, bool success);
+
+bool hid_hal_is_connected(Hid* instance);
 
 bool hid_hal_keyboard_press(Hid* instance, uint16_t event);
 bool hid_hal_keyboard_release(Hid* instance, uint16_t event);

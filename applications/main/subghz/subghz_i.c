@@ -64,9 +64,8 @@ bool subghz_tx_start(SubGhz* subghz, FlipperFormat* flipper_format) {
         subghz_dialog_message_no_memory(subghz);
         break;
 
-    default:
+    case SubGhzTxRxStartTxStateOk:
         return true;
-        break;
     }
     return false;
 }

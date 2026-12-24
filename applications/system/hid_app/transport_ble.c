@@ -4,6 +4,11 @@
 #error "HID_TRANSPORT_BLE must be defined"
 #endif
 
+bool hid_hal_is_connected(Hid* instance) {
+    furi_assert(instance);
+    return atomic_load(&instance->ble_connected);
+}
+
 bool hid_hal_keyboard_press(Hid* instance, uint16_t event) {
     furi_assert(instance);
     return hid_report_result(instance, ble_profile_hid_kb_press(instance->ble_hid_profile, event));

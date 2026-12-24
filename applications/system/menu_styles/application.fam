@@ -1,5 +1,7 @@
 # Each appid must start with "menu_style_": fbt names the .fal after it, and Settings uses that
 # prefix to tell menu styles apart from every other loader plugin in the same directory.
+#
+# Not under services/loader: that is shared with the official firmware, these styles are not.
 
 App(
     appid="menu_style_ps4",

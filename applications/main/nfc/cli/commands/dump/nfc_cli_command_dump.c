@@ -181,7 +181,8 @@ static bool nfc_cli_dump_card(NfcCliDumpContext* instance) {
         nfc_poller_start(instance->poller, callback, instance);
         FuriStatus status = furi_semaphore_acquire(instance->sem_done, instance->timeout);
 
-        if(status == FuriStatusErrorTimeout) instance->result = NfcCliDumpErrorTimeout;
+        // A timeout of 0 fails with FuriStatusErrorResource
+        if(status != FuriStatusOk) instance->result = NfcCliDumpErrorTimeout;
         nfc_poller_stop(instance->poller);
     } else {
         instance->result = NfcCliDumpErrorNotSupported;

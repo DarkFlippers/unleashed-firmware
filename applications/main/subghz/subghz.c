@@ -265,7 +265,7 @@ void subghz_free(SubGhz* subghz, bool alloc_for_tx_only) {
     // Backstop: its scene's on_exit drops it, and scene_manager_stop() runs that on loader close.
     // Keep above the view dispatcher, last settings and notifications: the plugin uses them.
     subghz_frequency_analyzer_plugin_unload(subghz);
-    // Only Start unmaps it, and loader close never gets there; byte_input's header points into it
+    // Only Start unmaps it, and loader close never gets there
     subghz_add_manually_plugin_unload(subghz);
     // Kept for Receiver Info and Save; only Back and Save Success free it, loader close does not
     subghz_decode_raw_worker_free(subghz);

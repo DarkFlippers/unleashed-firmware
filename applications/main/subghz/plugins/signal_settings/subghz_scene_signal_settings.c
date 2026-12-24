@@ -23,8 +23,6 @@ static uint16_t counter16 = 0x0;
 static uint8_t cnt_byte_count = 0;
 static uint8_t* cnt_byte_ptr = NULL;
 
-static FuriString* byte_input_text;
-
 static uint8_t button = 0x0;
 static uint8_t btn_byte_count = 1;
 static uint8_t* btn_byte_ptr = NULL;
@@ -319,55 +317,51 @@ static void subghz_scene_signal_settings_freq_input_callback(void* context, int3
     view_dispatcher_send_custom_event(subghz->view_dispatcher, SubGhzCustomEventWheelInputDone);
 }
 
+static void subghz_scene_signal_settings_open_byte_input(
+    SubGhz* subghz,
+    const char* field,
+    uint8_t length_bit,
+    uint8_t* bytes,
+    uint8_t byte_count) {
+    subghz_scene_signal_settings_save_preset(subghz);
+    byte_input_open = true;
+
+    char header[32];
+    snprintf(header, sizeof(header), "Enter %u-bits %s in HEX", length_bit, field);
+    byte_input_set_header_text(subghz->byte_input, header);
+    byte_input_set_result_callback(
+        subghz->byte_input,
+        subghz_scene_signal_settings_byte_input_callback,
+        NULL,
+        subghz,
+        bytes,
+        byte_count);
+    view_dispatcher_switch_to_view(subghz->view_dispatcher, SubGhzViewIdByteInput);
+}
+
 static void
     subghz_scene_signal_settings_variable_item_list_enter_callback(void* context, uint32_t index) {
     SubGhz* subghz = context;
 
     // when we click OK on "Edit counter" item
     if(index == SignalSettingsIndexEditCounter && cnt_byte_ptr && cnt_byte_count > 0) {
-        subghz_scene_signal_settings_save_preset(subghz);
         submenu_called = 1;
-        byte_input_open = true;
-        furi_string_printf(
-            byte_input_text,
-            "Enter %i-bits counter in HEX",
-            subghz_block_generic_global.cnt_length_bit);
-
-        // Setup byte_input view
-        ByteInput* byte_input = subghz->byte_input;
-        byte_input_set_header_text(byte_input, furi_string_get_cstr(byte_input_text));
-
-        byte_input_set_result_callback(
-            byte_input,
-            subghz_scene_signal_settings_byte_input_callback,
-            NULL,
+        subghz_scene_signal_settings_open_byte_input(
             subghz,
+            "counter",
+            subghz_block_generic_global.cnt_length_bit,
             cnt_byte_ptr,
             cnt_byte_count);
-        view_dispatcher_switch_to_view(subghz->view_dispatcher, SubGhzViewIdByteInput);
     }
     // when we click OK on "Edit button" item
     if(index == SignalSettingsIndexEditButton && btn_byte_ptr) {
-        subghz_scene_signal_settings_save_preset(subghz);
         submenu_called = 2;
-        byte_input_open = true;
-        furi_string_printf(
-            byte_input_text,
-            "Enter %i-bits button in HEX",
-            subghz_block_generic_global.btn_length_bit);
-
-        // Setup byte_input view
-        ByteInput* byte_input = subghz->byte_input;
-        byte_input_set_header_text(byte_input, furi_string_get_cstr(byte_input_text));
-
-        byte_input_set_result_callback(
-            byte_input,
-            subghz_scene_signal_settings_byte_input_callback,
-            NULL,
+        subghz_scene_signal_settings_open_byte_input(
             subghz,
+            "button",
+            subghz_block_generic_global.btn_length_bit,
             btn_byte_ptr,
             btn_byte_count);
-        view_dispatcher_switch_to_view(subghz->view_dispatcher, SubGhzViewIdByteInput);
     }
     // when we click OK on "Frequency" item
     if(index == SignalSettingsIndexFrequency) {
@@ -448,7 +442,6 @@ void subghz_scene_signal_settings_on_enter(void* context) {
     flipper_format_free(fff_data_file);
     furi_record_close(RECORD_STORAGE);
 
-    byte_input_text = furi_string_alloc_set_str("Enter ");
     bool counter_not_available = true;
     bool button_not_available = true;
 
@@ -662,7 +655,6 @@ void subghz_scene_signal_settings_on_exit(void* context) {
     variable_item_list_reset(subghz->variable_item_list);
     byte_input_set_result_callback(subghz->byte_input, NULL, NULL, NULL, NULL, 0);
     byte_input_set_header_text(subghz->byte_input, "");
-    furi_string_free(byte_input_text);
     freq_item = NULL;
     freq_input_open = false;
     byte_input_open = false;

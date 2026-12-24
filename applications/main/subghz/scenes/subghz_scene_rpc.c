@@ -77,8 +77,14 @@ bool subghz_scene_rpc_on_event(void* context, SceneManagerEvent event) {
                     rpc_system_app_set_error_text(
                         subghz->rpc_ctx, "Error in protocol parameters description");
                     break;
+                case SubGhzTxRxStartTxStateErrorNoMemory:
+                    subghz_block_generic_global.endless_tx = false;
+                    rpc_system_app_set_error_code(
+                        subghz->rpc_ctx, RpcAppSystemErrorCodeInternalParse);
+                    rpc_system_app_set_error_text(subghz->rpc_ctx, "Not enough memory");
+                    break;
 
-                default: //if(SubGhzTxRxStartTxStateOk)
+                case SubGhzTxRxStartTxStateOk:
                     result = true;
                     subghz_blink_start(subghz);
                     scene_manager_set_scene_state(
