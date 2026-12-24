@@ -266,10 +266,14 @@ bool storage_dir_exists(Storage* storage, const char* path);
 /******************* Common Functions *******************/
 
 /**
- * @brief Get the last access time in UNIX format.
+ * @brief Get the time of the last change anywhere on the storage that holds a path.
+ *
+ * This is a storage-wide change marker for cache invalidation, not a per-file time:
+ * every path on the same storage returns the same value. For a file's own modification
+ * time use storage_common_stat() and FileInfo.mtime.
  *
  * @param storage pointer to a storage API instance.
- * @param path pointer to a zero-terminated string containing the path of the item in question.
+ * @param path pointer to a zero-terminated string containing a path on the storage in question.
  * @param timestamp pointer to a value to contain the timestamp.
  * @return FSE_OK if the timestamp has been successfully received, any other error code on failure.
  */

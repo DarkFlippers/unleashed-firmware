@@ -16,6 +16,9 @@ _Static_assert(
 _Static_assert(
     sizeof(STORAGE_INT_PATH_PREFIX) == STORAGE_PATH_PREFIX_LEN + 1,
     "Int path prefix len mismatch");
+// FileInfo is part of the FAP ABI: mtime sits in the padding after flags
+_Static_assert(sizeof(FileInfo) == 16, "FileInfo size changed");
+_Static_assert(offsetof(FileInfo, size) == 8, "FileInfo.size moved");
 
 #define FS_CALL(_storage, _fn) ret = _storage->fs_api->_fn;
 
