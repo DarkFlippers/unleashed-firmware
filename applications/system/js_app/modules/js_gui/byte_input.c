@@ -9,7 +9,6 @@ typedef struct {
     uint8_t* buffer;
     size_t buffer_size;
     size_t default_data_size;
-    FuriString* header;
     FuriSemaphore* input_semaphore;
     JsEventLoopContract contract;
 } JsByteKbContext;
@@ -30,8 +29,8 @@ static bool header_assign(
     JsViewPropValue value,
     JsByteKbContext* context) {
     UNUSED(mjs);
-    furi_string_set(context->header, value.string);
-    byte_input_set_header_text(input, furi_string_get_cstr(context->header));
+    UNUSED(context);
+    byte_input_set_header_text(input, value.string);
     return true;
 }
 
@@ -99,7 +98,6 @@ static JsByteKbContext* ctx_make(struct mjs* mjs, ByteInput* input, mjs_val_t vi
     *context = (JsByteKbContext){
         .buffer_size = DEFAULT_BUF_SZ,
         .buffer = malloc(DEFAULT_BUF_SZ),
-        .header = furi_string_alloc(),
         .input_semaphore = furi_semaphore_alloc(1, 0),
     };
     context->contract = (JsEventLoopContract){
@@ -128,7 +126,6 @@ static void ctx_destroy(ByteInput* input, JsByteKbContext* context, FuriEventLoo
     UNUSED(input);
     furi_event_loop_maybe_unsubscribe(loop, context->input_semaphore);
     furi_semaphore_free(context->input_semaphore);
-    furi_string_free(context->header);
     free(context->buffer);
     free(context);
 }
