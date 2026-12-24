@@ -27,13 +27,14 @@
 - NFC: **Fix `dump -p <protocol> -t 0` in the NFC CLI rebooting the Flipper** (by @mishamyte | PR #1361 | Fixes #1353)
 - Main Menu: **Fix Macintosh and 3D styles leaking memory each time the style is changed** (by @mishamyte | PR #1361 | Fixes #1359)
 - Apps: **`Remote Analyzer` - add option to save decoded keys as `.sub` files**
-- SubGHz: **Add dedicated AERF rolling-code protocol (69-bit KeeLoq HCS362, `433.92 MHz` `AM650`) with decode, TX and Add Manually support (Otros, Otros2, Collbaix, Hy-dom, Medva, Motorgate, Sabutom, Temp, VDS, or custom installer byte), replacing the generic KeeLoq AERF learning mode** (by @CamiAlfa & @xMasterX | PR #1330)
+- SubGHz: **Add dedicated AERF rolling-code protocol (69-bit KeeLoq HCS362, `433.92 MHz` `AM650`) with decode, TX and Add Manually support (Otros, Otros2, Collbaix, Hy-dom, Medva, Motorgate, Sabutom, Temp, VDS, or custom installer byte), replacing the generic KeeLoq AERF learning mode** (by @CamiAlfa & @xMasterX & @mishamyte | PR #1330, #1363 | Fixes #1362)
 - OFW: LFRFID: add `AVID` protocol for AVID encrypted pet tags (read, emulate, T5577 write)
 ## Other changes
 - System: **Expand random name generator with more words and themed pairs**
 - System: **Report a plugin folder that cannot be opened as an error, and skip plugins without an entry point instead of crashing on them** (by @jtpydk5gyh-alt | PR #1341)
 - System: **Text and byte input keep their own copy of the header, so apps and plugins can free theirs** (by @mishamyte | PR #1361 | Closes #1136)
 - Docs: **Add iButton blank compatibility and TM01x erase guide ([iButtonBlanks.md](https://github.com/DarkFlippers/unleashed-firmware/blob/dev/documentation/iButtonBlanks.md))** (by @mishamyte | PR #1333)
+- Docs: **`Allstar Firefly` also reads and sends Allstar remotes with an HT6026 chip, at about 311 MHz** (by @mishamyte | PR #1363 | Closes #1253)
 - OFW: Storage: expose each file's modification time in `FileInfo.mtime` (`stat`/`dir_read` and `storage stat`), and fix post-2038 timestamp overflow
 <br><br>
 
