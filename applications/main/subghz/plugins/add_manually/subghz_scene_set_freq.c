@@ -90,6 +90,27 @@ static const SetTypeAltBand set_type_alt_bands[] = {
 /* Rebuilt on every entry, so the row's own bands lead and the item index can address them. */
 static uint8_t band_order[BandCount];
 
+typedef struct {
+    const char* name;
+    uint8_t installer_byte;
+    bool custom;
+} AerfMfOption;
+
+static const AerfMfOption aerf_mf_options[] = {
+    {"Otros", 0x00, false},
+    {"Otros2", 0x0F, false},
+    {"Collbaix", 0x0A, false},
+    {"Hy-dom", 0x0E, false},
+    {"Medva", 0x10, false},
+    {"Motorgate", 0x4F, false},
+    {"Sabutom", 0x17, false},
+    {"Temp", 0x15, false},
+    {"VDS", 0x12, false},
+    {"Custom byte", 0x00, true},
+};
+
+static uint8_t aerf_mf_selected = 0;
+
 static void subghz_scene_set_freq_submenu_callback(void* context, uint32_t index) {
     SubGhz* subghz = context;
 
@@ -103,6 +124,22 @@ static SetType subghz_scene_set_freq_row(SubGhz* subghz) {
 void subghz_scene_set_freq_on_enter(void* context) {
     SubGhz* subghz = context;
     SetType row = subghz_scene_set_freq_row(subghz);
+
+    if((row == SetTypeAERF) &&
+       (scene_manager_get_scene_state(subghz->scene_manager, SubGhzSceneSetFreq) == 0)) {
+        submenu_set_header(subghz->submenu, "AERF MF");
+        for(uint8_t i = 0; i < COUNT_OF(aerf_mf_options); i++) {
+            submenu_add_item(
+                subghz->submenu,
+                aerf_mf_options[i].name,
+                i,
+                subghz_scene_set_freq_submenu_callback,
+                subghz);
+        }
+        submenu_set_selected_item(subghz->submenu, aerf_mf_selected);
+        view_dispatcher_switch_to_view(subghz->view_dispatcher, SubGhzViewIdMenu);
+        return;
+    }
 
     /* Which band a system generates on is part of its data, so fill it to read that. The band
        picked here decides which variant gets filled for good. */
@@ -132,7 +169,9 @@ void subghz_scene_set_freq_on_enter(void* context) {
     }
     furi_check(count == BandCount);
 
-    submenu_set_header(subghz->submenu, subghz_set_type_name(row));
+    submenu_set_header(
+        subghz->submenu,
+        (row == SetTypeAERF) ? aerf_mf_options[aerf_mf_selected].name : subghz_set_type_name(row));
     for(uint8_t i = 0; i < BandCount; i++) {
         submenu_add_item(
             subghz->submenu,
@@ -147,12 +186,33 @@ void subghz_scene_set_freq_on_enter(void* context) {
 
 bool subghz_scene_set_freq_on_event(void* context, SceneManagerEvent event) {
     SubGhz* subghz = context;
+    SetType row = subghz_scene_set_freq_row(subghz);
+
+    if(row == SetTypeAERF) {
+        const uint32_t state =
+            scene_manager_get_scene_state(subghz->scene_manager, SubGhzSceneSetFreq);
+        if((event.type == SceneManagerEventTypeBack) && (state == 1)) {
+            scene_manager_set_scene_state(subghz->scene_manager, SubGhzSceneSetFreq, 0);
+            submenu_reset(subghz->submenu);
+            subghz_scene_set_freq_on_enter(subghz);
+            return true;
+        }
+        if((event.type == SceneManagerEventTypeCustom) && (state == 0)) {
+            if(event.event >= COUNT_OF(aerf_mf_options)) {
+                return false;
+            }
+            aerf_mf_selected = (uint8_t)event.event;
+            scene_manager_set_scene_state(subghz->scene_manager, SubGhzSceneSetFreq, 1);
+            submenu_reset(subghz->submenu);
+            subghz_scene_set_freq_on_enter(subghz);
+            return true;
+        }
+    }
 
     if((event.type != SceneManagerEventTypeCustom) || (event.event >= BandCount)) {
         return false;
     }
 
-    SetType row = subghz_scene_set_freq_row(subghz);
     uint8_t band = band_order[event.event];
 
     SetType data = row;
@@ -166,6 +226,10 @@ bool subghz_scene_set_freq_on_event(void* context, SceneManagerEvent event) {
     subghz_scene_set_type_fill(subghz, data);
     subghz->gen_info->freq = set_type_bands[band].freq;
     subghz->gen_info->mod = set_type_bands[band].mod;
+    if(row == SetTypeAERF) {
+        subghz->gen_info->aerf.installer_byte = aerf_mf_options[aerf_mf_selected].installer_byte;
+        subghz->gen_info->aerf.custom_byte = aerf_mf_options[aerf_mf_selected].custom;
+    }
 
     return subghz_scene_set_type_proceed(subghz);
 }

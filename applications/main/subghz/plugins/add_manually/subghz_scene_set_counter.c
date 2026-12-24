@@ -86,6 +86,10 @@ void subghz_scene_set_counter_on_enter(void* context) {
         byte_ptr = (uint8_t*)&subghz->gen_info->ppa.cnt;
         byte_count = sizeof(subghz->gen_info->ppa.cnt);
         break;
+    case GenAERF:
+        byte_ptr = (uint8_t*)&subghz->gen_info->aerf.cnt;
+        byte_count = sizeof(subghz->gen_info->aerf.cnt);
+        break;
     // Not needed for these types
     case GenData:
     case GenSecPlus1:
@@ -178,6 +182,9 @@ bool subghz_scene_set_counter_on_event(void* context, SceneManagerEvent event) {
                 break;
             case GenPPA:
                 subghz->gen_info->ppa.cnt = __bswap16(subghz->gen_info->ppa.cnt);
+                break;
+            case GenAERF:
+                subghz->gen_info->aerf.cnt = __bswap16(subghz->gen_info->aerf.cnt);
                 break;
                 // Not needed for these types
             case GenData:
@@ -335,6 +342,20 @@ bool subghz_scene_set_counter_on_event(void* context, SceneManagerEvent event) {
                     subghz->gen_info->ppa.serial,
                     subghz->gen_info->ppa.btn,
                     subghz->gen_info->ppa.cnt);
+                break;
+            case GenAERF:
+                if(subghz->gen_info->aerf.custom_byte) {
+                    scene_manager_next_scene(subghz->scene_manager, SubGhzSceneSetSeed);
+                    return true;
+                }
+                generated_protocol = subghz_txrx_gen_aerf_protocol(
+                    subghz->txrx,
+                    subghz->gen_info->mod,
+                    subghz->gen_info->freq,
+                    subghz->gen_info->aerf.serial,
+                    subghz->gen_info->aerf.btn,
+                    subghz->gen_info->aerf.cnt,
+                    subghz->gen_info->aerf.installer_byte);
                 break;
             // Not needed for these types
             case GenData:

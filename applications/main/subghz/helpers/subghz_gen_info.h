@@ -23,6 +23,7 @@ typedef enum {
     GenBelKorn,
     GenPPA,
     GenNeroRadio,
+    GenAERF,
 } GenType;
 
 typedef struct {
@@ -147,6 +148,13 @@ typedef struct {
             uint8_t btn;
             uint8_t flags;
         } nero_radio;
+        struct {
+            uint32_t serial;
+            uint8_t btn;
+            uint16_t cnt;
+            uint8_t installer_byte;
+            bool custom_byte;
+        } aerf;
     };
 } GenInfo;
 
