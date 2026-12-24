@@ -81,7 +81,7 @@ bool subghz_scene_rpc_on_event(void* context, SceneManagerEvent event) {
                     subghz_block_generic_global.endless_tx = false;
                     rpc_system_app_set_error_code(
                         subghz->rpc_ctx, RpcAppSystemErrorCodeInternalParse);
-                    rpc_system_app_set_error_text(subghz->rpc_ctx, "Not enough memory to send");
+                    rpc_system_app_set_error_text(subghz->rpc_ctx, "Not enough memory");
                     break;
 
                 case SubGhzTxRxStartTxStateOk:

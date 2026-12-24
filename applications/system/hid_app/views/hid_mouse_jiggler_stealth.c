@@ -133,7 +133,8 @@ static void hid_mouse_jiggler_stealth_timer_callback(void* context) {
     const int8_t move_x = hid_mouse_jiggler_stealth_random_move();
     const int8_t move_y = hid_mouse_jiggler_stealth_random_move();
 
-    // A connected host can still refuse the mouse, like a PC in its BIOS setup
+    // Check the link first: without one USB vibrates and Bluetooth can report success.
+    // A linked PC in its BIOS setup can still refuse the mouse
     const bool sent = hid_hal_is_connected(hid) && hid_hal_mouse_move(hid, move_x, move_y);
     bool changed = false;
 

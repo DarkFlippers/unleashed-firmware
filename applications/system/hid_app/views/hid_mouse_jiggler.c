@@ -141,7 +141,8 @@ static void hid_mouse_jiggler_timer_callback(void* context) {
 
     if(!running) return;
 
-    // A connected host can still refuse the mouse, like a PC in its BIOS setup
+    // Check the link first: without one USB vibrates and Bluetooth can report success.
+    // A linked PC in its BIOS setup can still refuse the mouse
     const bool sent =
         hid_hal_is_connected(hid) &&
         hid_hal_mouse_move(hid, (counter % 2 == 0) ? -MOUSE_MOVE_SHORT : MOUSE_MOVE_SHORT, 0);
@@ -183,8 +184,8 @@ static bool hid_mouse_jiggler_input_callback(InputEvent* event, void* context) {
         {
             if(event->type == InputTypePress && event->key == InputKeyOk) {
                 model->running = !model->running;
+                model->connected = hid_hal_is_connected(hid_mouse_jiggler->hid);
                 if(model->running) {
-                    model->connected = hid_hal_is_connected(hid_mouse_jiggler->hid);
                     model->start_tick = furi_get_tick();
                 }
                 ok_pressed = true;
