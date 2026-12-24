@@ -6,15 +6,6 @@
  * files, encoding the 9-position trinary DIP code as 2 bits per switch, MSB
  * first: '+' = 11, '0' = 10, '-' = 00.
  *
- * Saved file format:
- *   Filetype: Flipper SubGhz Key File
- *   Version: 1
- *   Frequency: 318000000
- *   Preset: FuriHalSubGhzPresetOok650Async
- *   Protocol: Allstar Firefly
- *   Key: 00 00 00 00 00 03 0A BC   (+--000++-)
- *   Bit: 18
- *
  * See allstar_firefly.h for full protocol documentation.
  */
 

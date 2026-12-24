@@ -34,9 +34,8 @@ static inline uint8_t t5577_page_blocks(uint8_t page) {
 // PSK carrier is a two bit field, so RF/2 is the value zero rather than a bit, and
 // both bits set is a combination the chip leaves reserved.
 #define LFRFID_T5577_PSKCF_MASK            0x00000C00
-// Modulation occupies bits 12..16 of block 0 and the bit rate bits 18..20 (18..23 in extended
-// mode, see LFRFID_T5577_X_BITRATE); the named values below are field values, so isolating
-// either field needs its mask.
+// Modulation occupies bits 12..16 of block 0 and, in basic mode, the bit rate bits 18..20; the
+// named values below are field values, so isolating either field needs its mask.
 #define LFRFID_T5577_MODULATION_MASK       0x0001F000
 #define LFRFID_T5577_BITRATE_MASK          0x001C0000
 #define LFRFID_T5577_BITRATE_SHIFT         18
@@ -61,7 +60,7 @@ static inline uint8_t t5577_page_blocks(uint8_t page) {
 #define LFRFID_T5577_BITRATE_RF_100        0x00180000
 #define LFRFID_T5577_BITRATE_RF_128        0x001C0000
 #define LFRFID_T5577_TESTMODE_DISABLED     0x60000000
-// Extended mode (X_MODE and master key 6 or 9): bits 18..23 hold n, and the rate is RF/(2n + 2)
+// Extended mode (X_MODE, master key 6 or 9 in bits 28..31): bits 18..23 hold n, rate RF/(2n + 2)
 #define LFRFID_T5577_X_BITRATE(rf)         ((((rf) - 2) / 2) << LFRFID_T5577_BITRATE_SHIFT)
 
 /** Modulation a configuration word asks for, as a field rather than a bit.

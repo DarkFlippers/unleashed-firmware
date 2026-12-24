@@ -24,12 +24,8 @@
  *   Frequency: 318000000
  *   Preset: FuriHalSubGhzPresetOok650Async
  *   Protocol: Allstar Firefly
- *   Key: 00 00 00 00 00 03 0A BC   (+--000++-)
  *   Bit: 18
- *
- * To register with the SubGHz app, in protocol_list.c add:
- *   #include "allstar_firefly.h"
- *   &subghz_protocol_allstar_firefly,   (in the protocol array)
+ *   Key: 00 00 00 00 00 03 0A BC   (+--000++-)
  */
 
 #include "base.h"
