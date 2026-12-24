@@ -91,6 +91,11 @@ typedef struct {
     bool from_sweep;
 } AerfRecovered;
 
+static SubGhzProtocolStatus subghz_protocol_decoder_aerf_serialize(
+    void* context,
+    FlipperFormat* flipper_format,
+    SubGhzRadioPreset* preset);
+
 const SubGhzProtocolDecoder subghz_protocol_aerf_decoder = {
     .alloc = subghz_protocol_decoder_aerf_alloc,
     .free = subghz_protocol_decoder_common_free,
@@ -99,7 +104,7 @@ const SubGhzProtocolDecoder subghz_protocol_aerf_decoder = {
     .reset = subghz_protocol_decoder_common_reset,
 
     .get_hash_data = subghz_protocol_decoder_common_get_hash_data,
-    .serialize = subghz_protocol_decoder_common_serialize,
+    .serialize = subghz_protocol_decoder_aerf_serialize,
     .deserialize = subghz_protocol_decoder_aerf_deserialize,
     .get_string = subghz_protocol_decoder_aerf_get_string,
 };
@@ -158,6 +163,29 @@ static bool subghz_protocol_aerf_try_key(
     return false;
 }
 
+static const SubGhzKey* subghz_protocol_aerf_find_entry(
+    SubGhzKeystore* keystore,
+    uint8_t target,
+    uint64_t* base_key,
+    const char** otros_name) {
+    const SubGhzKey* match = NULL;
+    for
+        M_EACH(entry, *subghz_keystore_get_data(keystore), SubGhzKeyArray_t) {
+            if(entry->type != KEELOQ_LEARNING_AERF) continue;
+            const uint8_t top = (uint8_t)(entry->key >> 56);
+            if((*base_key == 0) || (top == 0)) {
+                *base_key = entry->key;
+                if((top == 0) && otros_name) {
+                    *otros_name = furi_string_get_cstr(entry->name);
+                }
+            }
+            if(top == target) {
+                match = entry;
+            }
+        }
+    return match;
+}
+
 static bool subghz_protocol_aerf_recover(
     uint32_t fix,
     uint32_t hop,
@@ -171,6 +199,25 @@ static bool subghz_protocol_aerf_recover(
     const uint8_t btn = (uint8_t)(fix >> 28);
     uint64_t base_key = 0;
     const char* otros_name = NULL;
+
+    if(seed != 0) {
+        const uint8_t pinned = (uint8_t)(seed - 1u);
+        const SubGhzKey* entry =
+            subghz_protocol_aerf_find_entry(keystore, pinned, &base_key, &otros_name);
+        if(entry && subghz_protocol_aerf_try_key(serial, btn, hop, entry->key, out)) {
+            out->name = furi_string_get_cstr(entry->name);
+            out->key_byte = pinned;
+            return true;
+        }
+        if(!entry && (base_key != 0) &&
+           subghz_protocol_aerf_try_key(
+               serial, btn, hop, subghz_protocol_aerf_key_for_byte(base_key, pinned), out)) {
+            out->name = otros_name ? otros_name : "AERF_Otros";
+            out->key_byte = pinned;
+            out->from_sweep = true;
+            return true;
+        }
+    }
 
     for
         M_EACH(entry, *subghz_keystore_get_data(keystore), SubGhzKeyArray_t) {
@@ -191,16 +238,6 @@ static bool subghz_protocol_aerf_recover(
 
     if(base_key != 0) {
         const char* fallback_name = otros_name ? otros_name : "AERF_Otros";
-        if(seed != 0) {
-            const uint8_t b = (uint8_t)seed;
-            if(subghz_protocol_aerf_try_key(
-                   serial, btn, hop, subghz_protocol_aerf_key_for_byte(base_key, b), out)) {
-                out->name = fallback_name;
-                out->key_byte = b;
-                out->from_sweep = true;
-                return true;
-            }
-        }
         for(uint8_t b = 0; b < 0x10u; b++) {
             if(subghz_protocol_aerf_try_key(
                    serial, btn, hop, subghz_protocol_aerf_key_for_byte(base_key, b), out)) {
@@ -221,7 +258,7 @@ static void
     generic->seed = 0;
     if(flipper_format_rewind(flipper_format) &&
        flipper_format_read_hex(flipper_format, "Seed", &seed, 1)) {
-        generic->seed = seed;
+        generic->seed = (uint32_t)seed + 1u;
     }
 }
 
@@ -262,22 +299,13 @@ bool subghz_protocol_aerf_create_data(
     SubGhzProtocolEncoderAERF* instance = context;
     if(!instance->keystore) return false;
 
-    uint64_t mf_key = 0;
     uint64_t base_key = 0;
-    bool matched_direct = false;
-
-    for
-        M_EACH(entry, *subghz_keystore_get_data(instance->keystore), SubGhzKeyArray_t) {
-            if(entry->type != KEELOQ_LEARNING_AERF) continue;
-            if(base_key == 0) base_key = entry->key;
-            if((uint8_t)(entry->key >> 56) == installer_byte) {
-                mf_key = entry->key;
-                matched_direct = true;
-                break;
-            }
-        }
-
-    if(!matched_direct) {
+    const SubGhzKey* entry =
+        subghz_protocol_aerf_find_entry(instance->keystore, installer_byte, &base_key, NULL);
+    uint64_t mf_key = 0;
+    if(entry) {
+        mf_key = entry->key;
+    } else {
         if(base_key == 0) return false;
         mf_key = subghz_protocol_aerf_key_for_byte(base_key, installer_byte);
     }
@@ -294,10 +322,9 @@ bool subghz_protocol_aerf_create_data(
 
     SubGhzProtocolStatus res =
         subghz_block_generic_serialize(&instance->generic, flipper_format, preset);
-    if((res == SubGhzProtocolStatusOk) && !matched_direct && (installer_byte >= 0x10u)) {
-        if(!flipper_format_write_hex(flipper_format, "Seed", &installer_byte, 1)) {
-            res = SubGhzProtocolStatusError;
-        }
+    if((res == SubGhzProtocolStatusOk) &&
+       !flipper_format_write_hex(flipper_format, "Seed", &installer_byte, 1)) {
+        res = SubGhzProtocolStatusError;
     }
 
     return res == SubGhzProtocolStatusOk;
@@ -521,6 +548,27 @@ void subghz_protocol_decoder_aerf_feed(void* context, bool level, uint32_t durat
     instance->decoder.decode_data = 0;
     instance->decoder.decode_count_bit = 0;
     instance->trailer = 0;
+}
+
+static SubGhzProtocolStatus subghz_protocol_decoder_aerf_serialize(
+    void* context,
+    FlipperFormat* flipper_format,
+    SubGhzRadioPreset* preset) {
+    furi_assert(context);
+    SubGhzProtocolDecoderAERF* instance = context;
+    SubGhzProtocolStatus res =
+        subghz_block_generic_serialize(&instance->generic, flipper_format, preset);
+    if(res == SubGhzProtocolStatusOk) {
+        const uint32_t fix = (uint32_t)(instance->generic.data >> 32);
+        const uint32_t hop = (uint32_t)(instance->generic.data & 0xFFFFFFFF);
+        AerfRecovered rec;
+        if(subghz_protocol_aerf_recover(
+               fix, hop, instance->generic.seed, instance->keystore, &rec) &&
+           !flipper_format_write_hex(flipper_format, "Seed", &rec.key_byte, 1)) {
+            res = SubGhzProtocolStatusError;
+        }
+    }
+    return res;
 }
 
 SubGhzProtocolStatus
