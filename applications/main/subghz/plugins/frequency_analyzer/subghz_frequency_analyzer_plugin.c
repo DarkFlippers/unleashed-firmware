@@ -85,7 +85,8 @@ static bool subghz_frequency_analyzer_plugin_on_event(SubGhz* subghz, SceneManag
 static void subghz_frequency_analyzer_plugin_on_exit(SubGhz* subghz) {
     furi_assert(subghz_frequency_analyzer);
 
-    notification_message(subghz->notifications, &sequence_reset_rgb);
+    // Wait for earlier sequence_saved messages before the caller unmaps this plugin.
+    notification_message_block(subghz->notifications, &sequence_reset_rgb);
 
     // Read before the view goes away: the trigger level lives in the worker, which the view frees
     // on exit.
