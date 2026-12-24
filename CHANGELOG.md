@@ -21,6 +21,7 @@
 - Apps: **`Remote Analyzer` - add option to save decoded keys as `.sub` files**
 ## Other changes
 - System: **Expand random name generator with more words and themed pairs**
+- System: **Report a plugin folder that cannot be opened as an error, and skip plugins without an entry point instead of crashing on them** (by @jtpydk5gyh-alt | PR #1341)
 <br><br>
 
 ----

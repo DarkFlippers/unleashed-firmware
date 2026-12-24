@@ -101,6 +101,12 @@ static PluginManagerError
             break;
         }
 
+        if(!app_descriptor->entry_point) {
+            FURI_LOG_E(TAG, "Missing entry point %s", path);
+            error = PluginManagerErrorLoaderError;
+            break;
+        }
+
         FlipperApplicationList_push_back(manager->libs, lib);
     } while(false);
 
@@ -128,6 +134,7 @@ PluginManagerError plugin_manager_load_all_prefixed(
     do {
         if(!storage_dir_open(directory, path)) {
             FURI_LOG_E(TAG, "Failed to open directory %s", path);
+            result = PluginManagerErrorLoaderError;
             break;
         }
         while(storage_dir_read(directory, NULL, file_name_buffer, sizeof(file_name_buffer))) {

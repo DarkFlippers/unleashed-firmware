@@ -30,7 +30,8 @@ void subghz_device_registry_init(void) {
     uint32_t plugin_count = plugin_manager_get_count(subghz_device->manager);
     if(error != PluginManagerErrorNone) {
         FURI_LOG_E(TAG, "Failed to load a radio device plugin, error %d", error);
-    } else if(plugin_count == 0) {
+    }
+    if(plugin_count == 0) {
         // A driver skipped over its name is only logged at debug level, and a missing one shows
         // up as nothing more than the external module no longer being offered.
         FURI_LOG_W(TAG, "No " SUBGHZ_RADIO_DEVICE_PLUGIN_FAL_PREFIX "*.fal loaded");
