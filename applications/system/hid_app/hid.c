@@ -23,7 +23,8 @@ static void hid_check_report_status(void* context) {
     // Coalesce failures from input and timer callbacks without blocking the timer thread.
     if(atomic_exchange(&app->report_alert_pending, false)) {
         FURI_LOG_W(TAG, "HID report failed");
-        notification_message(app->notifications, &sequence_blink_red_100);
+        // Not an LED sequence: its reset would turn off the Push To Talk "microphone live" LED.
+        notification_message(app->notifications, &sequence_single_vibro);
     }
 }
 

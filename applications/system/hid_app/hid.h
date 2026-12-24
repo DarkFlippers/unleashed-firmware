@@ -80,6 +80,8 @@ void bt_hid_save_cfg(Hid* app);
 #define hid_model_connected(model) (true)
 #endif
 
+// Warns once per failure streak. The *_release_all() calls stay out of it: views send them on
+// exit, where a failure is not something the user did.
 bool hid_report_result(Hid* instance, bool success);
 
 bool hid_hal_keyboard_press(Hid* instance, uint16_t event);
