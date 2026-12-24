@@ -1,5 +1,5 @@
 ## Main changes
-- Current API: 88.41
+- Current API: 88.42
 - Apps: Build tag (**24dec2026p2**) - **Check out more Apps updates and fixes by following** [this link](https://github.com/xMasterX/all-the-plugins/commits/dev)
 - iButton: **Fix some RW1990.1 blanks never getting written: Write ID stayed on "Writing ID" when the blank reset mid-write** (by @mishamyte | PR #1314, #1325 | Fixes #1143)
 - Main Menu: **Add optional Snowfall holiday style plugin with falling snow, twinkling garland, tree, gifts and app icons** (Settings > Main Menu > Style) (by @ANTONiO-eagle | PR #1315)
@@ -23,9 +23,11 @@
 - HID: **Fix keys and mouse buttons staying pressed after Push To Talk and BadUSB, Push To Talk showing the wrong mute state, and wrong Bluetooth HID Information** (by @mishamyte | PR #1360 | Fixes #1357)
 - NFC: **Fix supported card parsers missing when another file, such as `.DS_Store`, is in their folder** (by @mishamyte | PR #1360 | Fixes #1358)
 - Apps: **`Remote Analyzer` - add option to save decoded keys as `.sub` files**
+- SubGHz: **Add dedicated AERF rolling-code protocol (69-bit KeeLoq HCS362, `433.92 MHz` `AM650`) with decode, TX and Add Manually support (Otros, Otros2, Collbaix, Hy-dom, Medva, Motorgate, Sabutom, Temp, VDS, or custom installer byte), replacing the generic KeeLoq AERF learning mode** (by @CamiAlfa & @xMasterX | PR #1330)
 ## Other changes
 - System: **Expand random name generator with more words and themed pairs**
 - System: **Report a plugin folder that cannot be opened as an error, and skip plugins without an entry point instead of crashing on them** (by @jtpydk5gyh-alt | PR #1341)
+- Docs: **Add iButton blank compatibility and TM01x erase guide ([iButtonBlanks.md](https://github.com/DarkFlippers/unleashed-firmware/blob/dev/documentation/iButtonBlanks.md))** (by @mishamyte | PR #1333)
 <br><br>
 
 ----
