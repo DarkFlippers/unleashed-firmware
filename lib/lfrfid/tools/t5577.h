@@ -60,6 +60,8 @@ static inline uint8_t t5577_page_blocks(uint8_t page) {
 #define LFRFID_T5577_BITRATE_RF_100        0x00180000
 #define LFRFID_T5577_BITRATE_RF_128        0x001C0000
 #define LFRFID_T5577_TESTMODE_DISABLED     0x60000000
+// With X_MODE set the bit rate is a 6 bit field, 18..23, and n in it means RF/(2n + 2)
+#define LFRFID_T5577_X_BITRATE(rf)         ((uint32_t)(((rf) - 2) / 2) << LFRFID_T5577_BITRATE_SHIFT)
 
 /** Modulation a configuration word asks for, as a field rather than a bit.
  *

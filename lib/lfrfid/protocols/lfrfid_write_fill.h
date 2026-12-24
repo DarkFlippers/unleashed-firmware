@@ -39,9 +39,10 @@ void lfrfid_write_fill_t5577(LFRFIDWriteRequest* request, uint32_t block0, const
  * @param      word4    The configuration word, whose maxblock field counts itself and the data
  *                      words after it - at most EM4x05_WORD_COUNT - 1
  * @param      bits     Encoded data; (maxblock - 4) * 32 bits are read from position 0
- * @param      invert   Invert every data bit. Only GProxII needs this, and why its two
- *                      biphase siblings do not is unrecorded (#1182) - so do not infer it
- *                      from the modulation in word4
+ * @param      invert   Invert every data bit. For a protocol whose T5577 word uses BIPHASE
+ *                      (GProxII), not DIPHASE (FDX-B, Jablotron): the EM4305 has one biphase
+ *                      mode for both. Not proven on a reader, and Proxmark3 inverts none of
+ *                      the three (#1182)
  */
 void lfrfid_write_fill_em4305(
     LFRFIDWriteRequest* request,
