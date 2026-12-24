@@ -88,6 +88,16 @@ SubGhzEnvironment* subghz_env_setup(void) {
     return env;
 }
 
+// Rolling codes are encrypted with the manufacturer keys, static codes never need them
+static void env_load_keys(SubGhzEnvironment* env, const char* protocol) {
+    const SubGhzProtocol* p =
+        subghz_protocol_registry_get_by_name(&subghz_protocol_registry, protocol);
+    if(!p || p->type != SubGhzProtocolTypeDynamic) return;
+
+    subghz_environment_load_keystore(env, "/ext/subghz/assets/keeloq_mfcodes");
+    subghz_environment_load_keystore(env, "/ext/subghz/assets/keeloq_mfcodes_user");
+}
+
 static bool synth_grow(SubData* sd, size_t need) {
     if(sd->cap >= need) return true;
 
@@ -217,10 +227,7 @@ void btn_probe(Storage* storage, const char* path, const char* protocol, BtnPick
     SubGhzEnvironment* env = subghz_env_setup();
     if(!env) return;
 
-    if(strstr(protocol, "KeeLoq")) {
-        subghz_environment_load_keystore(env, "/ext/subghz/assets/keeloq_mfcodes");
-        subghz_environment_load_keystore(env, "/ext/subghz/assets/keeloq_mfcodes_user");
-    }
+    env_load_keys(env, protocol);
 
     SubGhzReceiver* rx = subghz_receiver_alloc_init(env);
     SubGhzProtocolDecoderBase* dec =
@@ -281,10 +288,7 @@ static bool synthesize_via_transmitter(
     SubGhzEnvironment* env = subghz_env_setup();
     if(!env) return false;
 
-    if(strstr(protocol, "KeeLoq")) {
-        subghz_environment_load_keystore(env, "/ext/subghz/assets/keeloq_mfcodes");
-        subghz_environment_load_keystore(env, "/ext/subghz/assets/keeloq_mfcodes_user");
-    }
+    env_load_keys(env, protocol);
 
 #ifndef FW_ORIGIN_Official
     /* Rolling-code encoders add this multiplier to the counter before
