@@ -9,7 +9,7 @@
 
 #include "views/bubble_animation_view.h"
 #include "views/one_shot_animation_view.h"
-#include "animation_storage.h"
+#include "animation_storage_i.h"
 #include "animation_manager.h"
 
 #define TAG "AnimationManager"
@@ -399,8 +399,9 @@ static bool animation_manager_is_valid_idle_animation(
 
 static StorageAnimation*
     animation_manager_select_idle_animation(AnimationManager* animation_manager) {
+    StorageAnimation* tv = animation_storage_find_animation(HARDCODED_ANIMATION_NAME);
     if(animation_manager->dummy_mode) {
-        return animation_storage_find_animation(HARDCODED_ANIMATION_NAME);
+        return tv;
     }
     StorageAnimationList_t animation_list;
     StorageAnimationList_init(animation_list);
@@ -410,16 +411,19 @@ static StorageAnimation*
     DolphinStats stats = dolphin_stats(dolphin);
     furi_record_close(RECORD_DOLPHIN);
     uint32_t whole_weight = 0;
+    uint32_t sd_weight = 0;
 
     StorageAnimationList_it_t it;
     for(StorageAnimationList_it(it, animation_list); !StorageAnimationList_end_p(it);) {
         StorageAnimation* storage_animation = *StorageAnimationList_ref(it);
         const StorageAnimationManifestInfo* manifest_info =
             animation_storage_get_meta(storage_animation);
-        bool valid = animation_manager_is_valid_idle_animation(manifest_info, &stats);
+        bool valid = (storage_animation != tv) &&
+                     animation_manager_is_valid_idle_animation(manifest_info, &stats);
 
         if(valid) {
             whole_weight += manifest_info->weight;
+            if(storage_animation->external) sd_weight += manifest_info->weight;
             StorageAnimationList_next(it);
         } else {
             animation_storage_free_storage_animation(&storage_animation);
@@ -428,10 +432,11 @@ static StorageAnimation*
         }
     }
 
-    uint32_t lucky_number = furi_hal_random_get() % whole_weight;
-    uint32_t weight = 0;
+    /* the built-in TV is only a fallback: draw it when the SD card has nothing to show */
+    uint32_t weight = (sd_weight == 0) ? animation_storage_get_meta(tv)->weight : 0;
+    uint32_t lucky_number = furi_hal_random_get() % (whole_weight + weight);
 
-    StorageAnimation* selected = NULL;
+    StorageAnimation* selected = tv;
     for
         M_EACH(item, animation_list, StorageAnimationList_t) {
             if(lucky_number < weight) {
@@ -455,7 +460,7 @@ static StorageAnimation*
         const char* name = animation_storage_get_meta(selected)->name;
         FURI_LOG_E(TAG, "Can't upload animation described in manifest: \'%s\'", name);
         animation_storage_free_storage_animation(&selected);
-        selected = animation_storage_find_animation(HARDCODED_ANIMATION_NAME);
+        selected = tv;
     }
 
     furi_assert(selected);

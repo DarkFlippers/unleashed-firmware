@@ -44,6 +44,8 @@ static void iso14443_4a_poller_free(Iso14443_4aPoller* instance) {
 }
 
 static NfcCommand iso14443_4a_poller_handler_idle(Iso14443_4aPoller* instance) {
+    // An ATS may leave fields out, and the last card's would stay
+    iso14443_4a_reset(instance->data);
     iso14443_3a_copy(
         instance->data->iso14443_3a_data,
         iso14443_3a_poller_get_data(instance->iso14443_3a_poller));
@@ -69,6 +71,7 @@ static NfcCommand iso14443_4a_poller_handler_read_ats(Iso14443_4aPoller* instanc
 
 static NfcCommand iso14443_4a_poller_handler_error(Iso14443_4aPoller* instance) {
     iso14443_3a_poller_halt(instance->iso14443_3a_poller);
+    instance->iso14443_4a_event.type = Iso14443_4aPollerEventTypeError;
     instance->iso14443_4a_event_data.error = instance->error;
     NfcCommand command = instance->callback(instance->general_event, instance->context);
     instance->poller_state = Iso14443_4aPollerStateIdle;

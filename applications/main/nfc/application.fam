@@ -791,6 +791,8 @@ App(
         "cli/commands/dump/protocols/st25tb/nfc_cli_dump_st25tb.c",
         "cli/commands/dump/protocols/ntag4xx/nfc_cli_dump_ntag4xx.c",
         "cli/commands/dump/protocols/type_4_tag/nfc_cli_dump_type_4_tag.c",
+        "cli/commands/dump/protocols/emv/nfc_cli_dump_emv.c",
+        "cli/commands/dump/protocols/texkom/nfc_cli_dump_texkom.c",
         "cli/commands/mfu/nfc_cli_command_mfu.c",
         "cli/commands/mfu/nfc_cli_action_info.c",
         "cli/commands/mfu/nfc_cli_action_rdbl.c",
