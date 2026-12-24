@@ -28,6 +28,9 @@
 - Main Menu: **Fix Macintosh and 3D styles leaking memory each time the style is changed** (by @mishamyte | PR #1361 | Fixes #1359)
 - Apps: **`Remote Analyzer` - add option to save decoded keys as `.sub` files**
 - SubGHz: **Add dedicated AERF rolling-code protocol (69-bit KeeLoq HCS362, `433.92 MHz` `AM650`) with decode, TX and Add Manually support (Otros, Otros2, Collbaix, Hy-dom, Medva, Motorgate, Sabutom, Temp, VDS, or custom installer byte), replacing the generic KeeLoq AERF learning mode** (by @CamiAlfa & @xMasterX & @mishamyte | PR #1330, #1363 | Fixes #1362)
+- SubGHz: **Fix the counter moving 3 times when a signal with a Counter Mode is sent with another button (Alutech AT-4N mode 1 was stuck on one step)** (by @mishamyte | PR #1366 | Fixes #1364)
+- SubGHz: **RAW Edit: open AERF, Jarolift and KingGates Stylo4k files, and load the keys for all rolling-code protocols** (by @mishamyte | PR #1366 | Fixes #1365)
+- SubGHz: **Add `311 MHz` to the default frequency list, for Allstar remotes** (by @mishamyte | PR #1366)
 - OFW: LFRFID: add `AVID` protocol for AVID encrypted pet tags (read, emulate, T5577 write)
 ## Other changes
 - System: **Expand random name generator with more words and themed pairs**
