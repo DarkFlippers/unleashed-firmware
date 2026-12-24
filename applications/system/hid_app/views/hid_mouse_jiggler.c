@@ -90,15 +90,11 @@ static void hid_mouse_jiggler_draw_callback(Canvas* canvas, void* context) {
     }
 
     canvas_set_font(canvas, FontPrimary);
-#ifdef HID_TRANSPORT_BLE
     if(model->running && !model->connected) {
         elements_multiline_text(canvas, AlignLeft, 48, "Waiting for\nConnection...");
     } else {
         elements_multiline_text(canvas, AlignLeft, 48, "Press Start\nto jiggle");
     }
-#else
-    elements_multiline_text(canvas, AlignLeft, 48, "Press Start\nto jiggle");
-#endif
     canvas_set_font(canvas, FontSecondary);
 
     // Ok
@@ -123,7 +119,8 @@ static void hid_mouse_jiggler_draw_callback(Canvas* canvas, void* context) {
 static void hid_mouse_jiggler_timer_callback(void* context) {
     furi_assert(context);
     HidMouseJiggler* hid_mouse_jiggler = context;
-    bool move = false;
+    Hid* hid = hid_mouse_jiggler->hid;
+    bool running = false;
     bool countdown = false;
     uint8_t counter = 0;
 
@@ -137,20 +134,29 @@ static void hid_mouse_jiggler_timer_callback(void* context) {
                 // Stop under the lock: an OK press then queues its restart after this stop.
                 furi_timer_stop(hid_mouse_jiggler->timer);
             }
-
-            // Count only ticks that actually send, or an odd number of skipped ticks leaves
-            // the next move going the same way as the last.
-            if(model->running && hid_model_connected(model)) {
-                counter = ++model->counter;
-                move = true;
-            }
+            running = model->running;
+            counter = model->counter;
         },
         countdown);
 
-    if(move) {
-        hid_hal_mouse_move(
-            hid_mouse_jiggler->hid, (counter % 2 == 0) ? MOUSE_MOVE_SHORT : -MOUSE_MOVE_SHORT, 0);
-    }
+    if(!running) return;
+
+    // A connected host can still refuse the mouse, like a PC in its BIOS setup
+    const bool sent =
+        hid_hal_is_connected(hid) &&
+        hid_hal_mouse_move(hid, (counter % 2 == 0) ? -MOUSE_MOVE_SHORT : MOUSE_MOVE_SHORT, 0);
+    bool changed = false;
+
+    with_view_model(
+        hid_mouse_jiggler->view,
+        HidMouseJigglerModel * model,
+        {
+            changed = model->connected != sent;
+            model->connected = sent;
+            // Count only moves that went out, or the next one goes the same way as the last
+            if(sent) model->counter++;
+        },
+        changed);
 }
 
 static void hid_mouse_jiggler_exit_callback(void* context) {
@@ -178,6 +184,7 @@ static bool hid_mouse_jiggler_input_callback(InputEvent* event, void* context) {
             if(event->type == InputTypePress && event->key == InputKeyOk) {
                 model->running = !model->running;
                 if(model->running) {
+                    model->connected = hid_hal_is_connected(hid_mouse_jiggler->hid);
                     model->start_tick = furi_get_tick();
                 }
                 ok_pressed = true;

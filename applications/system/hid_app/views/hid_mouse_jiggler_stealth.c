@@ -82,15 +82,11 @@ static void hid_mouse_jiggler_stealth_draw_callback(Canvas* canvas, void* contex
 
     // "Press Start to jiggle"
     canvas_set_font(canvas, FontPrimary);
-#ifdef HID_TRANSPORT_BLE
     if(model->running && !model->connected) {
         elements_multiline_text(canvas, AlignLeft, 50, "Waiting for\nConnection...");
     } else {
         elements_multiline_text(canvas, AlignLeft, 50, "Press Start\nto jiggle");
     }
-#else
-    elements_multiline_text(canvas, AlignLeft, 50, "Press Start\nto jiggle");
-#endif
 
     // Ok
     canvas_draw_icon(canvas, 63, 30, &I_Space_65x18);
@@ -114,8 +110,8 @@ static void hid_mouse_jiggler_stealth_draw_callback(Canvas* canvas, void* contex
 static void hid_mouse_jiggler_stealth_timer_callback(void* context) {
     furi_assert(context);
     HidMouseJigglerStealth* hid_mouse_jiggler = context;
+    Hid* hid = hid_mouse_jiggler->hid;
     bool running = false;
-    bool connected = false;
     int min_interval = 0;
     int max_interval = 0;
 
@@ -124,7 +120,6 @@ static void hid_mouse_jiggler_stealth_timer_callback(void* context) {
         HidMouseJigglerStealthModel * model,
         {
             running = model->running;
-            connected = hid_model_connected(model);
             min_interval = model->min_interval;
             max_interval = model->max_interval;
         },
@@ -135,11 +130,12 @@ static void hid_mouse_jiggler_stealth_timer_callback(void* context) {
     const uint32_t timer_period =
         hid_mouse_jiggler_stealth_random_period(min_interval, max_interval);
 
-    if(connected) {
-        const int8_t move_x = hid_mouse_jiggler_stealth_random_move();
-        const int8_t move_y = hid_mouse_jiggler_stealth_random_move();
-        hid_hal_mouse_move(hid_mouse_jiggler->hid, move_x, move_y);
-    }
+    const int8_t move_x = hid_mouse_jiggler_stealth_random_move();
+    const int8_t move_y = hid_mouse_jiggler_stealth_random_move();
+
+    // A connected host can still refuse the mouse, like a PC in its BIOS setup
+    const bool sent = hid_hal_is_connected(hid) && hid_hal_mouse_move(hid, move_x, move_y);
+    bool changed = false;
 
     with_view_model(
         hid_mouse_jiggler->view,
@@ -150,8 +146,10 @@ static void hid_mouse_jiggler_stealth_timer_callback(void* context) {
             if(model->running) {
                 furi_timer_start(hid_mouse_jiggler->timer, timer_period);
             }
+            changed = model->connected != sent;
+            model->connected = sent;
         },
-        false);
+        changed);
 }
 
 static void hid_mouse_jiggler_stealth_exit_callback(void* context) {
@@ -183,6 +181,7 @@ static bool hid_mouse_jiggler_stealth_input_callback(InputEvent* event, void* co
                 switch(event->key) {
                 case InputKeyOk:
                     model->running = !model->running;
+                    model->connected = hid_hal_is_connected(hid_mouse_jiggler->hid);
                     ok_pressed = true;
                     running = model->running;
                     min_interval = model->min_interval;

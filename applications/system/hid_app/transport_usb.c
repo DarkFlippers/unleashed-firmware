@@ -4,6 +4,11 @@
 #error "HID_TRANSPORT_USB must be defined"
 #endif
 
+bool hid_hal_is_connected(Hid* instance) {
+    furi_assert(instance);
+    return furi_hal_hid_is_connected();
+}
+
 bool hid_hal_keyboard_press(Hid* instance, uint16_t event) {
     furi_assert(instance);
     return hid_report_result(instance, furi_hal_hid_kb_press(event));
