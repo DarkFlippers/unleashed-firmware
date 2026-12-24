@@ -686,6 +686,39 @@ bool subghz_txrx_gen_ppa_protocol(
     return res;
 }
 
+bool subghz_txrx_gen_aerf_protocol(
+    void* context,
+    const char* preset_name,
+    uint32_t frequency,
+    uint32_t serial,
+    uint8_t btn,
+    uint16_t cnt,
+    uint8_t installer_byte) {
+    SubGhzTxRx* txrx = context;
+
+    bool res = false;
+
+    SubGhzTransmitter* transmitter =
+        subghz_transmitter_alloc_init(txrx->environment, SUBGHZ_PROTOCOL_AERF_NAME);
+    subghz_txrx_set_preset(txrx, preset_name, frequency, NULL, 0);
+
+    if(transmitter) {
+        if(subghz_protocol_aerf_create_data(
+               subghz_transmitter_get_protocol_instance(transmitter),
+               txrx->fff_data,
+               serial,
+               btn,
+               cnt,
+               installer_byte,
+               txrx->preset)) {
+            res = true;
+        }
+        subghz_transmitter_free(transmitter);
+    }
+
+    return res;
+}
+
 bool subghz_txrx_gen_nero_radio_protocol(
     void* context,
     const char* preset_name,

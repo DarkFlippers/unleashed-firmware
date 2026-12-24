@@ -1047,6 +1047,17 @@ void subghz_scene_set_type_fill_generation_infos(GenInfo* infos_dest, SetType ty
             .nero_radio.btn = 0x01,
             .nero_radio.flags = 0x04};
         break;
+    case SetTypeAERF:
+        gen_info = (GenInfo){
+            .type = GenAERF,
+            .mod = "AM650",
+            .freq = 433920000,
+            .aerf.serial = key & 0x0FFFFFFF,
+            .aerf.btn = 0x02,
+            .aerf.cnt = 0x03,
+            .aerf.installer_byte = 0x00,
+            .aerf.custom_byte = false};
+        break;
     default:
         furi_crash("Not implemented");
         break;
