@@ -450,8 +450,8 @@ void do_decode_action(Gui* gui, ViewPort* vp, FuriMessageQueue* queue, Storage* 
     // size depends on the key files, so it is dropped again when it leaves
     // Decode short.
     if(heap_ok(DECODE_KEYS_HEAP, DECODE_KEYS_BLOCK)) {
-        subghz_environment_load_keystore(dc.env, "/ext/subghz/assets/keeloq_mfcodes");
-        subghz_environment_load_keystore(dc.env, "/ext/subghz/assets/keeloq_mfcodes_user");
+        subghz_environment_load_keystore(dc.env, SUBGHZ_KEYSTORE_DIR_NAME);
+        subghz_environment_load_keystore(dc.env, SUBGHZ_KEYSTORE_DIR_USER_NAME);
         if(!heap_ok(DECODE_HEAP, DECODE_BLOCK)) {
             subghz_environment_free(dc.env);
             dc.env = subghz_env_setup();

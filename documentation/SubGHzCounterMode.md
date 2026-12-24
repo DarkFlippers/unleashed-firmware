@@ -193,6 +193,9 @@ Holding the Send button repeats the pack for as long as you hold it, which a rec
    - Using an unsupported mode number may result in unexpected behavior
    - Always test your configuration before relying on it
 
+3. **Counter Incr.:**
+   - With Debug on, `Radio Settings` > `Counter Incr.` > `No` keeps the counter in every mode. Modes that send a pack still send it
+
 ### Troubleshooting:
 
 - If your file doesn't work after adding `CounterMode`:

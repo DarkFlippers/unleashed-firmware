@@ -88,14 +88,14 @@ SubGhzEnvironment* subghz_env_setup(void) {
     return env;
 }
 
-// Rolling codes are encrypted with the manufacturer keys, static codes never need them
+// Some rolling codes need the manufacturer keys, static codes never do
 static void env_load_keys(SubGhzEnvironment* env, const char* protocol) {
     const SubGhzProtocol* p =
         subghz_protocol_registry_get_by_name(&subghz_protocol_registry, protocol);
     if(!p || p->type != SubGhzProtocolTypeDynamic) return;
 
-    subghz_environment_load_keystore(env, "/ext/subghz/assets/keeloq_mfcodes");
-    subghz_environment_load_keystore(env, "/ext/subghz/assets/keeloq_mfcodes_user");
+    subghz_environment_load_keystore(env, SUBGHZ_KEYSTORE_DIR_NAME);
+    subghz_environment_load_keystore(env, SUBGHZ_KEYSTORE_DIR_USER_NAME);
 }
 
 static bool synth_grow(SubData* sd, size_t need) {
