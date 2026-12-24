@@ -364,11 +364,17 @@ static bool subghz_protocol_encoder_aerf_get_upload(SubGhzProtocolEncoderAERF* i
     btn &= 0xFu;
 
     if(!subghz_block_generic_global_counter_override_get(&instance->generic.cnt)) {
-        int32_t mult = furi_hal_subghz_get_rolling_counter_mult();
-        if(mult <= 0) mult = 1;
-        instance->generic.cnt = (instance->generic.cnt + (uint32_t)mult) & 0xFFFFu;
-    } else {
-        instance->generic.cnt &= 0xFFFFu;
+        // 0 keeps the counter: the app sends that way to restore the original button
+        const int32_t mult = furi_hal_subghz_get_rolling_counter_mult();
+        if(mult != -0x7FFFFFFF) {
+            instance->generic.cnt += mult;
+        } else if((instance->generic.cnt == 0) || (instance->generic.cnt >= 0xFFFEu)) {
+            // OFEX (overflow experimental) mode: 0, 1, FFFE, FFFF
+            instance->generic.cnt++;
+        } else {
+            instance->generic.cnt = 0xFFFEu;
+        }
+        if(instance->generic.cnt > 0xFFFFu) instance->generic.cnt = 0;
     }
 
     const uint32_t new_fix = ((uint32_t)btn << 28) | instance->generic.serial;

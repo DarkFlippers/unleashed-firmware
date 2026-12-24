@@ -18,7 +18,7 @@ That list is only for default SubGHz app, apps like *Weather Station* have their
 ### Garage Door Openers & Gate Openers (Boom barriers, roller shutters, etc.)
 - AERF `433.92MHz` `AM650` (69 bits, Dynamic, KeeLoq HCS362 based) (Collbaix, Hy-dom, Medva, Motorgate, Otros, Otros2, Sabutom, Temp, VDS, or custom installer byte) - Add Manually: **AERF**
 - Airforce `433.92MHz, 868MHz` `AM650` (18 bits, Static)
-- Allstar Firefly 318ALD31K `318MHz` `AM650` (18 bits, Static)
+- Allstar Firefly 318ALD31K `318MHz` `AM650` (18 bits, Static) (also Allstar remotes with 9 three-position switches and an HT6026 chip, at about `311MHz`, which is not in the default frequency list)
 - Alutech AT-4N `433.92MHz` `AM650` (72 bits, Dynamic)
 - AN-Motors (Alutech) AT4 `433.92MHz` `AM650` (64 bits, Pseudo-Dynamic, KeeLoq based)
 - Ansonic `433MHz` `FM` (12 bits, Static)

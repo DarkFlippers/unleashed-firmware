@@ -287,12 +287,12 @@ bool protocol_keri_write_data(ProtocolKeri* protocol, void* data) {
     protocol_keri_encoder_start(protocol);
 
     if(request->write_type == LFRFIDWriteTypeT5577) {
-        // 0xF << 18 fills the bitrate field and bit 21 beside it; inherited as a whole word
-        // (0x603E1040) with no record of why (#1182), so it is kept bit for bit.
+        // 0x603E1040, the word Proxmark3 writes for Keri
         lfrfid_write_fill_t5577(
             request,
             LFRFID_T5577_TESTMODE_DISABLED | LFRFID_T5577_X_MODE | LFRFID_T5577_MODULATION_PSK1 |
-                LFRFID_T5577_PSKCF_RF_2 | (2 << LFRFID_T5577_MAXBLOCK_SHIFT) | (0xFu << 18),
+                LFRFID_T5577_PSKCF_RF_2 | (2 << LFRFID_T5577_MAXBLOCK_SHIFT) |
+                LFRFID_T5577_X_BITRATE(32),
             protocol->encoded_data);
         result = true;
     }
