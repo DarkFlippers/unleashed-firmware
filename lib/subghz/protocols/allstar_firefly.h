@@ -7,8 +7,8 @@
  * supporting decode from air, save/load of .sub files, and retransmit.
  *
  * Protocol summary (measured from captured remotes):
- *   Carrier   : 318 MHz OOK  (FuriHalSubGhzPresetOok650Async)
- *   Code type : Static 9-bit trinary  (Supertex ED-9 encoder IC)
+ *   Carrier   : 318 MHz OOK  (FuriHalSubGhzPresetOok650Async), ~311 MHz on Allstar remotes
+ *   Code type : Static 9-bit trinary  (Supertex ED-9 or Holtek HT6026 encoder IC)
  *   Frame     : 18 symbols (2 per bit), no separate sync pulse
  *   Repeats   : 20 frames per keypress
  *   Inter-frame gap: ~30 440 us
