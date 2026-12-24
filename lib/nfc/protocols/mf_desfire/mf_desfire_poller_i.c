@@ -28,6 +28,9 @@ MfDesfireError mf_desfire_process_status_code(uint8_t status_code) {
         return MfDesfireErrorAuthentication;
     case NXP_NATIVE_COMMAND_STATUS_ILLEGAL_COMMAND_CODE:
         return MfDesfireErrorCommandNotSupported;
+    case NXP_NATIVE_COMMAND_STATUS_COMMAND_ABORTED:
+        // Means the previous reply broke off, not that the card declined this command
+        return MfDesfireErrorProtocol;
     default:
         return MfDesfireErrorRejected;
     }
@@ -454,30 +457,41 @@ MfDesfireError mf_desfire_poller_create_file(
     return error;
 }
 
-static MfDesfireError mf_desfire_poller_read_file(
+static void mf_desfire_poller_prepare_read(
+    MfDesfirePoller* instance,
+    uint8_t read_cmd,
+    MfDesfireFileId id,
+    uint32_t offset,
+    uint32_t count) {
+    bit_buffer_reset(instance->input_buffer);
+    bit_buffer_append_byte(instance->input_buffer, read_cmd);
+    bit_buffer_append_byte(instance->input_buffer, id);
+    bit_buffer_append_bytes(instance->input_buffer, (const uint8_t*)&offset, 3);
+    bit_buffer_append_bytes(instance->input_buffer, (const uint8_t*)&count, 3);
+}
+
+MfDesfireError mf_desfire_poller_read_file_data(
     MfDesfirePoller* instance,
     MfDesfireFileId id,
-    uint8_t read_cmd,
     uint32_t offset,
     size_t size,
     MfDesfireFileData* data) {
     furi_check(instance);
     furi_check(data);
 
+    simple_array_reset(data->data);
+    if(size == 0) return MfDesfireErrorNone;
+
     MfDesfireError error = MfDesfireErrorNone;
     simple_array_init(data->data, size);
 
     size_t buffer_capacity = bit_buffer_get_capacity_bytes(instance->result_buffer);
-    uint32_t current_offset = offset;
     uint32_t bytes_read = 0;
 
     while(bytes_read < size) {
         size_t bytes_to_read = MIN(buffer_capacity, size - bytes_read);
-        bit_buffer_reset(instance->input_buffer);
-        bit_buffer_append_byte(instance->input_buffer, read_cmd);
-        bit_buffer_append_byte(instance->input_buffer, id);
-        bit_buffer_append_bytes(instance->input_buffer, (const uint8_t*)&current_offset, 3);
-        bit_buffer_append_bytes(instance->input_buffer, (const uint8_t*)&bytes_to_read, 3);
+        mf_desfire_poller_prepare_read(
+            instance, MF_DESFIRE_CMD_READ_DATA, id, offset + bytes_read, bytes_to_read);
 
         error = mf_desfire_poller_send_chunks(
             instance, instance->input_buffer, instance->result_buffer);
@@ -491,9 +505,8 @@ static MfDesfireError mf_desfire_poller_read_file(
         }
 
         uint8_t* file_data = simple_array_get_data(data->data);
-        bit_buffer_write_bytes(instance->result_buffer, &file_data[current_offset], bytes_to_read);
+        bit_buffer_write_bytes(instance->result_buffer, &file_data[bytes_read], bytes_to_read);
         bytes_read += bytes_to_read;
-        current_offset += bytes_to_read;
     }
 
     if(error != MfDesfireErrorNone) {
@@ -501,15 +514,6 @@ static MfDesfireError mf_desfire_poller_read_file(
     }
 
     return error;
-}
-
-MfDesfireError mf_desfire_poller_read_file_data(
-    MfDesfirePoller* instance,
-    MfDesfireFileId id,
-    uint32_t offset,
-    size_t size,
-    MfDesfireFileData* data) {
-    return mf_desfire_poller_read_file(instance, id, MF_DESFIRE_CMD_READ_DATA, offset, size, data);
 }
 
 MfDesfireError mf_desfire_poller_read_file_value(
@@ -545,8 +549,46 @@ MfDesfireError mf_desfire_poller_read_file_records(
     uint32_t offset,
     size_t size,
     MfDesfireFileData* data) {
-    return mf_desfire_poller_read_file(
-        instance, id, MF_DESFIRE_CMD_READ_RECORDS, offset, size, data);
+    furi_check(instance);
+    furi_check(data);
+
+    simple_array_reset(data->data);
+    if(size == 0) return MfDesfireErrorNone;
+
+    // Running out of memory reboots. The read and the later copy each take twice the size,
+    // the rest is margin.
+    if(size > memmgr_heap_get_max_free_block() / 3) {
+        FURI_LOG_W(TAG, "File %u: no memory for %zu bytes", id, size);
+        return MfDesfireErrorRejected;
+    }
+
+    // The card counts in records, and 0 stands for all of them
+    mf_desfire_poller_prepare_read(instance, MF_DESFIRE_CMD_READ_RECORDS, id, offset, 0);
+
+    // One frame of spare room, so that a reply longer than expected is noticed
+    BitBuffer* records =
+        bit_buffer_alloc(size + bit_buffer_get_capacity_bytes(instance->rx_buffer));
+    MfDesfireError error =
+        mf_desfire_poller_send_chunks(instance, instance->input_buffer, records);
+
+    if(error == MfDesfireErrorNone) {
+        const size_t bytes_received = bit_buffer_get_size_bytes(records);
+        if(bytes_received == size) {
+            mf_desfire_file_data_parse(data, records);
+        } else {
+            FURI_LOG_W(TAG, "Read %zu out of %zu bytes", bytes_received, size);
+            error = MfDesfireErrorProtocol;
+        }
+    }
+
+    bit_buffer_free(records);
+
+    return error;
+}
+
+// Not Protocol: one file that always answers with a wrong length would fail the whole read
+static bool mf_desfire_error_is_lost_card(MfDesfireError error) {
+    return error == MfDesfireErrorTimeout || error == MfDesfireErrorNotPresent;
 }
 
 MfDesfireError mf_desfire_poller_read_file_data_multi(
@@ -595,8 +637,13 @@ MfDesfireError mf_desfire_poller_read_file_data_multi(
             file_type == MfDesfireFileTypeLinearRecord ||
             file_type == MfDesfireFileTypeCyclicRecord) {
             error = mf_desfire_poller_read_file_records(
-                instance, file_id, 0, file_settings_cur->record.size, file_data);
+                instance,
+                file_id,
+                0,
+                file_settings_cur->record.size * file_settings_cur->record.cur,
+                file_data);
         }
+        if(mf_desfire_error_is_lost_card(error)) break;
     }
 
     return error;
@@ -644,6 +691,12 @@ MfDesfireError
 
     } while(false);
 
+    // Save and the file view expect the same number of IDs, settings and data
+    if(simple_array_get_count(data->file_ids) != simple_array_get_count(data->file_data)) {
+        simple_array_reset(data->file_ids);
+        simple_array_reset(data->file_settings);
+    }
+
     return error;
 }
 
@@ -672,6 +725,7 @@ MfDesfireError mf_desfire_poller_read_applications(
             error = mf_desfire_poller_read_application(instance, current_app);
 
         } while(false);
+        if(mf_desfire_error_is_lost_card(error)) break;
     }
 
     return error;

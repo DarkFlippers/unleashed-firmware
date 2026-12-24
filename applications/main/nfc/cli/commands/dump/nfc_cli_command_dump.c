@@ -18,6 +18,8 @@
 #include "protocols/st25tb/nfc_cli_dump_st25tb.h"
 #include "protocols/ntag4xx/nfc_cli_dump_ntag4xx.h"
 #include "protocols/type_4_tag/nfc_cli_dump_type_4_tag.h"
+#include "protocols/emv/nfc_cli_dump_emv.h"
+#include "protocols/texkom/nfc_cli_dump_texkom.h"
 
 #include <datetime.h>
 #include <furi_hal_rtc.h>
@@ -39,6 +41,7 @@ static const char* nfc_cli_dump_error_names[NfcCliDumpErrorNum] = {
     [NfcCliDumpErrorAuthFailed] = "authentication failed",
     [NfcCliDumpErrorTimeout] = "timeout",
     [NfcCliDumpErrorFailedToRead] = "failed to read",
+    [NfcCliDumpErrorNotSupported] = "protocol not supported",
 };
 
 static NfcCliActionContext* nfc_cli_dump_alloc_ctx(Nfc* nfc) {
@@ -97,6 +100,8 @@ NfcGenericCallback protocol_poller_callbacks[NfcProtocolNum] = {
     [NfcProtocolSt25tb] = nfc_cli_dump_poller_callback_st25tb,
     [NfcProtocolNtag4xx] = nfc_cli_dump_poller_callback_ntag4xx,
     [NfcProtocolType4Tag] = nfc_cli_dump_poller_callback_type_4_tag,
+    [NfcProtocolEmv] = nfc_cli_dump_poller_callback_emv,
+    [NfcProtocolTexkom] = nfc_cli_dump_poller_callback_texkom,
 };
 
 static void nfc_cli_dump_generate_filename(FuriString* file_path) {
@@ -178,6 +183,8 @@ static bool nfc_cli_dump_card(NfcCliDumpContext* instance) {
 
         if(status == FuriStatusErrorTimeout) instance->result = NfcCliDumpErrorTimeout;
         nfc_poller_stop(instance->poller);
+    } else {
+        instance->result = NfcCliDumpErrorNotSupported;
     }
     nfc_poller_free(instance->poller);
 
@@ -201,6 +208,8 @@ static void nfc_cli_dump_execute(PipeSide* pipe, NfcCliActionContext* context) {
             const char* path = furi_string_get_cstr(instance->file_path);
             if(nfc_device_save(instance->nfc_device, path)) {
                 printf("Dump saved to \'%s\'\r\n", path);
+            } else {
+                printf(ANSI_FG_RED "Error: failed to save to \'%s\'\r\n" ANSI_RESET, path);
             }
         } else {
             printf(
@@ -225,6 +234,8 @@ static const NfcProtocolNameValuePair supported_protocols[] = {
     {.name = "st25", .value = NfcProtocolSt25tb},
     {.name = "ntag4", .value = NfcProtocolNtag4xx},
     {.name = "t4t", .value = NfcProtocolType4Tag},
+    {.name = "emv", .value = NfcProtocolEmv},
+    {.name = "texkom", .value = NfcProtocolTexkom},
 };
 
 static bool nfc_cli_dump_parse_protocol(FuriString* value, void* output) {

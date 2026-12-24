@@ -42,6 +42,7 @@ typedef struct {
     uint8_t scroll; // first body line drawn
     uint8_t lines; // display lines text wraps to, measured at draw, so input can clamp scroll
     uint8_t kind; // RaReadViewKind of the signal on screen
+    bool saveable; // firmware protocol that can be saved via OK
     float rssi; // dBm, for the meter under the separator
     FuriString* status_line; // empty unless the sweep has something to say
     FuriString* status_detail;
@@ -56,13 +57,18 @@ typedef struct {
 /** Edge to edge, less the same 2px margin the separator above it does not take. */
 #define RA_READ_VIEW_RSSI_W 124
 
-/** elements_button_left/right, redrawn at RA_READ_VIEW_BTN_H with the 3x5 arrow. */
-static void ra_read_view_draw_button(Canvas* canvas, const char* str, bool left) {
+/** elements_button_left/right, redrawn at RA_READ_VIEW_BTN_H with the 3x5 arrow.
+ * Returns the visual width including the 2px inner taper. */
+static uint8_t
+    ra_read_view_draw_side_button(Canvas* canvas, const char* str, bool left, bool compact) {
     const Icon* icon = left ? &I_ButtonLeftSmall_3x5 : &I_ButtonRightSmall_3x5;
     const uint8_t icon_w = (uint8_t)icon_get_width(icon);
     const uint8_t icon_h = (uint8_t)icon_get_height(icon);
     const uint8_t str_w = (uint8_t)canvas_string_width(canvas, str);
-    const uint8_t w = RA_READ_VIEW_BTN_PAD * 2 + icon_w + RA_READ_VIEW_BTN_PAD + str_w;
+    const uint8_t outer_pad = compact ? 2 : RA_READ_VIEW_BTN_PAD;
+    const uint8_t icon_gap = compact ? 2 : RA_READ_VIEW_BTN_PAD;
+    const uint8_t inner_pad = compact ? 1 : RA_READ_VIEW_BTN_PAD;
+    const uint8_t w = outer_pad + icon_w + icon_gap + str_w + inner_pad;
 
     const uint8_t bottom = (uint8_t)canvas_height(canvas);
     const uint8_t top = bottom - RA_READ_VIEW_BTN_H;
@@ -81,22 +87,52 @@ static void ra_read_view_draw_button(Canvas* canvas, const char* str, bool left)
     const uint8_t icon_y = top + (RA_READ_VIEW_BTN_H - icon_h) / 2;
     canvas_invert_color(canvas);
     if(left) {
-        canvas_draw_icon(canvas, x + RA_READ_VIEW_BTN_PAD, icon_y, icon);
+        canvas_draw_icon(canvas, x + outer_pad, icon_y, icon);
         canvas_draw_str(
-            canvas, x + RA_READ_VIEW_BTN_PAD * 2 + icon_w, bottom - RA_READ_VIEW_BTN_PAD, str);
+            canvas, x + outer_pad + icon_w + icon_gap, bottom - RA_READ_VIEW_BTN_PAD, str);
     } else {
-        canvas_draw_str(canvas, x + RA_READ_VIEW_BTN_PAD, bottom - RA_READ_VIEW_BTN_PAD, str);
-        canvas_draw_icon(canvas, x + RA_READ_VIEW_BTN_PAD * 2 + str_w, icon_y, icon);
+        canvas_draw_str(canvas, x + inner_pad, bottom - RA_READ_VIEW_BTN_PAD, str);
+        canvas_draw_icon(canvas, x + inner_pad + str_w + icon_gap, icon_y, icon);
     }
+    canvas_invert_color(canvas);
+    return w + 2;
+}
+
+static uint8_t ra_read_view_center_button_box_width(Canvas* canvas, const char* str) {
+    const uint8_t icon_w = (uint8_t)icon_get_width(&I_ButtonCenter_7x7);
+    const uint8_t str_w = (uint8_t)canvas_string_width(canvas, str);
+    return 1 + icon_w + 2 + str_w + 1;
+}
+
+/** Center OK hint at RA_READ_VIEW_BTN_H, tapered on both sides like elements_button_center. */
+static void ra_read_view_draw_center_button(Canvas* canvas, uint8_t box_x, const char* str) {
+    const Icon* icon = &I_ButtonCenter_7x7;
+    const uint8_t icon_w = (uint8_t)icon_get_width(icon);
+    const uint8_t icon_h = (uint8_t)icon_get_height(icon);
+    const uint8_t box_w = ra_read_view_center_button_box_width(canvas, str);
+
+    const uint8_t bottom = (uint8_t)canvas_height(canvas);
+    const uint8_t top = bottom - RA_READ_VIEW_BTN_H;
+
+    canvas_draw_box(canvas, box_x, top, box_w, RA_READ_VIEW_BTN_H);
+    canvas_draw_line(canvas, box_x - 1, bottom, box_x - 1, top);
+    canvas_draw_line(canvas, box_x - 2, bottom, box_x - 2, top + 1);
+    canvas_draw_line(canvas, box_x + box_w, bottom, box_x + box_w, top);
+    canvas_draw_line(canvas, box_x + box_w + 1, bottom, box_x + box_w + 1, top + 1);
+
+    const uint8_t icon_y = top + (RA_READ_VIEW_BTN_H - icon_h) / 2;
+    canvas_invert_color(canvas);
+    canvas_draw_icon(canvas, box_x + 1, icon_y, icon);
+    canvas_draw_str(canvas, box_x + 1 + icon_w + 2, bottom - RA_READ_VIEW_BTN_PAD, str);
     canvas_invert_color(canvas);
 }
 
-/** "More below", in the gap between the two hints, where no reading line reaches. */
-static void ra_read_view_draw_more(Canvas* canvas) {
-    canvas_draw_line(canvas, 61, 57, 67, 57);
-    canvas_draw_line(canvas, 62, 58, 66, 58);
-    canvas_draw_line(canvas, 63, 59, 65, 59);
-    canvas_draw_dot(canvas, 64, 60);
+/** "More below" arrow, centred at @p cx in the bottom bar gap where no reading line reaches. */
+static void ra_read_view_draw_more(Canvas* canvas, uint8_t cx) {
+    canvas_draw_line(canvas, cx - 3, 57, cx + 3, 57);
+    canvas_draw_line(canvas, cx - 2, 58, cx + 2, 58);
+    canvas_draw_line(canvas, cx - 1, 59, cx + 1, 59);
+    canvas_draw_dot(canvas, cx, 60);
 }
 
 static const Icon* ra_read_view_kind_icon(uint8_t kind) {
@@ -263,9 +299,33 @@ static void ra_read_view_draw(Canvas* canvas, RaReadViewModel* model) {
         more = index > model->scroll + RA_READ_VIEW_LINES;
     }
 
-    ra_read_view_draw_button(canvas, "Config", true);
-    ra_read_view_draw_button(canvas, "Reset", false);
-    if(more) ra_read_view_draw_more(canvas);
+    const bool show_save = model->saveable && furi_string_empty(model->status_line) &&
+                           !furi_string_empty(model->text);
+    const uint8_t left_end = ra_read_view_draw_side_button(canvas, "Config", true, show_save);
+    const uint8_t right_span = ra_read_view_draw_side_button(canvas, "Reset", false, show_save);
+    const uint8_t right_start = (uint8_t)canvas_width(canvas) - right_span;
+
+    if(show_save) {
+        const uint8_t save_box_w = ra_read_view_center_button_box_width(canvas, "Save");
+        const uint8_t save_total = save_box_w + 4;
+        const uint8_t mid_w = (right_start > left_end) ? (right_start - left_end) : 0;
+        uint8_t save_left = left_end + ((mid_w > save_total) ? (mid_w - save_total) / 2 : 0);
+        // Ensure at least 9px between Save and Reset so the 7px arrow clears both buttons
+        if((right_start > save_left + save_total) &&
+           ((right_start - (save_left + save_total)) < 9) && (save_left > left_end + 2)) {
+            const uint8_t need = (uint8_t)(9 - (right_start - (save_left + save_total)));
+            const uint8_t avail = (uint8_t)(save_left - left_end - 2);
+            save_left -= (need < avail) ? need : avail;
+        }
+        ra_read_view_draw_center_button(canvas, save_left + 2, "Save");
+        if(more) {
+            const uint8_t gap_start = save_left + save_total;
+            const uint8_t arrow_cx = gap_start + (right_start - gap_start) / 2;
+            ra_read_view_draw_more(canvas, arrow_cx);
+        }
+    } else if(more) {
+        ra_read_view_draw_more(canvas, 64);
+    }
 }
 
 static bool ra_read_view_input(InputEvent* event, void* context) {
@@ -281,6 +341,23 @@ static bool ra_read_view_input(InputEvent* event, void* context) {
     case InputKeyRight:
         if(instance->callback) instance->callback(RaReadViewEventReset, instance->context);
         return true;
+    case InputKeyOk: {
+        if(event->type != InputTypeShort) return false;
+        bool can_save = false;
+        with_view_model(
+            instance->view,
+            RaReadViewModel * model,
+            {
+                can_save = model->saveable && furi_string_empty(model->status_line) &&
+                           !furi_string_empty(model->text);
+            },
+            false);
+        if(can_save && instance->callback) {
+            instance->callback(RaReadViewEventSave, instance->context);
+            return true;
+        }
+        return false;
+    }
     case InputKeyUp:
     case InputKeyDown: {
         const bool down = event->key == InputKeyDown;
@@ -331,6 +408,7 @@ RaReadView* ra_read_view_alloc(void) {
             model->scroll = 0;
             model->lines = 0;
             model->kind = RaReadViewKindNone;
+            model->saveable = false;
             model->rssi = RA_READ_VIEW_RSSI_MIN;
         },
         false);
@@ -366,7 +444,11 @@ void ra_read_view_set_callback(RaReadView* instance, RaReadViewCallback callback
     instance->context = context;
 }
 
-void ra_read_view_set_signal(RaReadView* instance, const char* text, RaReadViewKind kind) {
+void ra_read_view_set_signal(
+    RaReadView* instance,
+    const char* text,
+    RaReadViewKind kind,
+    bool saveable) {
     furi_assert(instance);
     with_view_model(
         instance->view,
@@ -378,6 +460,7 @@ void ra_read_view_set_signal(RaReadView* instance, const char* text, RaReadViewK
             model->scroll = 0;
             model->count++;
             model->kind = kind;
+            model->saveable = saveable;
             furi_string_reset(model->status_line);
             furi_string_reset(model->status_detail);
         },
@@ -421,6 +504,7 @@ void ra_read_view_clear(RaReadView* instance) {
             model->scroll = 0;
             model->count = 0;
             model->kind = RaReadViewKindNone;
+            model->saveable = false;
             furi_string_reset(model->status_line);
             furi_string_reset(model->status_detail);
         },

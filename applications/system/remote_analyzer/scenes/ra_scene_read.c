@@ -42,9 +42,19 @@ static void ra_scene_read_update_led(RemoteAnalyzer* app, uint32_t now) {
 static void ra_scene_read_view_callback(RaReadViewEvent event, void* context) {
     furi_assert(context);
     RemoteAnalyzer* app = context;
-    view_dispatcher_send_custom_event(
-        app->view_dispatcher,
-        event == RaReadViewEventConfig ? RaCustomEventReadConfig : RaCustomEventReadReset);
+    uint32_t custom_event;
+    switch(event) {
+    case RaReadViewEventConfig:
+        custom_event = RaCustomEventReadConfig;
+        break;
+    case RaReadViewEventSave:
+        custom_event = RaCustomEventReadSave;
+        break;
+    default:
+        custom_event = RaCustomEventReadReset;
+        break;
+    }
+    view_dispatcher_send_custom_event(app->view_dispatcher, custom_event);
 }
 
 /** How many frequencies hopping has to work with; under two there is nothing to hop between. */
@@ -156,7 +166,10 @@ bool ra_scene_read_on_event(void* context, SceneManagerEvent event) {
     case RaCustomEventSignal: {
         furi_mutex_acquire(app->signal_mutex, FuriWaitForever);
         ra_read_view_set_signal(
-            app->read_view, furi_string_get_cstr(app->signal_text), app->signal_kind);
+            app->read_view,
+            furi_string_get_cstr(app->signal_text),
+            app->signal_kind,
+            app->signal_saveable);
         const bool fresh = app->signal_fresh;
         app->signal_fresh = false;
         furi_mutex_release(app->signal_mutex);
@@ -197,6 +210,16 @@ bool ra_scene_read_on_event(void* context, SceneManagerEvent event) {
     case RaCustomEventReadConfig:
         scene_manager_next_scene(app->scene_manager, RaSceneReadConfig);
         return true;
+
+    case RaCustomEventReadSave: {
+        furi_mutex_acquire(app->signal_mutex, FuriWaitForever);
+        const bool saveable = app->signal_saveable;
+        furi_mutex_release(app->signal_mutex);
+        if(saveable) {
+            scene_manager_next_scene(app->scene_manager, RaSceneSaveName);
+        }
+        return true;
+    }
 
     case RaCustomEventReadReset:
         ra_sweep_reset(&app->sweep, furi_get_tick());
