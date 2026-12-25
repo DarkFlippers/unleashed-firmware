@@ -221,7 +221,10 @@ static void subghz_protocol_encoder_nice_flor_s_get_upload(
     }
 
     // if we change counter/button in SignalSettings menu then we must bypass counter_modes, just gen and save signal file.
-    if(subghz_block_generic_global.cnt_need_override) bypass = true;
+    // Multiplier 0 keeps the counter in every mode, the app restores the original button that way
+    if(subghz_block_generic_global.cnt_need_override ||
+       furi_hal_subghz_get_rolling_counter_mult() == 0)
+        bypass = true;
 
     const bool cnt_literal =
         instance->o_code &&
@@ -399,6 +402,7 @@ SubGhzProtocolStatus
         if(flipper_format_read_uint32(flipper_format, "CounterMode", &tmp_counter_mode, 1)) {
             nice_flors_counter_mode = (uint8_t)tmp_counter_mode;
         } else {
+            nice_flors_counter_mode = 0;
         }
 
         if(!flipper_format_rewind(flipper_format)) {
@@ -1256,6 +1260,7 @@ SubGhzProtocolStatus
         if(flipper_format_read_uint32(flipper_format, "CounterMode", &tmp_counter_mode, 1)) {
             nice_flors_counter_mode = (uint8_t)tmp_counter_mode;
         } else {
+            nice_flors_counter_mode = 0;
         }
 
         if(!flipper_format_rewind(flipper_format)) {

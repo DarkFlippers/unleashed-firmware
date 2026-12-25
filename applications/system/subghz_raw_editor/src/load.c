@@ -69,8 +69,7 @@ size_t sample_budget(void) {
  * no per-protocol code here. Rolling codes (KeeLoq, Nice Flor-S, ...) bump and
  * re-encrypt their counter inside the encoder; custom firmware lets us zero that
  * step so the frame keeps its recorded counter, official firmware always yields
- * the NEXT one. The manufacturer keystores (system + user) are loaded so that
- * encryption works. */
+ * the NEXT one. */
 
 SubGhzEnvironment* subghz_env_setup(void) {
     SubGhzEnvironment* env = subghz_environment_alloc();
@@ -78,14 +77,22 @@ SubGhzEnvironment* subghz_env_setup(void) {
 
     subghz_environment_set_protocol_registry(env, (void*)&subghz_protocol_registry);
 
-    subghz_environment_set_came_atomo_rainbow_table_file_name(
-        env, "/ext/subghz/assets/came_atomo");
+    subghz_environment_set_came_atomo_rainbow_table_file_name(env, SUBGHZ_CAME_ATOMO_DIR_NAME);
     subghz_environment_set_alutech_at_4n_rainbow_table_file_name(
-        env, "/ext/subghz/assets/alutech_at_4n");
-    subghz_environment_set_nice_flor_s_rainbow_table_file_name(
-        env, "/ext/subghz/assets/nice_flor_s");
+        env, SUBGHZ_ALUTECH_AT_4N_DIR_NAME);
+    subghz_environment_set_nice_flor_s_rainbow_table_file_name(env, SUBGHZ_NICE_FLOR_S_DIR_NAME);
 
     return env;
+}
+
+// Some rolling codes need the manufacturer keys, static codes never do
+static void env_load_keys(SubGhzEnvironment* env, const char* protocol) {
+    const SubGhzProtocol* p =
+        subghz_protocol_registry_get_by_name(&subghz_protocol_registry, protocol);
+    if(!p || p->type != SubGhzProtocolTypeDynamic) return;
+
+    subghz_environment_load_keystore(env, SUBGHZ_KEYSTORE_DIR_NAME);
+    subghz_environment_load_keystore(env, SUBGHZ_KEYSTORE_DIR_USER_NAME);
 }
 
 static bool synth_grow(SubData* sd, size_t need) {
@@ -217,10 +224,7 @@ void btn_probe(Storage* storage, const char* path, const char* protocol, BtnPick
     SubGhzEnvironment* env = subghz_env_setup();
     if(!env) return;
 
-    if(strstr(protocol, "KeeLoq")) {
-        subghz_environment_load_keystore(env, "/ext/subghz/assets/keeloq_mfcodes");
-        subghz_environment_load_keystore(env, "/ext/subghz/assets/keeloq_mfcodes_user");
-    }
+    env_load_keys(env, protocol);
 
     SubGhzReceiver* rx = subghz_receiver_alloc_init(env);
     SubGhzProtocolDecoderBase* dec =
@@ -281,10 +285,7 @@ static bool synthesize_via_transmitter(
     SubGhzEnvironment* env = subghz_env_setup();
     if(!env) return false;
 
-    if(strstr(protocol, "KeeLoq")) {
-        subghz_environment_load_keystore(env, "/ext/subghz/assets/keeloq_mfcodes");
-        subghz_environment_load_keystore(env, "/ext/subghz/assets/keeloq_mfcodes_user");
-    }
+    env_load_keys(env, protocol);
 
 #ifndef FW_ORIGIN_Official
     /* Rolling-code encoders add this multiplier to the counter before

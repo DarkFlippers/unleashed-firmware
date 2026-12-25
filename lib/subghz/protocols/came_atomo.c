@@ -193,8 +193,10 @@ static void subghz_protocol_encoder_came_atomo_get_upload(
     uint8_t pack[8] = {};
 
     // if we change counter/button in SignalSettings menu then we must bypass counter_modes, just gen and save signal file.
+    // Multiplier 0 keeps the counter in every mode, the app restores the original button that way
     if(subghz_block_generic_global.cnt_need_override ||
-       subghz_block_generic_global.btn_need_override)
+       subghz_block_generic_global.btn_need_override ||
+       furi_hal_subghz_get_rolling_counter_mult() == 0)
         bypass = true;
 
     if(came_atomo_counter_mode == 0 || bypass) {
