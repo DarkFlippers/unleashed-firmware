@@ -33,6 +33,7 @@
 - SubGHz: **Fix RAW Edit not opening AERF, Jarolift and KingGates Stylo4k files, and loading Beninca ARC files with a wrong signal** (by @mishamyte | PR #1367 | Fixes #1365)
 - SubGHz: **Add `311 MHz` to the default frequency list, for Allstar remotes** (by @mishamyte | PR #1367)
 - SubGHz: **Fix Edit Counter and Edit Button in Signal Settings writing wrong values: the old button or the one of the previous file came back, CAME Atomo got a wrong button, a Hay21 counter changed the serial, and the counter was ignored with `Counter Incr.` set to `OFEX`** (by @mishamyte | PR #1369 | Fixes #1368)
+- SubGHz: **Signal Settings refuses button `F` for BFT, Erreka, Dea Mio and Aprimatic: it is the programming button, and it replaced the rolling code in the file. The arrow keys in Emulate still send it** (by @mishamyte | PR #1369)
 - OFW: LFRFID: add `AVID` protocol for AVID encrypted pet tags (read, emulate, T5577 write)
 ## Other changes
 - System: **Expand random name generator with more words and themed pairs**
