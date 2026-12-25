@@ -62,6 +62,7 @@ static inline uint8_t t5577_page_blocks(uint8_t page) {
 #define LFRFID_T5577_TESTMODE_DISABLED     0x60000000
 // Extended mode (X_MODE, master key 6 or 9 in bits 28..31): bits 18..23 hold n, rate RF/(2n + 2)
 #define LFRFID_T5577_X_BITRATE(rf)         ((((rf) - 2) / 2) << LFRFID_T5577_BITRATE_SHIFT)
+#define LFRFID_T5577_X_BITRATE_MASK        0x00FC0000
 
 /** Modulation a configuration word asks for, as a field rather than a bit.
  *
@@ -72,9 +73,32 @@ static inline uint32_t t5577_config_modulation(uint32_t block0) {
     return block0 & LFRFID_T5577_MODULATION_MASK;
 }
 
-/** Bit rate a configuration word asks for, as a field. Basic mode only. */
+/** Bit rate field, right in basic mode only: t5577_config_rate() covers both modes. */
 static inline uint32_t t5577_config_bitrate(uint32_t block0) {
     return block0 & LFRFID_T5577_BITRATE_MASK;
+}
+
+/** Whether a configuration word selects extended mode.
+ *
+ * The X bit counts only under master key 6 or 9, without one the chip stays in basic mode.
+ */
+static inline bool t5577_config_is_extended(uint32_t block0) {
+    const uint32_t master = block0 >> 28;
+    return (block0 & LFRFID_T5577_X_MODE) && (master == 0x6 || master == 0x9);
+}
+
+/** Bit rate field of a configuration word, which is wider in extended mode. */
+static inline uint32_t t5577_config_rate_mask(uint32_t block0) {
+    return t5577_config_is_extended(block0) ? LFRFID_T5577_X_BITRATE_MASK :
+                                              LFRFID_T5577_BITRATE_MASK;
+}
+
+/** Field clocks per bit, the number after "RF/", in basic and extended mode. */
+static inline uint8_t t5577_config_rate(uint32_t block0) {
+    static const uint8_t basic[] = {8, 16, 32, 40, 50, 64, 100, 128};
+    const uint32_t field = (block0 & t5577_config_rate_mask(block0)) >> LFRFID_T5577_BITRATE_SHIFT;
+
+    return t5577_config_is_extended(block0) ? (uint8_t)(2 * field + 2) : basic[field];
 }
 
 /** PSK carrier a configuration word asks for. RF/2 is the field's zero. */

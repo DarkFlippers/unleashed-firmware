@@ -40,6 +40,8 @@
 - SubGHz: **Use dedicated `{0x2, 0x4, 0x9, 0xD, 0xB}` custom button map for KeeLoq `NICE_Smilo`**
 - SubGHz: **Fix `subghz tx_from_file` in the CLI rebooting the Flipper when the file has a protocol the firmware does not know or can only receive (iDo)** (by @mishamyte | PR #1371)
 - SubGHz: **Fix 5V turning on and staying on once USB is unplugged, after `subghz tx_from_file` in the CLI failed with an external module** (by @mishamyte | PR #1371 | Fixes #1372)
+- SubGHz: **Fix a failed Send in Decode RAW starting to receive, which added live signals to the decoded list** (by @mishamyte | PR #1375 | Fixes #1373)
+- RFID: **Fix the T5577 app showing and setting a wrong bit rate for extended mode configurations, such as Keri** (by @mishamyte | PR #1375 | Fixes #1374)
 - OFW: LFRFID: add `AVID` protocol for AVID encrypted pet tags (read, emulate, T5577 write)
 ## Other changes
 - System: **Expand random name generator with more words and themed pairs**

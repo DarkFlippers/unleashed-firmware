@@ -2,7 +2,8 @@
 
 // The modulations block 0 can ask for, with the field value beside the name: the index is not
 // the value, since BIPHASE is 0x10000 and DIPHASE 0x18000 while the eight before them step by
-// 0x1000. The bit rate needs no such table - its field is contiguous, so it is a shift.
+// 0x1000. The bit rate needs no such table - every value of its field is a rate, so the index is
+// the field.
 static const struct {
     const char* name;
     uint32_t bits;
@@ -18,17 +19,6 @@ static const struct {
     {"ASK/MC", LFRFID_T5577_MODULATION_MANCHESTER},
     {"Biphase", LFRFID_T5577_MODULATION_BIPHASE},
     {"Diphase", LFRFID_T5577_MODULATION_DIPHASE},
-};
-
-static const char* const t5577_app_bitrates[] = {
-    "RF/8",
-    "RF/16",
-    "RF/32",
-    "RF/40",
-    "RF/50",
-    "RF/64",
-    "RF/100",
-    "RF/128",
 };
 
 static const char* const t5577_app_switch[] = {"Off", "On"};
@@ -88,21 +78,23 @@ static void t5577_app_scene_edit_config_word(T5577App* app) {
 static void t5577_app_scene_edit_config_show(T5577App* app, ConfigItem which) {
     VariableItem* item = app->config_item[which];
     const uint8_t index = variable_item_get_current_value_index(item);
-    char blocks[4];
+    char text[8];
 
     switch(which) {
     case ConfigItemModulation:
         variable_item_set_current_value_text(item, t5577_app_modulations[index].name);
         break;
     case ConfigItemBitrate:
-        variable_item_set_current_value_text(item, t5577_app_bitrates[index]);
+        // From the word, which compose has updated: an index is a different rate in each mode
+        snprintf(text, sizeof(text), "RF/%u", t5577_config_rate(app->dump.block[0][0]));
+        variable_item_set_current_value_text(item, text);
         break;
     case ConfigItemPassword:
         variable_item_set_current_value_text(item, t5577_app_switch[index]);
         break;
     case ConfigItemBlocks:
-        snprintf(blocks, sizeof(blocks), "%u", index);
-        variable_item_set_current_value_text(item, blocks);
+        snprintf(text, sizeof(text), "%u", index);
+        variable_item_set_current_value_text(item, text);
         break;
     case ConfigItemWord:
     case ConfigItemCount:
@@ -117,7 +109,7 @@ static void t5577_app_scene_edit_config_compose(T5577App* app) {
     uint32_t block0 = app->dump.block[0][0];
 
     block0 &= ~(
-        LFRFID_T5577_MODULATION_MASK | LFRFID_T5577_BITRATE_MASK |
+        LFRFID_T5577_MODULATION_MASK | t5577_config_rate_mask(block0) |
         ((uint32_t)LFRFID_T5577_MAXBLOCK_MASK << LFRFID_T5577_MAXBLOCK_SHIFT) | LFRFID_T5577_PWD);
 
     block0 |= t5577_app_modulations[variable_item_get_current_value_index(
@@ -138,8 +130,8 @@ static void t5577_app_scene_edit_config_compose(T5577App* app) {
 static void t5577_app_scene_edit_config_change(VariableItem* item) {
     T5577App* app = variable_item_get_context(item);
 
-    t5577_app_scene_edit_config_show(app, t5577_app_config_which(app, item));
     t5577_app_scene_edit_config_compose(app);
+    t5577_app_scene_edit_config_show(app, t5577_app_config_which(app, item));
 }
 
 static void t5577_app_scene_edit_config_enter(void* context, uint32_t index) {
@@ -154,6 +146,7 @@ void t5577_app_scene_edit_config_on_enter(void* context) {
     T5577App* app = context;
 
     const uint32_t block0 = app->dump.block[0][0];
+    const uint32_t rate_mask = t5577_config_rate_mask(block0);
     uint8_t modulation = 0;
 
     variable_item_list_reset(app->config_list);
@@ -167,7 +160,7 @@ void t5577_app_scene_edit_config_on_enter(void* context) {
     app->config_item[ConfigItemBitrate] = variable_item_list_add(
         app->config_list,
         "Bit rate",
-        COUNT_OF(t5577_app_bitrates),
+        (rate_mask >> LFRFID_T5577_BITRATE_SHIFT) + 1,
         t5577_app_scene_edit_config_change,
         app);
     app->config_item[ConfigItemBlocks] = variable_item_list_add(
@@ -189,8 +182,7 @@ void t5577_app_scene_edit_config_on_enter(void* context) {
     const bool named = t5577_app_modulation_index(t5577_config_modulation(block0), &modulation);
     variable_item_set_current_value_index(app->config_item[ConfigItemModulation], modulation);
     variable_item_set_current_value_index(
-        app->config_item[ConfigItemBitrate],
-        t5577_config_bitrate(block0) >> LFRFID_T5577_BITRATE_SHIFT);
+        app->config_item[ConfigItemBitrate], (block0 & rate_mask) >> LFRFID_T5577_BITRATE_SHIFT);
     variable_item_set_current_value_index(
         app->config_item[ConfigItemBlocks], t5577_config_max_block(block0));
     // The write-protect bit alone. t5577_config_needs_password() answers a reader's question and
