@@ -804,7 +804,7 @@ void subghz_cli_command_tx_from_file(PipeSide* pipe, FuriString* args, void* con
         } else {
             subghz_devices_sleep(device);
             subghz_devices_end(device);
-            subghz_transmitter_free(transmitter);
+            if(transmitter) subghz_transmitter_free(transmitter);
         }
 
     } while(false);

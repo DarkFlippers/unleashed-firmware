@@ -38,6 +38,7 @@
 - SubGHz: **Rename AERF protocol to `HCS362` (Add Manually kept as `AERF`), show decrypted `Hop:` when decoded, display custom installer bytes as `AERF [XX]`, save `Manufacture` in `.sub` files, and strip the button nibble from `Fix` in Read list**
 - SubGHz: **Allow exiting SubGHz Emulate (Transmitter) with a short Back press as well as a long press**
 - SubGHz: **Use dedicated `{0x2, 0x4, 0x9, 0xD, 0xB}` custom button map for KeeLoq `NICE_Smilo`**
+- SubGHz: **Fix `subghz tx_from_file` in the CLI rebooting the Flipper when the file has a protocol the firmware does not know or can only receive (iDo)** (by @mishamyte | PR #1371)
 - OFW: LFRFID: add `AVID` protocol for AVID encrypted pet tags (read, emulate, T5577 write)
 ## Other changes
 - System: **Expand random name generator with more words and themed pairs**
