@@ -11,8 +11,7 @@
 
 #define TAG "BleGap"
 
-#define FAST_ADV_TIMEOUT    30000
-#define INITIAL_ADV_TIMEOUT 60000
+#define FAST_ADV_TIMEOUT 30000
 
 #define GAP_INTERVAL_TO_MS(x) (uint16_t)((x) * 1.25)
 
@@ -427,7 +426,14 @@ static void gap_advertise_start(GapState new_state) {
     uint16_t min_interval;
     uint16_t max_interval;
 
+    // Advertising stays in fast mode: the low-power downgrade timer was
+    // dropped, long intervals make phone (re)connection unreliable
     FURI_LOG_D(TAG, "Start: %d", new_state);
+
+    if((new_state == GapStateAdvLowPower) && (gap->state == GapStateAdvLowPower)) {
+        furi_timer_stop(gap->advertise_timer);
+        return;
+    }
 
     if(new_state == GapStateAdvFast) {
         min_interval = 0x80; // 80 ms
@@ -468,12 +474,30 @@ static void gap_advertise_start(GapState new_state) {
         0,
         0);
     if(status) {
-        FURI_LOG_E(TAG, "set_discoverable failed %d", status);
+        FURI_LOG_W(TAG, "set_discoverable failed %d, retrying", status);
+        aci_gap_set_non_discoverable();
+        furi_delay_ms(50);
+        status = aci_gap_set_discoverable(
+            ADV_IND,
+            min_interval,
+            max_interval,
+            CFG_IDENTITY_ADDRESS,
+            0,
+            strlen(gap->service.adv_name),
+            (uint8_t*)gap->service.adv_name,
+            gap->service.adv_svc_uuid_len,
+            gap->service.adv_svc_uuid,
+            0,
+            0);
+        if(status) {
+            FURI_LOG_E(TAG, "set_discoverable retry failed %d", status);
+            gap->state = GapStateIdle;
+            return;
+        }
     }
     gap->state = new_state;
     GapEvent event = {.type = GapEventTypeStartAdvertising};
     gap->on_event_cb(event, gap->context);
-    furi_timer_start(gap->advertise_timer, INITIAL_ADV_TIMEOUT);
 }
 
 static void gap_advertise_stop(void) {
@@ -543,7 +567,7 @@ bool gap_init(
 
     furi_check(gap == NULL);
 
-    gap = malloc(sizeof(Gap));
+    gap = calloc(1, sizeof(Gap));
     gap->config = config;
     // Create advertising timer
     gap->advertise_timer = furi_timer_alloc(gap_advertise_timer_callback, FuriTimerTypeOnce, NULL);

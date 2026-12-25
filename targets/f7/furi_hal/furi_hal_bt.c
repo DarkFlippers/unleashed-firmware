@@ -308,10 +308,10 @@ bool furi_hal_bt_clear_white_list(void) {
     furi_hal_bt_nvm_sram_sem_acquire();
     tBleStatus status = aci_gap_clear_security_db();
     if(status) {
-        FURI_LOG_E(TAG, "Clear while list failed with status %d", status);
+        FURI_LOG_E(TAG, "Clear white list failed with status %d", status);
     }
     furi_hal_bt_nvm_sram_sem_release();
-    return status != BLE_STATUS_SUCCESS;
+    return status == BLE_STATUS_SUCCESS;
 }
 
 void furi_hal_bt_dump_state(FuriString* buffer) {
