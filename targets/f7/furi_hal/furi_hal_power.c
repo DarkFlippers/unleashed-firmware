@@ -163,10 +163,19 @@ void furi_hal_power_insomnia_enter(void) {
 }
 
 void furi_hal_power_insomnia_exit(void) {
+    bool underflow = false;
+
     FURI_CRITICAL_ENTER();
-    furi_check(furi_hal_power.insomnia > 0);
-    furi_hal_power.insomnia--;
+    if(furi_hal_power.insomnia > 0) {
+        furi_hal_power.insomnia--;
+    } else {
+        underflow = true;
+    }
     FURI_CRITICAL_EXIT();
+
+    if(underflow) {
+        FURI_LOG_W(TAG, "Ignoring insomnia exit underflow");
+    }
 }
 
 bool furi_hal_power_sleep_available(void) {

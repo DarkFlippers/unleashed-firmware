@@ -3,6 +3,7 @@
 
 #include <core/check.h>
 #include <furi_hal_bt.h>
+#include <furi_hal_power.h>
 #include <services/battery_service.h>
 #include <notification/notification_messages.h>
 #include <gui/elements.h>
@@ -414,6 +415,26 @@ void bt_close_rpc_connection(Bt* bt) {
     }
 }
 
+static void bt_set_insomnia(Bt* bt, bool enabled) {
+    if(enabled && !bt->insomnia_held) {
+        furi_hal_power_insomnia_enter();
+        bt->insomnia_held = true;
+    } else if(!enabled && bt->insomnia_held) {
+        furi_hal_power_insomnia_exit();
+        bt->insomnia_held = false;
+    }
+}
+
+static void bt_apply_settings(Bt* bt) {
+    if(bt->bt_settings.enabled && bt->current_profile) {
+        bt_set_insomnia(bt, true);
+        furi_hal_bt_start_advertising();
+    } else {
+        furi_hal_bt_stop_advertising();
+        bt_set_insomnia(bt, false);
+    }
+}
+
 static void bt_change_profile(Bt* bt, BtMessage* message) {
     if(furi_hal_bt_is_gatt_gap_supported()) {
         bt_settings_load(&bt->bt_settings);
@@ -430,12 +451,11 @@ static void bt_change_profile(Bt* bt, BtMessage* message) {
             bt);
         if(bt->current_profile) {
             FURI_LOG_I(TAG, "Bt App started");
-            if(bt->bt_settings.enabled) {
-                furi_hal_bt_start_advertising();
-            }
+            bt_apply_settings(bt);
             furi_hal_bt_set_key_storage_change_callback(bt_on_key_storage_change_callback, bt);
         } else {
             FURI_LOG_E(TAG, "Failed to start Bt App");
+            bt_set_insomnia(bt, false);
         }
         if(message->profile_instance) {
             *message->profile_instance = bt->current_profile;
@@ -446,6 +466,7 @@ static void bt_change_profile(Bt* bt, BtMessage* message) {
 
     } else {
         bt_show_warning(bt, "Radio stack doesn't support this app");
+        bt_set_insomnia(bt, false);
         if(message->result) {
             *message->result = false;
         }
@@ -458,14 +479,6 @@ static void bt_change_profile(Bt* bt, BtMessage* message) {
 static void bt_close_connection(Bt* bt) {
     bt_close_rpc_connection(bt);
     furi_hal_bt_stop_advertising();
-}
-
-static void bt_apply_settings(Bt* bt) {
-    if(bt->bt_settings.enabled) {
-        furi_hal_bt_start_advertising();
-    } else {
-        furi_hal_bt_stop_advertising();
-    }
 }
 
 static void bt_load_keys(Bt* bt) {

@@ -90,6 +90,7 @@ struct Bt {
     void* status_changed_ctx;
     uint32_t pin;
     bool suppress_pin_screen;
+    bool insomnia_held;
 };
 
 /** Open a new RPC connection
