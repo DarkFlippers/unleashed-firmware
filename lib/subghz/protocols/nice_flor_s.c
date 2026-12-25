@@ -41,8 +41,6 @@ static uint8_t nice_flors_counter_mode = 0;
 #define NICE_O_CERT_SENDS         20
 #define NICE_O_CERT_PARCELS       16
 #define NICE_O_RELEASE_PARCELS    2
-//variable used to bypass CounterMode settings if user just change Counter or Button
-static bool bypass = false;
 
 static const SubGhzBlockConst subghz_protocol_nice_flor_s_const = {
     .te_short = 500,
@@ -210,6 +208,7 @@ static void subghz_protocol_encoder_nice_flor_s_get_upload(
     btn = subghz_protocol_nice_flor_s_get_btn_code();
 
     // override button if we change it with signal settings button editor
+    bool bypass = false;
     if(subghz_block_generic_global_button_override_get(&btn)) {
         bypass = true;
         FURI_LOG_D(TAG, "Button sucessfully changed to 0x%X", btn);
@@ -226,34 +225,13 @@ static void subghz_protocol_encoder_nice_flor_s_get_upload(
        furi_hal_subghz_get_rolling_counter_mult() == 0)
         bypass = true;
 
-    const bool cnt_literal =
-        instance->o_code &&
-        !((nice_flors_counter_mode == 0 || bypass) &&
-          (furi_hal_subghz_get_rolling_counter_mult() != -0x7FFFFFFF || bypass));
+    const bool cnt_literal = instance->o_code && !bypass &&
+                             (nice_flors_counter_mode != 0 ||
+                              furi_hal_subghz_get_rolling_counter_mult() == -0x7FFFFFFF);
     if(cnt_literal) instance->generic.cnt = subghz_protocol_nice_o_cnt_enc(instance->generic.cnt);
 
     if(nice_flors_counter_mode == 0 || bypass) {
-        // Check for OFEX (overflow experimental) mode
-        if(furi_hal_subghz_get_rolling_counter_mult() != -0x7FFFFFFF || bypass) {
-            bypass = false;
-            // standart counter mode. PULL data from subghz_block_generic_global variables
-            if(!subghz_block_generic_global_counter_override_get(&instance->generic.cnt)) {
-                // if counter_override_get return FALSE then counter was not changed and we increase counter by standart mult value
-                if((instance->generic.cnt + furi_hal_subghz_get_rolling_counter_mult()) > 0xFFFF) {
-                    instance->generic.cnt = 0;
-                } else {
-                    instance->generic.cnt += furi_hal_subghz_get_rolling_counter_mult();
-                }
-            }
-        } else {
-            if((instance->generic.cnt + 0x1) > 0xFFFF) {
-                instance->generic.cnt = 0;
-            } else if(instance->generic.cnt >= 0x1 && instance->generic.cnt != 0xFFFE) {
-                instance->generic.cnt = 0xFFFE;
-            } else {
-                instance->generic.cnt++;
-            }
-        }
+        subghz_block_generic_step_counter(&instance->generic.cnt, 0xFFFF);
     } else if(nice_flors_counter_mode == 1) {
         // Mode 1 (floxi2r)
         // 0001 / FFFE

@@ -66,6 +66,28 @@ bool subghz_block_generic_global_counter_override_get(uint32_t* counter) {
     }
 }
 
+void subghz_block_generic_step_counter(uint32_t* cnt, uint32_t max) {
+    if(subghz_block_generic_global_counter_override_get(cnt)) return;
+
+    const int32_t mult = furi_hal_subghz_get_rolling_counter_mult();
+    if(mult == -0x7FFFFFFF) {
+        subghz_block_generic_step_counter_ofex(cnt, max);
+    } else {
+        *cnt += mult;
+        if(*cnt > max) *cnt = 0;
+    }
+}
+
+void subghz_block_generic_step_counter_ofex(uint32_t* cnt, uint32_t max) {
+    if(*cnt >= max) {
+        *cnt = 0;
+    } else if(*cnt == 0 || *cnt == max - 1) {
+        (*cnt)++;
+    } else {
+        *cnt = max - 1;
+    }
+}
+
 void subghz_block_generic_global_button_override_set(uint8_t button) {
     subghz_block_generic_global.new_btn = button; // set global variable
     subghz_block_generic_global.btn_need_override = true; // set flag for protocols

@@ -502,38 +502,11 @@ static bool subghz_protocol_keeloq_gen_data(
 
         // Multiplier 0 keeps the counter in every mode, the app restores the original button that way
         if(keeloq_counter_mode == 0 || bypass || furi_hal_subghz_get_rolling_counter_mult() == 0) {
-            // Check for OFEX (overflow experimental) mode
-            if(furi_hal_subghz_get_rolling_counter_mult() != -0x7FFFFFFF || bypass) {
-                bypass = false;
-                // standart counter mode. PULL data from subghz_block_generic_global variables
-                if(!subghz_block_generic_global_counter_override_get(&instance->generic.cnt)) {
-                    // if counter_override_get return FALSE then counter was not changed and we increase counter by standart mult value
-                    if((instance->generic.cnt + furi_hal_subghz_get_rolling_counter_mult()) >
-                       0xFFFF) {
-                        instance->generic.cnt = 0;
-                    } else {
-                        instance->generic.cnt += furi_hal_subghz_get_rolling_counter_mult();
-                    }
-                }
-            } else {
-                if((instance->generic.cnt + 0x1) > 0xFFFF) {
-                    instance->generic.cnt = 0;
-                } else if(instance->generic.cnt >= 0x1 && instance->generic.cnt != 0xFFFE) {
-                    instance->generic.cnt = 0xFFFE;
-                } else {
-                    instance->generic.cnt++;
-                }
-            }
+            subghz_block_generic_step_counter(&instance->generic.cnt, 0xFFFF);
         } else if(keeloq_counter_mode == 1) {
             // Mode 1
             // 0000 / 0001 / FFFE / FFFF
-            if((instance->generic.cnt + 0x1) > 0xFFFF) {
-                instance->generic.cnt = 0;
-            } else if(instance->generic.cnt >= 0x1 && instance->generic.cnt != 0xFFFE) {
-                instance->generic.cnt = 0xFFFE;
-            } else {
-                instance->generic.cnt++;
-            }
+            subghz_block_generic_step_counter_ofex(&instance->generic.cnt, 0xFFFF);
         } else if(keeloq_counter_mode == 2) {
             // Mode 2
             // + 0x3333 each time
@@ -988,9 +961,8 @@ static bool
     size_t upindex = 0;
 
     // if we change counter/button in SignalSettings menu then we must bypass counter_modes, just gen and save signal file.
-    if(subghz_block_generic_global.cnt_need_override ||
-       subghz_block_generic_global.btn_need_override)
-        bypass = true;
+    bypass = subghz_block_generic_global.cnt_need_override ||
+             subghz_block_generic_global.btn_need_override;
 
     // Create pack upload only if counter and button was not changed by SignalSettings menu
     if(keeloq_counter_mode_is_pack() && !bypass) {

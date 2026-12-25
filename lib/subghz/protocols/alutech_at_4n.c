@@ -21,9 +21,6 @@
 // Extra silence between consecutive counter steps inside a smart pack (~18.4ms total vs ~16.4ms intra-frame)
 #define ALUTECH_AT_4N_PACK_STEP_GAP_EXTRA_US 2000u
 
-//variable used to bypass CounterMode settings if user just change Counter or Button
-static bool bypass = false;
-
 static const SubGhzBlockConst subghz_protocol_alutech_at_4n_const = {
     .te_short = 400,
     .te_long = 800,
@@ -324,32 +321,6 @@ static void subghz_protocol_alutech_at_4n_pack_key(
     instance->crc = subghz_protocol_blocks_reverse_key(crc, 8);
 }
 
-static void subghz_protocol_alutech_at_4n_step_counter_default(
-    SubGhzProtocolEncoderAlutech_at_4n* instance) {
-    // Check for OFEX (overflow experimental) mode
-    if((furi_hal_subghz_get_rolling_counter_mult() != -0x7FFFFFFF) || bypass) {
-        bypass = false;
-        // standart counter mode. PULL data from subghz_block_generic_global variables
-        if(!subghz_block_generic_global_counter_override_get(&instance->generic.cnt)) {
-            // if counter_override_get return FALSE then counter was not changed and we increase counter by standart mult value
-            if((instance->generic.cnt + furi_hal_subghz_get_rolling_counter_mult()) > 0xFFFF) {
-                instance->generic.cnt = 0;
-            } else {
-                instance->generic.cnt += furi_hal_subghz_get_rolling_counter_mult();
-            }
-        }
-    } else {
-        //OFFEX mode
-        if((instance->generic.cnt + 0x1) > 0xFFFF) {
-            instance->generic.cnt = 0;
-        } else if(instance->generic.cnt >= 0x1 && instance->generic.cnt != 0xFFFE) {
-            instance->generic.cnt = 0xFFFE;
-        } else {
-            instance->generic.cnt++;
-        }
-    }
-}
-
 static bool subghz_protocol_alutech_at_4n_gen_data(
     SubGhzProtocolEncoderAlutech_at_4n* instance,
     uint8_t btn) {
@@ -364,10 +335,7 @@ static bool subghz_protocol_alutech_at_4n_gen_data(
         instance->generic.serial = (uint32_t)(data >> 24) & 0xFFFFFFFF;
     }
 
-    // if we change counter/button in SignalSettings menu then we must bypass counter_modes, just gen and save signal file.
-    if(subghz_block_generic_global.cnt_need_override) bypass = true;
-
-    subghz_protocol_alutech_at_4n_step_counter_default(instance);
+    subghz_block_generic_step_counter(&instance->generic.cnt, 0xFFFF);
     subghz_protocol_alutech_at_4n_pack_key(instance, btn, NULL);
     return true;
 }
@@ -482,6 +450,7 @@ static bool subghz_protocol_encoder_alutech_at_4n_get_upload(
     btn = subghz_protocol_alutech_at_4n_get_btn_code();
 
     // override button if we change it with signal settings button editor
+    bool bypass = false;
     if(subghz_block_generic_global_button_override_get(&btn)) {
         bypass = true;
         FURI_LOG_D(TAG, "Button sucessfully changed to 0x%X", btn);
