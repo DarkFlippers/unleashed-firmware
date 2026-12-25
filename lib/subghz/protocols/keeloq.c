@@ -403,36 +403,51 @@ static bool subghz_protocol_keeloq_gen_data(
         } else if(prog_mode == PROG_MODE_KEELOQ_ERREKA) {
             instance->manufacture_name = "Erreka";
         }
-        // Custom button (programming mode button) for BFT, Aprimatic, Dea_Mio, Erreka
-        uint8_t klq_last_custom_btn = 0xA;
-        if((strcmp(instance->manufacture_name, "BFT") == 0) ||
-           (strcmp(instance->manufacture_name, "Aprimatic") == 0) ||
-           (strcmp(instance->manufacture_name, "Dea_Mio") == 0) ||
-           (strcmp(instance->manufacture_name, "Erreka") == 0) ||
-           (strcmp(instance->manufacture_name, "NICE_MHOUSE") == 0)) {
-            klq_last_custom_btn = 0xF;
-        } else if(
-            (strcmp(instance->manufacture_name, "FAAC_RC,XT") == 0) ||
-            (strcmp(instance->manufacture_name, "Monarch") == 0) ||
-            (strcmp(instance->manufacture_name, "NICE_Smilo") == 0) ||
-            (strcmp(instance->manufacture_name, "Genius_Bravo") == 0)) {
-            klq_last_custom_btn = 0xB;
-        } else if(
-            (strcmp(instance->manufacture_name, "Novoferm") == 0) ||
-            (strcmp(instance->manufacture_name, "FAAC_FIX") == 0) ||
-            (strcmp(instance->manufacture_name, "Stilmatic") == 0)) {
-            klq_last_custom_btn = 0x9;
-        } else if(
-            (strcmp(instance->manufacture_name, "EcoStar") == 0) ||
-            (strcmp(instance->manufacture_name, "Sommer") == 0)) {
-            klq_last_custom_btn = 0x6;
-        } else if((strcmp(instance->manufacture_name, "AN-Motors") == 0)) {
-            klq_last_custom_btn = 0xC;
-        } else if((strcmp(instance->manufacture_name, "Cardin_S449") == 0)) {
-            klq_last_custom_btn = 0xD;
-        }
+        if(strcmp(instance->manufacture_name, "NICE_Smilo") == 0) {
+            const uint8_t orig = subghz_custom_btn_get_original();
+            const uint8_t custom_btn_id = subghz_custom_btn_get();
+            if(orig != 0) btn = orig;
+            if((custom_btn_id != SUBGHZ_CUSTOM_BTN_OK) && (orig != 0)) {
+                static const uint8_t smilo_btns[5] = {0x2, 0x4, 0x9, 0xD, 0xB};
+                for(uint8_t i = 0, k = 0; i < COUNT_OF(smilo_btns); i++) {
+                    if(smilo_btns[i] == orig) continue;
+                    if(k++ == custom_btn_id - 1u) {
+                        btn = smilo_btns[i];
+                        break;
+                    }
+                }
+            }
+        } else {
+            // Custom button (programming mode button) for BFT, Aprimatic, Dea_Mio, Erreka
+            uint8_t klq_last_custom_btn = 0xA;
+            if((strcmp(instance->manufacture_name, "BFT") == 0) ||
+               (strcmp(instance->manufacture_name, "Aprimatic") == 0) ||
+               (strcmp(instance->manufacture_name, "Dea_Mio") == 0) ||
+               (strcmp(instance->manufacture_name, "Erreka") == 0) ||
+               (strcmp(instance->manufacture_name, "NICE_MHOUSE") == 0)) {
+                klq_last_custom_btn = 0xF;
+            } else if(
+                (strcmp(instance->manufacture_name, "FAAC_RC,XT") == 0) ||
+                (strcmp(instance->manufacture_name, "Monarch") == 0) ||
+                (strcmp(instance->manufacture_name, "Genius_Bravo") == 0)) {
+                klq_last_custom_btn = 0xB;
+            } else if(
+                (strcmp(instance->manufacture_name, "Novoferm") == 0) ||
+                (strcmp(instance->manufacture_name, "FAAC_FIX") == 0) ||
+                (strcmp(instance->manufacture_name, "Stilmatic") == 0)) {
+                klq_last_custom_btn = 0x9;
+            } else if(
+                (strcmp(instance->manufacture_name, "EcoStar") == 0) ||
+                (strcmp(instance->manufacture_name, "Sommer") == 0)) {
+                klq_last_custom_btn = 0x6;
+            } else if((strcmp(instance->manufacture_name, "AN-Motors") == 0)) {
+                klq_last_custom_btn = 0xC;
+            } else if((strcmp(instance->manufacture_name, "Cardin_S449") == 0)) {
+                klq_last_custom_btn = 0xD;
+            }
 
-        btn = subghz_protocol_keeloq_get_btn_code(klq_last_custom_btn);
+            btn = subghz_protocol_keeloq_get_btn_code(klq_last_custom_btn);
+        }
     }
     // end gendata part
     // override button if we change it with signal settings button editor

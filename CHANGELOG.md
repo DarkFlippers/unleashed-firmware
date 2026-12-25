@@ -37,6 +37,7 @@
 - SubGHz: **Fix Emulate and the signal info after Decode RAW still sending after you leave them with a button held. Emulate could also save the arrow button to the file, or the programming frame of BFT and others over the rolling code. CLI and JS sends do not run forever anymore after the phone disconnected with its button held** (by @mishamyte | PR #1369)
 - SubGHz: **Rename AERF protocol to `HCS362` (Add Manually kept as `AERF`), show decrypted `Hop:` when decoded, display custom installer bytes as `AERF [XX]`, save `Manufacture` in `.sub` files, and strip the button nibble from `Fix` in Read list**
 - SubGHz: **Allow exiting SubGHz Emulate (Transmitter) with a short Back press as well as a long press**
+- SubGHz: **Use dedicated `{0x2, 0x4, 0x9, 0xD, 0xB}` custom button map for KeeLoq `NICE_Smilo`**
 - OFW: LFRFID: add `AVID` protocol for AVID encrypted pet tags (read, emulate, T5577 write)
 ## Other changes
 - System: **Expand random name generator with more words and themed pairs**
