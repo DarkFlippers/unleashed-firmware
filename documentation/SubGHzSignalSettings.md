@@ -1,6 +1,6 @@
 # Sub-GHz Signal Settings
 
-## Counter mode, rolling counter and button editor for a saved signal
+## Counter mode, counter, button, frequency and modulation editor for a saved signal
 
 <br>
 <br>
@@ -98,7 +98,7 @@ protocol !
 - Which codes your receiver reacts to depends on the system, the original remote's codes are the ones to try
 - `F` is refused for KeeLoq with manufacturer `BFT`, `Erreka`, `Dea_Mio` or `Aprimatic`. It is their programming button, and its frame would replace the rolling code in the file. In `Emulate`, <kbd>Right</kbd> sends it and keeps the counter (<kbd>Down</kbd> if the button is `4`, no arrow if it is `A` or in `Mode 7` - `Mode 10`), see [Programming / hidden button reference](/documentation/SubGHzRemoteProg.md#programming--hidden-button-reference)
 - Locked when the protocol has no button
-- Also unlocked for static protocols that carry a button code: Princeton, CAME TWEE, Dooya, GangQi, Hollarm, Holtek_HT6P20B, Nero Radio, Nord ICE, Proteco and Roger
+- Also unlocked for static protocols that carry a button code: Princeton, CAME TWEE, Dooya, GangQi, Hollarm, Holtek_HT6P20B, Nero Radio (fixed code only), Nord ICE, Proteco and Roger
 
 
 <br>
