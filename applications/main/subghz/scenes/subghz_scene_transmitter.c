@@ -69,6 +69,7 @@ void subghz_scene_transmitter_on_enter(void* context) {
 
 static void subghz_scene_transmitter_stop(SubGhz* subghz) {
     subghz->state_notifications = SubGhzNotificationStateIDLE;
+    subghz_block_generic_global.endless_tx = false;
     subghz_txrx_stop(subghz->txrx);
     if(subghz_custom_btn_get() != SUBGHZ_CUSTOM_BTN_OK) {
         subghz_custom_btn_set(SUBGHZ_CUSTOM_BTN_OK);

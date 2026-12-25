@@ -69,4 +69,4 @@
 #include "belkorn.h"
 #include "ppa.h"
 #include "holtek_ht6p20b.h"
-#include "aerf.h"
+#include "hcs362.h"

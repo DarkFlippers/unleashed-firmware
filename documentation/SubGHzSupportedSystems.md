@@ -16,7 +16,6 @@ That list is only for default SubGHz app, apps like *Weather Station* have their
 *`FM` means you should try any existing FM modulations, `FSK???` means `FM???` in SubGHz - Read - Config*
 
 ### Garage Door Openers & Gate Openers (Boom barriers, roller shutters, etc.)
-- AERF `433.92MHz` `AM650` (69 bits, Dynamic, KeeLoq HCS362 based) (Collbaix, Hy-dom, Medva, Motorgate, Otros, Otros2, Sabutom, Temp, VDS, or custom installer byte) - Add Manually: **AERF**
 - Airforce `433.92MHz, 868MHz` `AM650` (18 bits, Static)
 - Allstar Firefly 318ALD31K `318MHz` `AM650` (18 bits, Static) (also Allstar remotes with 9 three-position switches and an HT6026 chip, at about `311MHz`)
 - Alutech AT-4N `433.92MHz` `AM650` (72 bits, Dynamic)
@@ -41,6 +40,7 @@ That list is only for default SubGHz app, apps like *Weather Station* have their
 - Gate TX `433.92MHz` `AM650` (64 bits, Static)
 - Genius `433.92MHz, 868.35MHz` `AM650` (64 bits, Dynamic) (Genius KILO TX2/4 JLC, Amigo, other Genius models) - same frame as FAAC SLH with its own manufacture key, selected by a `Manufacture: Genius` line in the .sub file. Add Manually: **Genius 433MHz**, **Genius 868MHz**
 - HCS101 `AM650` (64 bits, Simple Dynamic, KeeLoq-like)
+- HCS362 `433.92MHz` `AM650` (69 bits, Dynamic, KeeLoq HCS362) (AERF: Collbaix, Hy-dom, Medva, Motorgate, Otros, Otros2, Sabutom, Temp, VDS, or custom installer byte) - Add Manually: **AERF**
 - Hormann `868MHz` `AM650` (44 bits, Static)
 - iDO `433MHz` `AM650` (48 bits, Dynamic) (Decode only)
 - KingGates Stylo 4k `433.92MHz` `AM650` (89 bits, Dynamic, KeeLoq based)

@@ -1,4 +1,4 @@
-#include "aerf.h"
+#include "hcs362.h"
 
 #include "public_api.h"
 #include "keeloq_common.h"
@@ -12,10 +12,10 @@
 #include "../blocks/custom_btn_i.h"
 #include "common.h"
 
-#define TAG SUBGHZ_PROTOCOL_AERF_NAME
+#define TAG SUBGHZ_PROTOCOL_HCS362_NAME
 
 /*
- * AERF rolling-code gate remotes (KeeLoq HCS362 69-bit PWM, 433.92 MHz OOK).
+ * KeeLoq HCS362 69-bit PWM rolling-code gate remotes (e.g. AERF, 433.92 MHz OOK).
  *
  * Frame on air (Te ~= 280 us):
  *   - preamble : 16 x (Te H, Te L)
@@ -31,26 +31,26 @@
  * Manufacturer keys are loaded from SubGhzKeystore entries of type KEELOQ_LEARNING_AERF (14).
  */
 
-#define AERF_KEY_BITS     64u
-#define AERF_TRAILER_BITS 5u
-#define AERF_FRAME_BITS   (AERF_KEY_BITS + AERF_TRAILER_BITS)
-#define AERF_PREAMBLE_LEN 16u
-#define AERF_PREAMBLE_MIN 10u
-#define AERF_UPLOAD_SIZE  ((AERF_PREAMBLE_LEN * 2u) + 2u + (AERF_FRAME_BITS * 2u))
+#define HCS362_KEY_BITS     64u
+#define HCS362_TRAILER_BITS 5u
+#define HCS362_FRAME_BITS   (HCS362_KEY_BITS + HCS362_TRAILER_BITS)
+#define HCS362_PREAMBLE_LEN 16u
+#define HCS362_PREAMBLE_MIN 10u
+#define HCS362_UPLOAD_SIZE  ((HCS362_PREAMBLE_LEN * 2u) + 2u + (HCS362_FRAME_BITS * 2u))
 
-#define AERF_CELL_MIN    180u
-#define AERF_CELL_MAX    420u
-#define AERF_HDR_GAP_MIN 2200u
-#define AERF_HDR_GAP_MAX 3500u
+#define HCS362_CELL_MIN    180u
+#define HCS362_CELL_MAX    420u
+#define HCS362_HDR_GAP_MIN 2200u
+#define HCS362_HDR_GAP_MAX 3500u
 
-static const SubGhzBlockConst subghz_protocol_aerf_const = {
+static const SubGhzBlockConst subghz_protocol_hcs362_const = {
     .te_short = 280,
     .te_long = 560,
     .te_delta = 126,
-    .min_count_bit_for_found = AERF_KEY_BITS,
+    .min_count_bit_for_found = HCS362_KEY_BITS,
 };
 
-struct SubGhzProtocolDecoderAERF {
+struct SubGhzProtocolDecoderHCS362 {
     SubGhzProtocolDecoderBase base;
 
     SubGhzBlockDecoder decoder;
@@ -62,9 +62,9 @@ struct SubGhzProtocolDecoderAERF {
     uint32_t te_delta;
     uint8_t trailer;
 };
-SUBGHZ_ASSERT_DECODER_COMMON_LAYOUT(SubGhzProtocolDecoderAERF);
+SUBGHZ_ASSERT_DECODER_COMMON_LAYOUT(SubGhzProtocolDecoderHCS362);
 
-struct SubGhzProtocolEncoderAERF {
+struct SubGhzProtocolEncoderHCS362 {
     SubGhzProtocolEncoderBase base;
 
     SubGhzProtocolBlockEncoder encoder;
@@ -72,63 +72,64 @@ struct SubGhzProtocolEncoderAERF {
 
     SubGhzKeystore* keystore;
 };
-SUBGHZ_ASSERT_ENCODER_GENERIC_LAYOUT(SubGhzProtocolEncoderAERF);
+SUBGHZ_ASSERT_ENCODER_GENERIC_LAYOUT(SubGhzProtocolEncoderHCS362);
 
 typedef enum {
-    AERFDecoderStepReset = 0,
-    AERFDecoderStepCheckPreamble,
-    AERFDecoderStepSaveDuration,
-    AERFDecoderStepCheckDuration,
-} AERFDecoderStep;
+    HCS362DecoderStepReset = 0,
+    HCS362DecoderStepCheckPreamble,
+    HCS362DecoderStepSaveDuration,
+    HCS362DecoderStepCheckDuration,
+} HCS362DecoderStep;
 
 typedef struct {
     const char* name;
     uint64_t man;
+    uint32_t hop_dec;
     uint16_t cnt;
     uint8_t ovr;
     uint8_t key_byte;
     bool valid;
     bool from_sweep;
-} AerfRecovered;
+} Hcs362Recovered;
 
-static SubGhzProtocolStatus subghz_protocol_decoder_aerf_serialize(
+static SubGhzProtocolStatus subghz_protocol_decoder_hcs362_serialize(
     void* context,
     FlipperFormat* flipper_format,
     SubGhzRadioPreset* preset);
 
-const SubGhzProtocolDecoder subghz_protocol_aerf_decoder = {
-    .alloc = subghz_protocol_decoder_aerf_alloc,
+const SubGhzProtocolDecoder subghz_protocol_hcs362_decoder = {
+    .alloc = subghz_protocol_decoder_hcs362_alloc,
     .free = subghz_protocol_decoder_common_free,
 
-    .feed = subghz_protocol_decoder_aerf_feed,
+    .feed = subghz_protocol_decoder_hcs362_feed,
     .reset = subghz_protocol_decoder_common_reset,
 
     .get_hash_data = subghz_protocol_decoder_common_get_hash_data,
-    .serialize = subghz_protocol_decoder_aerf_serialize,
-    .deserialize = subghz_protocol_decoder_aerf_deserialize,
-    .get_string = subghz_protocol_decoder_aerf_get_string,
+    .serialize = subghz_protocol_decoder_hcs362_serialize,
+    .deserialize = subghz_protocol_decoder_hcs362_deserialize,
+    .get_string = subghz_protocol_decoder_hcs362_get_string,
 };
 
-const SubGhzProtocolEncoder subghz_protocol_aerf_encoder = {
-    .alloc = subghz_protocol_encoder_aerf_alloc,
+const SubGhzProtocolEncoder subghz_protocol_hcs362_encoder = {
+    .alloc = subghz_protocol_encoder_hcs362_alloc,
     .free = subghz_protocol_encoder_common_free,
 
-    .deserialize = subghz_protocol_encoder_aerf_deserialize,
+    .deserialize = subghz_protocol_encoder_hcs362_deserialize,
     .stop = subghz_protocol_encoder_common_stop,
     .yield = subghz_protocol_encoder_common_yield,
 };
 
-const SubGhzProtocol subghz_protocol_aerf = {
-    .name = SUBGHZ_PROTOCOL_AERF_NAME,
+const SubGhzProtocol subghz_protocol_hcs362 = {
+    .name = SUBGHZ_PROTOCOL_HCS362_NAME,
     .type = SubGhzProtocolTypeDynamic,
     .flag = SubGhzProtocolFlag_433 | SubGhzProtocolFlag_AM | SubGhzProtocolFlag_Decodable |
             SubGhzProtocolFlag_Load | SubGhzProtocolFlag_Save | SubGhzProtocolFlag_Send,
 
-    .decoder = &subghz_protocol_aerf_decoder,
-    .encoder = &subghz_protocol_aerf_encoder,
+    .decoder = &subghz_protocol_hcs362_decoder,
+    .encoder = &subghz_protocol_hcs362_encoder,
 };
 
-static uint8_t __attribute__((noinline)) subghz_protocol_aerf_crc(uint64_t data, uint8_t vlow) {
+static uint8_t __attribute__((noinline)) subghz_protocol_hcs362_crc(uint64_t data, uint8_t vlow) {
     uint8_t crc0 = 0;
     uint8_t crc1 = 0;
     for(uint8_t i = 0; i < 65u; i++) {
@@ -140,21 +141,22 @@ static uint8_t __attribute__((noinline)) subghz_protocol_aerf_crc(uint64_t data,
     return (uint8_t)(crc0 | (crc1 << 1));
 }
 
-static uint64_t subghz_protocol_aerf_key_for_byte(uint64_t base_key, uint8_t b) {
+static uint64_t subghz_protocol_hcs362_key_for_byte(uint64_t base_key, uint8_t b) {
     const uint8_t swapped = (uint8_t)((b << 4) | (b >> 4));
     return (base_key & 0x00FFFFFF00FFFFFFULL) | ((uint64_t)b << 56) | ((uint64_t)swapped << 24);
 }
 
-static bool subghz_protocol_aerf_try_key(
+static bool subghz_protocol_hcs362_try_key(
     uint32_t serial,
     uint8_t btn,
     uint32_t hop,
     uint64_t mf_key,
-    AerfRecovered* out) {
+    Hcs362Recovered* out) {
     const uint64_t man = subghz_protocol_keeloq_common_learning_aerf(serial, mf_key);
     const uint32_t pt = subghz_protocol_keeloq_common_decrypt(hop, man);
     if(((uint8_t)(pt >> 28) == btn) && (((pt >> 16) & 0x3FFu) == (serial & 0x3FFu))) {
         out->man = man;
+        out->hop_dec = pt;
         out->cnt = (uint16_t)(pt & 0xFFFFu);
         out->ovr = (uint8_t)((pt >> 26) & 0x3u);
         out->valid = true;
@@ -163,11 +165,10 @@ static bool subghz_protocol_aerf_try_key(
     return false;
 }
 
-static const SubGhzKey* subghz_protocol_aerf_find_entry(
+static const SubGhzKey* subghz_protocol_hcs362_find_entry(
     SubGhzKeystore* keystore,
     uint8_t target,
-    uint64_t* base_key,
-    const char** otros_name) {
+    uint64_t* base_key) {
     const SubGhzKey* match = NULL;
     for
         M_EACH(entry, *subghz_keystore_get_data(keystore), SubGhzKeyArray_t) {
@@ -175,9 +176,6 @@ static const SubGhzKey* subghz_protocol_aerf_find_entry(
             const uint8_t top = (uint8_t)(entry->key >> 56);
             if((*base_key == 0) || (top == 0)) {
                 *base_key = entry->key;
-                if((top == 0) && otros_name) {
-                    *otros_name = furi_string_get_cstr(entry->name);
-                }
             }
             if(top == target) {
                 match = entry;
@@ -186,33 +184,31 @@ static const SubGhzKey* subghz_protocol_aerf_find_entry(
     return match;
 }
 
-static bool subghz_protocol_aerf_recover(
+static bool subghz_protocol_hcs362_recover(
     uint32_t fix,
     uint32_t hop,
     uint32_t seed,
     SubGhzKeystore* keystore,
-    AerfRecovered* out) {
-    *out = (AerfRecovered){.name = "Unknown"};
+    Hcs362Recovered* out) {
+    *out = (Hcs362Recovered){.name = "Unknown"};
     if(!keystore) return false;
 
     const uint32_t serial = fix & 0x0FFFFFFFu;
     const uint8_t btn = (uint8_t)(fix >> 28);
     uint64_t base_key = 0;
-    const char* otros_name = NULL;
 
     if(seed != 0) {
         const uint8_t pinned = (uint8_t)(seed - 1u);
-        const SubGhzKey* entry =
-            subghz_protocol_aerf_find_entry(keystore, pinned, &base_key, &otros_name);
-        if(entry && subghz_protocol_aerf_try_key(serial, btn, hop, entry->key, out)) {
+        const SubGhzKey* entry = subghz_protocol_hcs362_find_entry(keystore, pinned, &base_key);
+        if(entry && subghz_protocol_hcs362_try_key(serial, btn, hop, entry->key, out)) {
             out->name = furi_string_get_cstr(entry->name);
             out->key_byte = pinned;
             return true;
         }
         if(!entry && (base_key != 0) &&
-           subghz_protocol_aerf_try_key(
-               serial, btn, hop, subghz_protocol_aerf_key_for_byte(base_key, pinned), out)) {
-            out->name = otros_name ? otros_name : "AERF_Otros";
+           subghz_protocol_hcs362_try_key(
+               serial, btn, hop, subghz_protocol_hcs362_key_for_byte(base_key, pinned), out)) {
+            out->name = "AERF";
             out->key_byte = pinned;
             out->from_sweep = true;
             return true;
@@ -225,11 +221,8 @@ static bool subghz_protocol_aerf_recover(
             const uint8_t top = (uint8_t)(entry->key >> 56);
             if((base_key == 0) || (top == 0)) {
                 base_key = entry->key;
-                if(top == 0) {
-                    otros_name = furi_string_get_cstr(entry->name);
-                }
             }
-            if(subghz_protocol_aerf_try_key(serial, btn, hop, entry->key, out)) {
+            if(subghz_protocol_hcs362_try_key(serial, btn, hop, entry->key, out)) {
                 out->name = furi_string_get_cstr(entry->name);
                 out->key_byte = top;
                 return true;
@@ -237,11 +230,10 @@ static bool subghz_protocol_aerf_recover(
         }
 
     if(base_key != 0) {
-        const char* fallback_name = otros_name ? otros_name : "AERF_Otros";
         for(uint8_t b = 0; b < 0x10u; b++) {
-            if(subghz_protocol_aerf_try_key(
-                   serial, btn, hop, subghz_protocol_aerf_key_for_byte(base_key, b), out)) {
-                out->name = fallback_name;
+            if(subghz_protocol_hcs362_try_key(
+                   serial, btn, hop, subghz_protocol_hcs362_key_for_byte(base_key, b), out)) {
+                out->name = "AERF";
                 out->key_byte = b;
                 out->from_sweep = true;
                 return true;
@@ -253,7 +245,7 @@ static bool subghz_protocol_aerf_recover(
 }
 
 static void
-    subghz_protocol_aerf_read_seed(SubGhzBlockGeneric* generic, FlipperFormat* flipper_format) {
+    subghz_protocol_hcs362_read_seed(SubGhzBlockGeneric* generic, FlipperFormat* flipper_format) {
     uint8_t seed = 0;
     generic->seed = 0;
     if(flipper_format_rewind(flipper_format) &&
@@ -262,7 +254,7 @@ static void
     }
 }
 
-static uint8_t subghz_protocol_aerf_get_btn_code(void) {
+static uint8_t subghz_protocol_hcs362_get_btn_code(void) {
     const uint8_t orig = subghz_custom_btn_get_original();
     const uint8_t custom_btn_id = subghz_custom_btn_get();
     if((custom_btn_id == SUBGHZ_CUSTOM_BTN_OK) || (orig == 0)) {
@@ -280,14 +272,14 @@ static uint8_t subghz_protocol_aerf_get_btn_code(void) {
     return 0x1;
 }
 
-void* subghz_protocol_encoder_aerf_alloc(SubGhzEnvironment* environment) {
-    SubGhzProtocolEncoderAERF* instance = subghz_protocol_encoder_common_alloc(
-        sizeof(SubGhzProtocolEncoderAERF), &subghz_protocol_aerf, 3, AERF_UPLOAD_SIZE);
+void* subghz_protocol_encoder_hcs362_alloc(SubGhzEnvironment* environment) {
+    SubGhzProtocolEncoderHCS362* instance = subghz_protocol_encoder_common_alloc(
+        sizeof(SubGhzProtocolEncoderHCS362), &subghz_protocol_hcs362, 3, HCS362_UPLOAD_SIZE);
     instance->keystore = subghz_environment_get_keystore(environment);
     return instance;
 }
 
-bool subghz_protocol_aerf_create_data(
+bool subghz_protocol_hcs362_create_data(
     void* context,
     FlipperFormat* flipper_format,
     uint32_t serial,
@@ -296,18 +288,20 @@ bool subghz_protocol_aerf_create_data(
     uint8_t installer_byte,
     SubGhzRadioPreset* preset) {
     furi_assert(context);
-    SubGhzProtocolEncoderAERF* instance = context;
+    SubGhzProtocolEncoderHCS362* instance = context;
     if(!instance->keystore) return false;
 
     uint64_t base_key = 0;
     const SubGhzKey* entry =
-        subghz_protocol_aerf_find_entry(instance->keystore, installer_byte, &base_key, NULL);
+        subghz_protocol_hcs362_find_entry(instance->keystore, installer_byte, &base_key);
     uint64_t mf_key = 0;
+    const char* mf_name = "AERF";
     if(entry) {
         mf_key = entry->key;
+        mf_name = furi_string_get_cstr(entry->name);
     } else {
         if(base_key == 0) return false;
-        mf_key = subghz_protocol_aerf_key_for_byte(base_key, installer_byte);
+        mf_key = subghz_protocol_hcs362_key_for_byte(base_key, installer_byte);
     }
 
     serial &= 0x0FFFFFFFu;
@@ -318,7 +312,7 @@ bool subghz_protocol_aerf_create_data(
     const uint32_t fix = ((uint32_t)btn << 28) | serial;
 
     instance->generic.data = ((uint64_t)fix << 32) | hop;
-    instance->generic.data_count_bit = AERF_KEY_BITS;
+    instance->generic.data_count_bit = HCS362_KEY_BITS;
 
     SubGhzProtocolStatus res =
         subghz_block_generic_serialize(&instance->generic, flipper_format, preset);
@@ -326,29 +320,34 @@ bool subghz_protocol_aerf_create_data(
        !flipper_format_write_hex(flipper_format, "Seed", &installer_byte, 1)) {
         res = SubGhzProtocolStatusError;
     }
+    if((res == SubGhzProtocolStatusOk) &&
+       !flipper_format_write_string_cstr(flipper_format, "Manufacture", mf_name)) {
+        res = SubGhzProtocolStatusError;
+    }
 
     return res == SubGhzProtocolStatusOk;
 }
 
-static void subghz_protocol_encoder_aerf_add_bit(
-    SubGhzProtocolEncoderAERF* instance,
+static void subghz_protocol_encoder_hcs362_add_bit(
+    SubGhzProtocolEncoderHCS362* instance,
     size_t* index,
     bool bit,
     uint32_t low_override) {
-    const uint32_t te_short = subghz_protocol_aerf_const.te_short;
-    const uint32_t te_long = subghz_protocol_aerf_const.te_long;
+    const uint32_t te_short = subghz_protocol_hcs362_const.te_short;
+    const uint32_t te_long = subghz_protocol_hcs362_const.te_long;
     instance->encoder.upload[(*index)++] = level_duration_make(true, bit ? te_short : te_long);
     instance->encoder.upload[(*index)++] =
         level_duration_make(false, low_override ? low_override : (bit ? te_long : te_short));
 }
 
-static bool subghz_protocol_encoder_aerf_get_upload(SubGhzProtocolEncoderAERF* instance) {
+static bool subghz_protocol_encoder_hcs362_get_upload(SubGhzProtocolEncoderHCS362* instance) {
     furi_assert(instance);
 
     const uint32_t fix = (uint32_t)(instance->generic.data >> 32);
     const uint32_t hop = (uint32_t)(instance->generic.data & 0xFFFFFFFF);
-    AerfRecovered rec;
-    if(!subghz_protocol_aerf_recover(fix, hop, instance->generic.seed, instance->keystore, &rec)) {
+    Hcs362Recovered rec;
+    if(!subghz_protocol_hcs362_recover(
+           fix, hop, instance->generic.seed, instance->keystore, &rec)) {
         return false;
     }
 
@@ -359,7 +358,7 @@ static bool subghz_protocol_encoder_aerf_get_upload(SubGhzProtocolEncoderAERF* i
     if(subghz_custom_btn_get_original() == 0) {
         subghz_custom_btn_set_original(instance->generic.btn);
     }
-    uint8_t btn = subghz_protocol_aerf_get_btn_code();
+    uint8_t btn = subghz_protocol_hcs362_get_btn_code();
     subghz_block_generic_global_button_override_get(&btn);
     btn &= 0xFu;
 
@@ -373,25 +372,25 @@ static bool subghz_protocol_encoder_aerf_get_upload(SubGhzProtocolEncoderAERF* i
     instance->generic.data = ((uint64_t)new_fix << 32) | new_hop;
     instance->generic.btn = btn;
 
-    const uint32_t te_short = subghz_protocol_aerf_const.te_short;
+    const uint32_t te_short = subghz_protocol_hcs362_const.te_short;
     size_t index = 0;
 
-    for(uint8_t i = 0; i < AERF_PREAMBLE_LEN; i++) {
+    for(uint8_t i = 0; i < HCS362_PREAMBLE_LEN; i++) {
         instance->encoder.upload[index++] = level_duration_make(true, te_short);
         instance->encoder.upload[index++] = level_duration_make(false, te_short);
     }
     instance->encoder.upload[index++] = level_duration_make(true, te_short);
     instance->encoder.upload[index++] = level_duration_make(false, te_short * 10u);
 
-    for(uint8_t i = 0; i < AERF_KEY_BITS; i++) {
-        subghz_protocol_encoder_aerf_add_bit(
+    for(uint8_t i = 0; i < HCS362_KEY_BITS; i++) {
+        subghz_protocol_encoder_hcs362_add_bit(
             instance, &index, bit_read(instance->generic.data, i), 0);
     }
 
-    const uint8_t trailer = (uint8_t)(subghz_protocol_aerf_crc(instance->generic.data, 0) << 1);
-    for(uint8_t i = 0; i < AERF_TRAILER_BITS; i++) {
-        const uint32_t low = (i == AERF_TRAILER_BITS - 1u) ? (te_short * 47u) : 0;
-        subghz_protocol_encoder_aerf_add_bit(instance, &index, (trailer >> i) & 1u, low);
+    const uint8_t trailer = (uint8_t)(subghz_protocol_hcs362_crc(instance->generic.data, 0) << 1);
+    for(uint8_t i = 0; i < HCS362_TRAILER_BITS; i++) {
+        const uint32_t low = (i == HCS362_TRAILER_BITS - 1u) ? (te_short * 47u) : 0;
+        subghz_protocol_encoder_hcs362_add_bit(instance, &index, (trailer >> i) & 1u, low);
     }
 
     instance->encoder.size_upload = index;
@@ -399,20 +398,20 @@ static bool subghz_protocol_encoder_aerf_get_upload(SubGhzProtocolEncoderAERF* i
 }
 
 SubGhzProtocolStatus
-    subghz_protocol_encoder_aerf_deserialize(void* context, FlipperFormat* flipper_format) {
+    subghz_protocol_encoder_hcs362_deserialize(void* context, FlipperFormat* flipper_format) {
     furi_assert(context);
-    SubGhzProtocolEncoderAERF* instance = context;
+    SubGhzProtocolEncoderHCS362* instance = context;
     SubGhzProtocolStatus res = SubGhzProtocolStatusError;
     do {
         res = subghz_block_generic_deserialize_check_count_bit(
-            &instance->generic, flipper_format, AERF_KEY_BITS);
+            &instance->generic, flipper_format, HCS362_KEY_BITS);
         if(res != SubGhzProtocolStatusOk) break;
 
         flipper_format_read_uint32(
             flipper_format, "Repeat", (uint32_t*)&instance->encoder.repeat, 1);
-        subghz_protocol_aerf_read_seed(&instance->generic, flipper_format);
+        subghz_protocol_hcs362_read_seed(&instance->generic, flipper_format);
 
-        if(!subghz_protocol_encoder_aerf_get_upload(instance)) {
+        if(!subghz_protocol_encoder_hcs362_get_upload(instance)) {
             res = SubGhzProtocolStatusErrorEncoderGetUpload;
             break;
         }
@@ -433,86 +432,86 @@ SubGhzProtocolStatus
     return res;
 }
 
-void* subghz_protocol_decoder_aerf_alloc(SubGhzEnvironment* environment) {
-    SubGhzProtocolDecoderAERF* instance = subghz_protocol_decoder_common_alloc(
-        sizeof(SubGhzProtocolDecoderAERF), &subghz_protocol_aerf);
+void* subghz_protocol_decoder_hcs362_alloc(SubGhzEnvironment* environment) {
+    SubGhzProtocolDecoderHCS362* instance = subghz_protocol_decoder_common_alloc(
+        sizeof(SubGhzProtocolDecoderHCS362), &subghz_protocol_hcs362);
     instance->keystore = subghz_environment_get_keystore(environment);
     return instance;
 }
 
 static void
-    subghz_protocol_decoder_aerf_add_bit(SubGhzProtocolDecoderAERF* instance, uint8_t bit) {
-    if(instance->decoder.decode_count_bit < AERF_KEY_BITS) {
-        subghz_protocol_blocks_add_bit(&instance->decoder, bit);
+    subghz_protocol_decoder_hcs362_add_bit(SubGhzProtocolDecoderHCS362* instance, uint8_t bit) {
+    if(instance->decoder.decode_count_bit < HCS362_KEY_BITS) {
+        instance->decoder.decode_data = (instance->decoder.decode_data << 1) | (bit & 1u);
     } else {
-        const uint8_t idx = instance->decoder.decode_count_bit - AERF_KEY_BITS;
-        if(idx < AERF_TRAILER_BITS) {
+        const uint8_t idx = instance->decoder.decode_count_bit - HCS362_KEY_BITS;
+        if(idx < HCS362_TRAILER_BITS) {
             instance->trailer |= (uint8_t)((bit & 1u) << idx);
         }
-        instance->decoder.decode_count_bit++;
     }
+    instance->decoder.decode_count_bit++;
 }
 
-void subghz_protocol_decoder_aerf_feed(void* context, bool level, uint32_t duration) {
+void subghz_protocol_decoder_hcs362_feed(void* context, bool level, uint32_t duration) {
     furi_assert(context);
-    SubGhzProtocolDecoderAERF* instance = context;
+    SubGhzProtocolDecoderHCS362* instance = context;
 
     switch(instance->decoder.parser_step) {
-    case AERFDecoderStepReset:
-        if(level && (duration >= AERF_CELL_MIN) && (duration <= AERF_CELL_MAX)) {
-            instance->decoder.parser_step = AERFDecoderStepCheckPreamble;
+    case HCS362DecoderStepReset:
+        if(level && (duration >= HCS362_CELL_MIN) && (duration <= HCS362_CELL_MAX)) {
+            instance->decoder.parser_step = HCS362DecoderStepCheckPreamble;
             instance->header_count++;
         } else {
             instance->header_count = 0;
         }
         return;
 
-    case AERFDecoderStepCheckPreamble:
+    case HCS362DecoderStepCheckPreamble:
         if(!level) {
-            if((duration >= AERF_CELL_MIN) && (duration <= AERF_CELL_MAX)) {
-                instance->decoder.parser_step = AERFDecoderStepReset;
+            if((duration >= HCS362_CELL_MIN) && (duration <= HCS362_CELL_MAX)) {
+                instance->decoder.parser_step = HCS362DecoderStepReset;
                 return;
             }
-            if((instance->header_count >= AERF_PREAMBLE_MIN) && (duration >= AERF_HDR_GAP_MIN) &&
-               (duration <= AERF_HDR_GAP_MAX)) {
+            if((instance->header_count >= HCS362_PREAMBLE_MIN) &&
+               (duration >= HCS362_HDR_GAP_MIN) && (duration <= HCS362_HDR_GAP_MAX)) {
                 const uint32_t te = duration / 10u;
                 instance->te = te;
                 instance->te_delta = (te * 45u) / 100u;
                 instance->decoder.decode_data = 0;
                 instance->decoder.decode_count_bit = 0;
                 instance->trailer = 0;
-                instance->decoder.parser_step = AERFDecoderStepSaveDuration;
+                instance->decoder.parser_step = HCS362DecoderStepSaveDuration;
                 return;
             }
         }
         break;
 
-    case AERFDecoderStepSaveDuration:
+    case HCS362DecoderStepSaveDuration:
         if(level) {
             instance->decoder.te_last = duration;
-            instance->decoder.parser_step = AERFDecoderStepCheckDuration;
+            instance->decoder.parser_step = HCS362DecoderStepCheckDuration;
             return;
         }
         break;
 
-    case AERFDecoderStepCheckDuration:
+    case HCS362DecoderStepCheckDuration:
         if(!level) {
             const uint32_t te = instance->te;
             const uint32_t td = instance->te_delta;
             const uint32_t hi = instance->decoder.te_last;
             if(duration >= te * 5u) {
                 if(DURATION_DIFF(hi, te) < td) {
-                    subghz_protocol_decoder_aerf_add_bit(instance, 1);
+                    subghz_protocol_decoder_hcs362_add_bit(instance, 1);
                 } else if(DURATION_DIFF(hi, te * 2u) < td * 2u) {
-                    subghz_protocol_decoder_aerf_add_bit(instance, 0);
+                    subghz_protocol_decoder_hcs362_add_bit(instance, 0);
                 }
-                if(instance->decoder.decode_count_bit == AERF_FRAME_BITS) {
+                if(instance->decoder.decode_count_bit == HCS362_FRAME_BITS) {
                     const uint64_t data = subghz_protocol_blocks_reverse_key(
-                        instance->decoder.decode_data, AERF_KEY_BITS);
+                        instance->decoder.decode_data, HCS362_KEY_BITS);
                     if(((instance->trailer >> 1) & 3u) ==
-                       subghz_protocol_aerf_crc(data, instance->trailer & 1u)) {
+                       subghz_protocol_hcs362_crc(data, instance->trailer & 1u)) {
                         instance->generic.data = data;
-                        instance->generic.data_count_bit = AERF_KEY_BITS;
+                        instance->generic.data_count_bit = HCS362_KEY_BITS;
                         instance->generic.seed = 0;
                         if(instance->base.callback) {
                             instance->base.callback(&instance->base, instance->base.context);
@@ -523,13 +522,13 @@ void subghz_protocol_decoder_aerf_feed(void* context, bool level, uint32_t durat
             }
             if(DURATION_DIFF(hi + duration, te * 3u) < td * 2u) {
                 if((DURATION_DIFF(hi, te) < td) && (DURATION_DIFF(duration, te * 2u) < td * 2u)) {
-                    subghz_protocol_decoder_aerf_add_bit(instance, 1);
-                    instance->decoder.parser_step = AERFDecoderStepSaveDuration;
+                    subghz_protocol_decoder_hcs362_add_bit(instance, 1);
+                    instance->decoder.parser_step = HCS362DecoderStepSaveDuration;
                     return;
                 }
                 if((DURATION_DIFF(hi, te * 2u) < td * 2u) && (DURATION_DIFF(duration, te) < td)) {
-                    subghz_protocol_decoder_aerf_add_bit(instance, 0);
-                    instance->decoder.parser_step = AERFDecoderStepSaveDuration;
+                    subghz_protocol_decoder_hcs362_add_bit(instance, 0);
+                    instance->decoder.parser_step = HCS362DecoderStepSaveDuration;
                     return;
                 }
             }
@@ -537,28 +536,32 @@ void subghz_protocol_decoder_aerf_feed(void* context, bool level, uint32_t durat
         break;
     }
 
-    instance->decoder.parser_step = AERFDecoderStepReset;
+    instance->decoder.parser_step = HCS362DecoderStepReset;
     instance->header_count = 0;
     instance->decoder.decode_data = 0;
     instance->decoder.decode_count_bit = 0;
     instance->trailer = 0;
 }
 
-static SubGhzProtocolStatus subghz_protocol_decoder_aerf_serialize(
+static SubGhzProtocolStatus subghz_protocol_decoder_hcs362_serialize(
     void* context,
     FlipperFormat* flipper_format,
     SubGhzRadioPreset* preset) {
     furi_assert(context);
-    SubGhzProtocolDecoderAERF* instance = context;
+    SubGhzProtocolDecoderHCS362* instance = context;
     SubGhzProtocolStatus res =
         subghz_block_generic_serialize(&instance->generic, flipper_format, preset);
     if(res == SubGhzProtocolStatusOk) {
         const uint32_t fix = (uint32_t)(instance->generic.data >> 32);
         const uint32_t hop = (uint32_t)(instance->generic.data & 0xFFFFFFFF);
-        AerfRecovered rec;
-        if(subghz_protocol_aerf_recover(
+        Hcs362Recovered rec;
+        if(subghz_protocol_hcs362_recover(
                fix, hop, instance->generic.seed, instance->keystore, &rec) &&
            !flipper_format_write_hex(flipper_format, "Seed", &rec.key_byte, 1)) {
+            res = SubGhzProtocolStatusError;
+        }
+        if((res == SubGhzProtocolStatusOk) &&
+           !flipper_format_write_string_cstr(flipper_format, "Manufacture", rec.name)) {
             res = SubGhzProtocolStatusError;
         }
     }
@@ -566,28 +569,28 @@ static SubGhzProtocolStatus subghz_protocol_decoder_aerf_serialize(
 }
 
 SubGhzProtocolStatus
-    subghz_protocol_decoder_aerf_deserialize(void* context, FlipperFormat* flipper_format) {
+    subghz_protocol_decoder_hcs362_deserialize(void* context, FlipperFormat* flipper_format) {
     furi_assert(context);
-    SubGhzProtocolDecoderAERF* instance = context;
+    SubGhzProtocolDecoderHCS362* instance = context;
     SubGhzProtocolStatus ret = subghz_block_generic_deserialize_check_count_bit(
-        &instance->generic, flipper_format, AERF_KEY_BITS);
+        &instance->generic, flipper_format, HCS362_KEY_BITS);
     if(ret == SubGhzProtocolStatusOk) {
-        subghz_protocol_aerf_read_seed(&instance->generic, flipper_format);
+        subghz_protocol_hcs362_read_seed(&instance->generic, flipper_format);
     }
     return ret;
 }
 
-void subghz_protocol_decoder_aerf_get_string(void* context, FuriString* output) {
+void subghz_protocol_decoder_hcs362_get_string(void* context, FuriString* output) {
     furi_assert(context);
-    SubGhzProtocolDecoderAERF* instance = context;
+    SubGhzProtocolDecoderHCS362* instance = context;
 
     const uint32_t fix = (uint32_t)(instance->generic.data >> 32);
     const uint32_t hop = (uint32_t)(instance->generic.data & 0xFFFFFFFF);
     instance->generic.serial = fix & 0x0FFFFFFFu;
     instance->generic.btn = (uint8_t)(fix >> 28);
 
-    AerfRecovered rec;
-    subghz_protocol_aerf_recover(fix, hop, instance->generic.seed, instance->keystore, &rec);
+    Hcs362Recovered rec;
+    subghz_protocol_hcs362_recover(fix, hop, instance->generic.seed, instance->keystore, &rec);
     instance->generic.cnt = rec.cnt;
 
     if(subghz_custom_btn_get_original() == 0) {
@@ -618,7 +621,7 @@ void subghz_protocol_decoder_aerf_get_string(void* context, FuriString* output) 
             hop,
             fix,
             instance->generic.cnt,
-            hop,
+            rec.hop_dec,
             instance->generic.btn,
             rec.name);
         if(rec.from_sweep) {
