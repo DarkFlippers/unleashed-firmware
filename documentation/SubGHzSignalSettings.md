@@ -32,13 +32,15 @@
 <br>
 <br>
 
-## The three items
+## The five items
 
 | Item | What it does |
 |---|---|
 | `Counter Mode` | `System`, then `Mode 1` and up, as many as the protocol has |
 | `Edit Counter` | Enter the rolling counter of this signal in HEX |
 | `Edit Button` | Enter the button code of this signal in HEX |
+| `Edit Frequency` | Enter a new frequency, nothing is transmitted |
+| `Modulation` | Pick another preset, nothing is transmitted |
 
 <br>
 
@@ -94,9 +96,9 @@ protocol !
 - Shows the current button code, press <kbd>OK</kbd> to enter a new one
 - One byte, the header tells you the length, for example `Enter 4-bits button in HEX`
 - Which codes your receiver reacts to depends on the system, the original remote's codes are the ones to try
-- `F` is refused for KeeLoq with manufacturer `BFT`, `Erreka`, `Dea_Mio` or `Aprimatic`. It is their programming button, and its frame would replace the rolling code in the file. An arrow key in `Emulate` sends it and keeps the counter, see [Programming / hidden button reference](/documentation/SubGHzRemoteProg.md#programming--hidden-button-reference)
+- `F` is refused for KeeLoq with manufacturer `BFT`, `Erreka`, `Dea_Mio` or `Aprimatic`. It is their programming button, and its frame would replace the rolling code in the file. In `Emulate`, <kbd>Right</kbd> sends it and keeps the counter (<kbd>Down</kbd> if the button is `4`, no arrow if it is `A` or in `Mode 7` - `Mode 10`), see [Programming / hidden button reference](/documentation/SubGHzRemoteProg.md#programming--hidden-button-reference)
 - Locked when the protocol has no button
-- Also unlocked for static protocols that carry a button code: Princeton, Dooya, GangQi, Hollarm, Nord ICE, Proteco and Roger
+- Also unlocked for static protocols that carry a button code: Princeton, CAME TWEE, Dooya, GangQi, Hollarm, Holtek_HT6P20B, Nero Radio, Nord ICE, Proteco and Roger
 
 
 <br>

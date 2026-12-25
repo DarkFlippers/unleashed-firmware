@@ -318,7 +318,7 @@ static void subghz_scene_signal_settings_freq_input_callback(void* context, int3
     view_dispatcher_send_custom_event(subghz->view_dispatcher, SubGhzCustomEventWheelInputDone);
 }
 
-// KeeLoq remotes that send a special frame with button F, matched in the decoder text
+// Makers with a programming mode in keeloq.c, keep in sync. Matched in the decoder text
 static bool subghz_scene_signal_settings_is_f_programming(const FuriString* text) {
     static const char* const names[] = {"MF:BFT", "MF:Aprimatic", "MF:Dea_Mio", "MF:Erreka"};
     for(size_t i = 0; i < COUNT_OF(names); i++) {
