@@ -11,9 +11,6 @@
 
 #define TAG "SubGhzProtocolPhoenixV2"
 
-//variable used to bypass CounterMode settings if user just change Counter or Button
-static bool bypass = false;
-
 static const SubGhzBlockConst subghz_protocol_phoenix_v2_const = {
     .te_short = 427,
     .te_long = 853,
@@ -247,6 +244,7 @@ static bool
     btn = subghz_protocol_phoenix_v2_get_btn_code();
 
     // override button if we change it with signal settings button editor
+    bool bypass = false;
     if(subghz_block_generic_global_button_override_get(&btn)) {
         bypass = true;
         FURI_LOG_D(TAG, "Button sucessfully changed to 0x%X", btn);
@@ -260,37 +258,11 @@ static bool
         bypass = true;
 
     if(v2_phoenix_counter_mode == 0 || bypass) {
-        // Check for OFEX (overflow experimental) mode
-        if(furi_hal_subghz_get_rolling_counter_mult() != -0x7FFFFFFF || bypass) {
-            bypass = false;
-            // standart counter mode. PULL data from subghz_block_generic_global variables
-            if(!subghz_block_generic_global_counter_override_get(&instance->generic.cnt)) {
-                // if counter_override_get return FALSE then counter was not changed and we increase counter by standart mult value
-                if((instance->generic.cnt + furi_hal_subghz_get_rolling_counter_mult()) > 0xFFFF) {
-                    instance->generic.cnt = 0;
-                } else {
-                    instance->generic.cnt += furi_hal_subghz_get_rolling_counter_mult();
-                }
-            }
-        } else {
-            if((instance->generic.cnt + 0x1) > 0xFFFF) {
-                instance->generic.cnt = 0;
-            } else if(instance->generic.cnt >= 0x1 && instance->generic.cnt != 0xFFFE) {
-                instance->generic.cnt = 0xFFFE;
-            } else {
-                instance->generic.cnt++;
-            }
-        }
+        subghz_block_generic_step_counter(&instance->generic.cnt, 0xFFFF);
     } else if(v2_phoenix_counter_mode == 1) {
         // Mode 1 (ofex like)
         // 0000 / 0001 / FFFE / FFFF
-        if((instance->generic.cnt + 0x1) > 0xFFFF) {
-            instance->generic.cnt = 0;
-        } else if(instance->generic.cnt >= 0x1 && instance->generic.cnt != 0xFFFE) {
-            instance->generic.cnt = 0xFFFE;
-        } else {
-            instance->generic.cnt++;
-        }
+        subghz_block_generic_step_counter_ofex(&instance->generic.cnt, 0xFFFF);
     } else {
         // Mode 2 (0 to 4)
         // 0x0000 / 0x0001 / 0x0002 / 0x0003 / 0x0004

@@ -1,4 +1,5 @@
 #include "generic_i.h"
+#include "custom_btn_i.h"
 #include <lib/toolbox/stream/stream.h>
 #include <lib/flipper_format/flipper_format_i.h>
 
@@ -66,6 +67,28 @@ bool subghz_block_generic_global_counter_override_get(uint32_t* counter) {
     }
 }
 
+void subghz_block_generic_step_counter(uint32_t* cnt, uint32_t max) {
+    if(subghz_block_generic_global_counter_override_get(cnt)) return;
+
+    const int32_t mult = furi_hal_subghz_get_rolling_counter_mult();
+    if(mult == -0x7FFFFFFF) {
+        subghz_block_generic_step_counter_ofex(cnt, max);
+    } else {
+        *cnt += mult;
+        if(*cnt > max) *cnt = 0;
+    }
+}
+
+void subghz_block_generic_step_counter_ofex(uint32_t* cnt, uint32_t max) {
+    if(*cnt >= max) {
+        *cnt = 0;
+    } else if(*cnt == 0 || *cnt == max - 1) {
+        (*cnt)++;
+    } else {
+        *cnt = max - 1;
+    }
+}
+
 void subghz_block_generic_global_button_override_set(uint8_t button) {
     subghz_block_generic_global.new_btn = button; // set global variable
     subghz_block_generic_global.btn_need_override = true; // set flag for protocols
@@ -78,6 +101,8 @@ bool subghz_block_generic_global_button_override_get(uint8_t* button) {
         *button = subghz_block_generic_global.new_btn &
                   ((0xFF >> (8 - subghz_block_generic_global.btn_length_bit)));
         subghz_block_generic_global.btn_need_override = false;
+        // Forget the original button, or the next edit brings it back
+        subghz_custom_btn_set_original(0);
         return true;
     } else {
         return false;

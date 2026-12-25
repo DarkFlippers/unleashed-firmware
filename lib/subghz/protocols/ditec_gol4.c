@@ -353,26 +353,7 @@ static void subghz_protocol_ditec_gol4_encode_key(SubGhzBlockGeneric* instance) 
         FURI_LOG_D(TAG, "Button sucessfully changed to 0x%X", instance->btn);
     }
 
-    // Check for OFEX (overflow experimental) mode
-    if(furi_hal_subghz_get_rolling_counter_mult() != -0x7FFFFFFF) {
-        // standart counter mode. PULL data from subghz_block_generic_global variables
-        if(!subghz_block_generic_global_counter_override_get(&instance->cnt)) {
-            // if counter_override_get return FALSE then counter was not changed and we increase counter by standart mult value
-            if((instance->cnt + furi_hal_subghz_get_rolling_counter_mult()) > 0xFFFF) {
-                instance->cnt = 0;
-            } else {
-                instance->cnt += furi_hal_subghz_get_rolling_counter_mult();
-            }
-        }
-    } else {
-        if((instance->cnt + 0x1) > 0xFFFF) {
-            instance->cnt = 0;
-        } else if(instance->cnt >= 0x1 && instance->cnt != 0xFFFE) {
-            instance->cnt = 0xFFFE;
-        } else {
-            instance->cnt++;
-        }
-    }
+    subghz_block_generic_step_counter(&instance->cnt, 0xFFFF);
 
     decrypted[0] = (uint8_t)((instance->serial >> 24) & 0xFF);
     decrypted[4] = (uint8_t)((instance->serial >> 16) & 0xFF);
