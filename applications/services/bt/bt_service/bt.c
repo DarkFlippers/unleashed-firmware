@@ -8,6 +8,7 @@
 #include <gui/elements.h>
 #include <assets_icons.h>
 #include <profiles/serial_profile.h>
+#include <string.h>
 
 #define TAG "BtSrv"
 
@@ -155,9 +156,11 @@ static void bt_battery_level_changed_callback(const void* _event, void* context)
 
 Bt* bt_alloc(void) {
     Bt* bt = malloc(sizeof(Bt));
+    memset(bt, 0, sizeof(Bt));
+
+    bt->status = BtStatusOff;
     // Init default maximum packet size
     bt->max_packet_size = BLE_PROFILE_SERIAL_PACKET_SIZE_MAX;
-    bt->current_profile = NULL;
     // Keys storage
     bt->keys_storage = bt_keys_storage_alloc(BT_KEYS_STORAGE_PATH);
     // Alloc queue
@@ -378,7 +381,8 @@ void bt_open_rpc_connection(Bt* bt) {
     if(!bt->rpc_session && bt->status == BtStatusConnected) {
         // Clear BT_RPC_EVENT_DISCONNECTED because it might be set from previous session
         furi_event_flag_clear(bt->rpc_event, BT_RPC_EVENT_DISCONNECTED);
-        if(furi_hal_bt_check_profile_type(bt->current_profile, ble_profile_serial)) {
+        if(bt->current_profile &&
+           furi_hal_bt_check_profile_type(bt->current_profile, ble_profile_serial)) {
             // Open RPC session
             bt->rpc_session = rpc_session_open(bt->rpc, RpcOwnerBle);
             if(bt->rpc_session) {
@@ -399,7 +403,8 @@ void bt_open_rpc_connection(Bt* bt) {
 }
 
 void bt_close_rpc_connection(Bt* bt) {
-    if(furi_hal_bt_check_profile_type(bt->current_profile, ble_profile_serial) &&
+    if(bt->current_profile &&
+       furi_hal_bt_check_profile_type(bt->current_profile, ble_profile_serial) &&
        bt->rpc_session) {
         FURI_LOG_I(TAG, "Close RPC connection");
         furi_event_flag_set(bt->rpc_event, BT_RPC_EVENT_DISCONNECTED);
@@ -469,11 +474,13 @@ static void bt_load_keys(Bt* bt) {
         bt->status = BtStatusUnavailable;
         return;
 
-    } else if(bt_keys_storage_is_changed(bt->keys_storage)) {
+    } else if(!bt->current_profile || bt_keys_storage_is_changed(bt->keys_storage)) {
         FURI_LOG_I(TAG, "Loading new keys");
 
         bt_close_rpc_connection(bt);
-        bt_keys_storage_load(bt->keys_storage);
+        if(!bt_keys_storage_load(bt->keys_storage)) {
+            FURI_LOG_E(TAG, "BLE keys load failed");
+        }
 
         bt->current_profile = NULL;
     } else {
@@ -523,11 +530,7 @@ static void bt_init_keys_settings(Bt* bt) {
     furi_pubsub_subscribe(storage_get_pubsub(storage), bt_storage_callback, bt);
 
     if(storage_sd_status(storage) != FSE_OK) {
-        FURI_LOG_D(TAG, "SD Card not ready, skipping settings");
-
-        // Just start the BLE serial application without loading the keys or settings
-        bt_start_application(bt);
-        return;
+        FURI_LOG_D(TAG, "SD not ready");
     }
 
     bt_handle_reload_keys_settings(bt);
