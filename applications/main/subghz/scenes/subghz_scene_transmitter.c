@@ -135,9 +135,8 @@ bool subghz_scene_transmitter_on_event(void* context, SceneManagerEvent event) {
 
 void subghz_scene_transmitter_on_exit(void* context) {
     SubGhz* subghz = context;
-    // Left while sending: no release or tick comes anymore, and the reset below drops the counter to restore
+    // Left while sending: no release or tick follows, and the reset below drops the button and counter to restore
     if(subghz->state_notifications == SubGhzNotificationStateTx) {
-        subghz_block_generic_global.endless_tx = false;
         subghz_scene_transmitter_stop(subghz);
     }
 

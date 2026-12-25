@@ -4,6 +4,7 @@
 #include <applications/drivers/subghz/cc1101_ext/cc1101_ext_interconnect.h>
 #include <lib/subghz/devices/cc1101_int/cc1101_int_interconnect.h>
 #include <lib/subghz/blocks/custom_btn.h>
+#include <lib/subghz/blocks/generic.h>
 #include <lib/subghz/protocols/bin_raw.h>
 #include <lib/subghz/protocols/keeloq.h>
 #include <lib/subghz/protocols/hormann.h>
@@ -952,6 +953,9 @@ void subghz_txrx_reset_dynamic_and_custom_btns(SubGhzTxRx* instance) {
     faac_slh_reset_prog_mode();
 
     subghz_custom_btns_reset();
+
+    // A scene left with the button held gets no release, and the flag outlives the app
+    subghz_block_generic_global.endless_tx = false;
 }
 
 SubGhzReceiver* subghz_txrx_get_receiver(SubGhzTxRx* instance) {

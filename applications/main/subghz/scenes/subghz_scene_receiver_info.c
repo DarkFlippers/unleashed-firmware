@@ -271,6 +271,13 @@ bool subghz_scene_receiver_info_on_event(void* context, SceneManagerEvent event)
 void subghz_scene_receiver_info_on_exit(void* context) {
     SubGhz* subghz = context;
 
+    // Left while sending: no release or tick follows, and Decode RAW does not stop the radio
+    if((subghz->state_notifications == SubGhzNotificationStateTx) ||
+       (subghz->state_notifications == SubGhzNotificationStateTxWait)) {
+        subghz->state_notifications = SubGhzNotificationStateIDLE;
+        subghz_txrx_stop(subghz->txrx);
+    }
+
     subghz_view_receiver_info_reset(subghz->subghz_receiver_info);
     subghz_txrx_reset_dynamic_and_custom_btns(subghz->txrx);
 }
