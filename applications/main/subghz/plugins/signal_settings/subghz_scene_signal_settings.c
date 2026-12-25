@@ -26,6 +26,7 @@ static uint8_t* cnt_byte_ptr = NULL;
 static uint8_t button = 0x0;
 static uint8_t btn_byte_count = 1;
 static uint8_t* btn_byte_ptr = NULL;
+static bool btn_f_is_programming = false;
 
 static uint8_t submenu_called = 0;
 static bool byte_input_open = false;
@@ -317,6 +318,30 @@ static void subghz_scene_signal_settings_freq_input_callback(void* context, int3
     view_dispatcher_send_custom_event(subghz->view_dispatcher, SubGhzCustomEventWheelInputDone);
 }
 
+// KeeLoq remotes that send a special frame with button F, matched in the decoder text
+static bool subghz_scene_signal_settings_is_f_programming(const FuriString* text) {
+    static const char* const names[] = {"MF:BFT", "MF:Aprimatic", "MF:Dea_Mio", "MF:Erreka"};
+    for(size_t i = 0; i < COUNT_OF(names); i++) {
+        if(furi_string_search_str(text, names[i], 0) != FURI_STRING_FAILURE) return true;
+    }
+    return false;
+}
+
+static void subghz_scene_signal_settings_show_f_refused(SubGhz* subghz) {
+    DialogMessage* message = dialog_message_alloc();
+    dialog_message_set_header(message, "Programming button", 63, 3, AlignCenter, AlignTop);
+    dialog_message_set_text(
+        message,
+        "F can't be set here.\nSend it with an arrow\nin Emulate.",
+        63,
+        32,
+        AlignCenter,
+        AlignCenter);
+    dialog_message_set_buttons(message, "Back", NULL, NULL);
+    dialog_message_show(subghz->dialogs, message);
+    dialog_message_free(message);
+}
+
 static void subghz_scene_signal_settings_open_byte_input(
     SubGhz* subghz,
     const char* field,
@@ -478,6 +503,7 @@ void subghz_scene_signal_settings_on_enter(void* context) {
     } else {
         FURI_LOG_E(TAG, "Cant deserialize this subghz file");
     }
+    btn_f_is_programming = subghz_scene_signal_settings_is_f_programming(tmp_text);
 
     // ### Counter edit section ###
 
@@ -564,6 +590,11 @@ bool subghz_scene_signal_settings_on_event(void* context, SceneManagerEvent even
 
     if(event.type == SceneManagerEventTypeCustom) {
         if(event.event == SubGhzCustomEventByteInputDone) {
+            // The programming frame would replace the rolling code in the file
+            if(submenu_called == 2 && btn_f_is_programming && (button & 0xF) == 0xF) {
+                subghz_scene_signal_settings_show_f_refused(subghz);
+                return true;
+            }
             byte_input_open = false;
 
             // With multiplier 0 an edited counter is taken with OFEX too, and a new button keeps the counter
