@@ -5,6 +5,9 @@
 void subghz_scene_saved_on_enter(void* context) {
     SubGhz* subghz = context;
 
+    // Signal Settings would write the button of the previous file into the next one
+    subghz_txrx_reset_dynamic_and_custom_btns(subghz->txrx);
+
     if(subghz_load_protocol_from_file(subghz)) {
         if(subghz_get_load_type_file(subghz) == SubGhzLoadTypeFileRaw) {
             subghz_rx_key_state_set(subghz, SubGhzRxKeyStateRAWLoad);

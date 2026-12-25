@@ -223,6 +223,11 @@ static void subghz_protocol_encoder_came_atomo_get_upload(
 
     btn = subghz_protocol_came_atomo_get_btn_code();
 
+    // override button if we change it with signal settings button editor
+    if(subghz_block_generic_global_button_override_get(&btn)) {
+        FURI_LOG_D(TAG, "Button sucessfully changed to 0x%X", btn);
+    }
+
     if(btn == 0x1) {
         btn = 0x0;
     } else if(btn == 0x2) {
@@ -235,11 +240,6 @@ static void subghz_protocol_encoder_came_atomo_get_upload(
         btn = 0x0C;
     } else if(btn == 0x6) {
         btn = 0x0E;
-    }
-
-    // override button if we change it with signal settings button editor
-    if(subghz_block_generic_global_button_override_get(&btn)) {
-        FURI_LOG_D(TAG, "Button sucessfully changed to 0x%X", btn);
     }
 
     //Send header

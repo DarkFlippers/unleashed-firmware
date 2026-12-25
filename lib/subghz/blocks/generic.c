@@ -1,4 +1,5 @@
 #include "generic_i.h"
+#include "custom_btn_i.h"
 #include <lib/toolbox/stream/stream.h>
 #include <lib/flipper_format/flipper_format_i.h>
 
@@ -100,6 +101,8 @@ bool subghz_block_generic_global_button_override_get(uint8_t* button) {
         *button = subghz_block_generic_global.new_btn &
                   ((0xFF >> (8 - subghz_block_generic_global.btn_length_bit)));
         subghz_block_generic_global.btn_need_override = false;
+        // Forget the original button, or the next edit brings it back. Programming mode has to stay
+        subghz_custom_btn_set_original(0);
         return true;
     } else {
         return false;

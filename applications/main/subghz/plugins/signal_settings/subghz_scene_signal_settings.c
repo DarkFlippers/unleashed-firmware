@@ -565,6 +565,11 @@ bool subghz_scene_signal_settings_on_event(void* context, SceneManagerEvent even
     if(event.type == SceneManagerEventTypeCustom) {
         if(event.event == SubGhzCustomEventByteInputDone) {
             byte_input_open = false;
+
+            // With multiplier 0 an edited counter is taken with OFEX too, and a new button keeps the counter
+            const int32_t tmp_counter = furi_hal_subghz_get_rolling_counter_mult();
+            furi_hal_subghz_set_rolling_counter_mult(0);
+
             switch(submenu_called) {
             // edit counter
             case 1:
@@ -590,13 +595,8 @@ bool subghz_scene_signal_settings_on_event(void* context, SceneManagerEvent even
             // edit button
             case 2: {
                 subghz_block_generic_global_button_override_set(button);
-                // save counter mult to rewrite subghz signal without changing counter
-                int32_t tmp_counter = furi_hal_subghz_get_rolling_counter_mult();
-                furi_hal_subghz_set_rolling_counter_mult(0);
                 bool sent = subghz_tx_start(subghz, subghz->txrx->fff_data);
                 subghz_txrx_stop(subghz->txrx);
-                // restore counter mult
-                furi_hal_subghz_set_rolling_counter_mult(tmp_counter);
 
                 // The encoder writes the new button into fff_data, but the save-back
                 // on TX stop only runs for dynamic protocols, where a rolling counter
@@ -616,6 +616,10 @@ bool subghz_scene_signal_settings_on_event(void* context, SceneManagerEvent even
             default:
                 break;
             }
+
+            furi_hal_subghz_set_rolling_counter_mult(tmp_counter);
+            // A failed send leaves the edit pending, it must not reach another signal
+            subghz_block_generic_global_reset(NULL);
 
             scene_manager_previous_scene(subghz->scene_manager);
             return true;
