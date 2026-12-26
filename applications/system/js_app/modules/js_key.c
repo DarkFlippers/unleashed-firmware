@@ -1,5 +1,7 @@
 #include "js_key.h"
 
+#include <furi_hal_rtc.h>
+
 #define JS_KEY_WAIT_STEP_MS 50
 
 bool js_key_check(struct mjs* mjs, bool has_key) {
@@ -12,10 +14,15 @@ bool js_key_check(struct mjs* mjs, bool has_key) {
 
 void js_key_wait(struct mjs* mjs, const volatile uint32_t* events, uint32_t mask, uint32_t timeout) {
     const uint32_t start = furi_get_tick();
+    // Writing an iButton masks interrupts so long that the tick loses about half of the time.
+    // The clock is the second limit, up to two seconds late as it only counts full ones.
+    const uint32_t clock_end = timeout == FuriWaitForever ?
+                                   UINT32_MAX :
+                                   furi_hal_rtc_get_timestamp() + ROUND_UP_TO(timeout, 1000);
 
     while(!(*events & mask)) {
         const uint32_t elapsed = furi_get_tick() - start;
-        if(elapsed >= timeout) break;
+        if(elapsed >= timeout || furi_hal_rtc_get_timestamp() > clock_end) break;
         if(js_delay_with_flags(mjs, MIN(timeout - elapsed, (uint32_t)JS_KEY_WAIT_STEP_MS))) break;
     }
 }
