@@ -188,7 +188,6 @@ typedef enum {
 } PlantainPpkKeys;
 
 typedef struct {
-    FuriString* card_number_str;
     uint32_t balance;
     uint8_t trips_metro;
     uint8_t trips_ground;
@@ -253,9 +252,6 @@ static inline void extract_purse_data(
     PPKData* ticket,
     uint8_t first_ppk_ticket_offset,
     uint8_t second_ppk_ticket_offset) {
-    purse->card_number_str = furi_string_alloc();
-    plantain_cat_card_number(purse->card_number_str, data);
-
     if(data->type == MfClassicType1k) {
         uint32_t balance = 0;
         for(uint8_t i = 0; i < 4; i++)
@@ -432,12 +428,13 @@ static inline void extract_ppk_data(
     resolve_station_name(storage, ticket);
 }
 // Function to format and print plantain purse data
-static void printf_plantain_data(FuriString* parsed_data, PlantainData* purse) {
-    furi_string_printf(parsed_data, "\e#Plantain Card");
+static void
+    printf_plantain_data(FuriString* parsed_data, const MfClassicData* data, PlantainData* purse) {
+    furi_string_printf(parsed_data, "\e#Plantain Card\nNumber: ");
+    plantain_cat_card_number(parsed_data, data);
     furi_string_cat_printf(
         parsed_data,
-        "\nNumber: %s\nBalance: %ld RUB\nMetro Trips: %d\nGround Trips: %d\nLast Trip: %02d.%02d.%04d %02d:%02d",
-        furi_string_get_cstr(purse->card_number_str),
+        "\nBalance: %ld RUB\nMetro Trips: %d\nGround Trips: %d\nLast Trip: %02d.%02d.%04d %02d:%02d",
         purse->balance,
         purse->trips_metro,
         purse->trips_ground,
@@ -747,8 +744,7 @@ static bool plantain_parse(const NfcDevice* device, FuriString* parsed_data) {
         extract_purse_data(
             data, &purse, &ticket, FIRST_PPK_TICKET_OFFSET, SECOND_PPK_TICKET_OFFSET);
         // Print plantain purse data
-        printf_plantain_data(parsed_data, &purse);
-        if(purse.card_number_str) furi_string_free(purse.card_number_str);
+        printf_plantain_data(parsed_data, data, &purse);
         // Extract and print PPK ticket data if present
         if(ticket.first_ticket_marker != 0) {
             extract_ppk_data(storage, data, &ticket, 0);

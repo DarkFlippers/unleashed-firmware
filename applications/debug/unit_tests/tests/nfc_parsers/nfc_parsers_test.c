@@ -423,7 +423,7 @@ MU_TEST(nfc_parsers_test_expected_text) {
          "::::::::::::::::::::::[ Ediny ]::::::::::::::::::::::Number: 1234567891\n"
          "Use before: 31.12.2030\n"
          "Balance: 500 rub\n"},
-        // A hybrid card. Each half has the text of its own parser, and only this one claims it
+        // A hybrid card, which the parsers of its two halves leave to this one
         {NFC_PARSERS_PLUGIN_DIR "/two_cities_parser.fal",
          NFC_PARSERS_FIXTURE_DIR "/Two_cities.nfc",
          "\e#Troika\n"
@@ -437,7 +437,19 @@ MU_TEST(nfc_parsers_test_expected_text) {
          "\e#Plantain\n"
          "Number: 9643 3078 0178 2601 2642 7162 09\n"
          "Balance: 123 RUB"},
+        {NFC_PARSERS_PLUGIN_DIR "/two_cities_parser.fal",
+         NFC_PARSERS_FIXTURE_DIR "/Two_cities_no_ticket.nfc",
+         "\e#Troika\n"
+         "Number: 1234567890\n"
+         "Use before: 31.12.2030\n"
+         "\e#No ticket\n"
+         "\e#Plantain\n"
+         "Number: 9643 3078 0178 2601 2642 7162 09\n"
+         "Balance: Unknown"},
         {NFC_PARSERS_PLUGIN_DIR "/troika_parser.fal",
+         NFC_PARSERS_FIXTURE_DIR "/Two_cities.nfc",
+         NFC_PARSERS_DECLINED},
+        {NFC_PARSERS_PLUGIN_DIR "/plantain_parser.fal",
          NFC_PARSERS_FIXTURE_DIR "/Two_cities.nfc",
          NFC_PARSERS_DECLINED},
         {NFC_PARSERS_PLUGIN_DIR "/two_cities_parser.fal",

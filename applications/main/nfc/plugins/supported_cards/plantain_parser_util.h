@@ -1,42 +1,21 @@
 /**
  * @file plantain_parser_util.h
- * @brief Shared by the parsers of cards with a Plantain (Podorozhnik) purse.
+ * @brief Shared by the parsers of cards with a purse of Plantain, the Podorozhnik card.
  */
 #pragma once
 
 #include <bit_lib/bit_lib.h>
 #include <furi/core/string.h>
 #include <nfc/protocols/mf_classic/mf_classic.h>
-#include <nfc/protocols/mf_classic/mf_classic_poller_sync.h>
 
 #define PLANTAIN_PURSE_SECTOR 4
 #define PLANTAIN_PURSE_KEY_A  0xe56ac127dd45
 
-/** @brief Tell whether the purse sector of the card in the field opens with the Plantain key. */
-static inline bool plantain_purse_auth(Nfc* nfc) {
-    MfClassicKey key = {};
-    bit_lib_num_to_bytes_be(PLANTAIN_PURSE_KEY_A, sizeof(key.data), key.data);
-    return mf_classic_poller_sync_auth(
-               nfc,
-               mf_classic_get_first_block_num_of_sector(PLANTAIN_PURSE_SECTOR),
-               &key,
-               MfClassicKeyTypeA,
-               NULL) == MfClassicErrorNone;
-}
-
-/** @brief Tell whether the purse sector of a card that was read has the Plantain key. */
-static inline bool plantain_has_purse_key(const MfClassicData* data) {
-    const MfClassicSectorTrailer* sec_tr =
-        mf_classic_get_sector_trailer_by_sector(data, PLANTAIN_PURSE_SECTOR);
-    return bit_lib_bytes_to_num_be(sec_tr->key_a.data, sizeof(sec_tr->key_a.data)) ==
-           PLANTAIN_PURSE_KEY_A;
-}
-
 /**
- * @brief Append the number that is printed on the card.
+ * @brief Append the card number, or "Unknown" if the UID has neither 4 nor 7 bytes.
  *
- * It is made of the UID, and of a Luhn check digit as in PodorozhnikTransitData.kt of Metrodroid.
- * The digit is left out for a 4 byte UID, since the number of these cards is not documented.
+ * It is 9643 3078, the UID in decimal and a Luhn check digit, as in PodorozhnikTransitData.kt of
+ * Metrodroid. A 4 byte UID gets no check digit, since the number of such cards is not documented.
  *
  * @param[in,out] str string to append to.
  * @param[in] data pointer to the card data.

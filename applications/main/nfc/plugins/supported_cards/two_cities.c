@@ -41,29 +41,11 @@ static const MfClassicKeyPair two_cities_4k_keys[] = {
     {.a = 0xb27addfb64b0, .b = 0x152fd0c420a7}, {.a = 0x7259fa0197c6, .b = 0x5583698df085},
 };
 
-bool two_cities_verify(Nfc* nfc) {
-    bool verified = false;
-
-    do {
-        // A common Plantain opens with the first key, a common Troika with the second one
-        if(!plantain_purse_auth(nfc)) break;
-
-        const uint8_t block_num =
-            mf_classic_get_first_block_num_of_sector(TWO_CITIES_TROIKA_SECTOR);
-        MfClassicKey key = {};
-        bit_lib_num_to_bytes_be(
-            two_cities_4k_keys[TWO_CITIES_TROIKA_SECTOR].a, COUNT_OF(key.data), key.data);
-        MfClassicError error =
-            mf_classic_poller_sync_auth(nfc, block_num, &key, MfClassicKeyTypeA, NULL);
-        if(error != MfClassicErrorNone) {
-            FURI_LOG_D(TAG, "Failed to read block %u: %d", block_num, error);
-            break;
-        }
-
-        verified = true;
-    } while(false);
-
-    return verified;
+static bool two_cities_verify(Nfc* nfc) {
+    // A common Plantain opens with the first key, a common Troika with the second one
+    return mf_classic_parser_key_a_auth(nfc, PLANTAIN_PURSE_SECTOR, PLANTAIN_PURSE_KEY_A) &&
+           mf_classic_parser_key_a_auth(
+               nfc, TWO_CITIES_TROIKA_SECTOR, two_cities_4k_keys[TWO_CITIES_TROIKA_SECTOR].a);
 }
 
 static bool two_cities_read(Nfc* nfc, NfcDevice* device) {
@@ -121,16 +103,17 @@ static bool two_cities_parse(const NfcDevice* device, FuriString* parsed_data) {
 
     do {
         // Verify both keys, as in two_cities_verify()
-        if(!plantain_has_purse_key(data)) break;
-        const MfClassicSectorTrailer* sec_tr =
-            mf_classic_get_sector_trailer_by_sector(data, TWO_CITIES_TROIKA_SECTOR);
-        const uint64_t key =
-            bit_lib_bytes_to_num_be(sec_tr->key_a.data, COUNT_OF(sec_tr->key_a.data));
-        if(key != two_cities_4k_keys[TWO_CITIES_TROIKA_SECTOR].a) break;
+        if(!mf_classic_parser_has_key_a(data, PLANTAIN_PURSE_SECTOR, PLANTAIN_PURSE_KEY_A) ||
+           !mf_classic_parser_has_key_a(
+               data, TWO_CITIES_TROIKA_SECTOR, two_cities_4k_keys[TWO_CITIES_TROIKA_SECTOR].a))
+            break;
 
-        // The text is what counts: a card without a ticket has one, but returns false
+        // The ticket is in blocks 32 and 33. The result is ignored: it is also false for a card
+        // without a ticket, which still has a text
         FuriString* troika = furi_string_alloc();
-        mosgortrans_parse_transport_block(&data->block[32], troika);
+        if(mf_classic_parser_block_has_data(data, 33)) {
+            mosgortrans_parse_transport_block(&data->block[32], troika);
+        }
         if(furi_string_empty(troika)) furi_string_set(troika, "Unknown");
 
         furi_string_printf(
