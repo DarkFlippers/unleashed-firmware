@@ -9,7 +9,6 @@
 
 /**
  * Date and time
- * @version Available with JS feature `rtc`
  */
 export declare interface DateTime {
     /** 2000 to 2099 */
@@ -30,7 +29,6 @@ export declare interface DateTime {
 
 /**
  * @brief Returns the current date and time
- * @version Available with JS feature `rtc`
  */
 export declare function getDateTime(): DateTime;
 
@@ -38,6 +36,5 @@ export declare function getDateTime(): DateTime;
  * @brief Returns the current local time as seconds since 1970-01-01 00:00:00
  * @note This is local time, so it differs from a UTC timestamp by the time zone
  *       offset
- * @version Available with JS feature `rtc`
  */
 export declare function getTimestamp(): number;

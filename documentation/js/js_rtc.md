@@ -56,5 +56,5 @@ Returns the current local time as the number of seconds since 1970-01-01 00:00:0
 ```js
 let start = rtc.getTimestamp();
 delay(2000);
-print(rtc.getTimestamp() - start); // 2
+print(rtc.getTimestamp() - start); // 2 or 3, the clock counts whole seconds
 ```

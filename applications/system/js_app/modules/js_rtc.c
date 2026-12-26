@@ -6,8 +6,9 @@ static void js_rtc_get_timestamp(struct mjs* mjs) {
 }
 
 static void js_rtc_get_date_time(struct mjs* mjs) {
+    // The weekday stored in the RTC goes stale when the date is changed in Settings
     DateTime now;
-    furi_hal_rtc_get_datetime(&now);
+    datetime_timestamp_to_datetime(furi_hal_rtc_get_timestamp(), &now);
 
     mjs_val_t date_time = mjs_mk_object(mjs);
     JS_ASSIGN_MULTI(mjs, date_time) {
