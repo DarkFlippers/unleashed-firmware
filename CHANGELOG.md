@@ -51,6 +51,9 @@
 - NFC: **Fix the NDEF parser hanging or rebooting on some tags, show Bluetooth tags of real devices with the MAC in the right order, texts with any language code, and sectors 17 to 39 of MIFARE Classic 4K** (by @mishamyte | PR #1387 | Fixes #1386)
 - NFC: **Fix wrong balances, dates, numbers and missing line breaks in the parsers of Troika, Social Moscow, ITSO, Clipper, Plantain, SZPPK, SevPPK, SKPPK, EMV and other cards, and reads outside the data in four of them** (by @mishamyte | PR #1389 | Fixes #1388)
 - NFC: **Show the brushing time of Philips Sonicare heads, fix wrong data in the parsers of Umarsh, Zolotaya Korona and CharlieCard, and stop the Umarsh and CSC parsers from claiming other cards** (by @mishamyte | PR #1391 | Fixes #1390)
+- System: **Installing an update with the extra apps takes about 25% less time (4:42 instead of 6:14 on a SanDisk 32 GB card)** (by @mishamyte | PR #1392)
+- System: **Fix the retry after a failed SD card write losing the data on some cards** (by @mishamyte | PR #1392)
+- Settings: **Storage > Benchmark SD Card also checks the card: it writes 4 MB, reads it back and shows `OK`, `Slow mode` (the card cannot do fast writes) or an error** (by @mishamyte | PR #1392)
 - OFW: LFRFID: add `AVID` protocol for AVID encrypted pet tags (read, emulate, T5577 write)
 ## Other changes
 - System: **Expand random name generator with more words and themed pairs**
