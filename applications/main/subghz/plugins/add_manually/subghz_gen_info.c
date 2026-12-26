@@ -994,7 +994,7 @@ void subghz_scene_set_type_fill_generation_infos(GenInfo* infos_dest, SetType ty
             .type = GenPhoenixV2,
             .mod = "AM650",
             .freq = 433920000,
-            .phoenix_v2.serial = (key & 0x0FFFFFFF) | 0xB0000000,
+            .phoenix_v2.serial = (key & 0x0FFFFFF0) | 0xB0000000,
             .phoenix_v2.cnt = 0x025D};
         break;
     case SetTypeProteco:

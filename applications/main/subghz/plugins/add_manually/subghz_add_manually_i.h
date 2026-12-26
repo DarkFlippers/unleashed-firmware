@@ -22,3 +22,21 @@ bool subghz_scene_set_type_proceed(SubGhz* subghz);
 
 /** Generate the protocol from gen_info and advance to save or error. */
 bool subghz_scene_set_type_generate_protocol_from_infos(SubGhz* subghz);
+
+/** What byte input edits in place in gen_info, from the serial to the counter scene. */
+typedef enum {
+    SubGhzGenFieldSerial,
+    SubGhzGenFieldButton,
+    SubGhzGenFieldCounter,
+    SubGhzGenFieldNum,
+} SubGhzGenField;
+
+/** Turn the field big endian and open byte input on it. */
+void subghz_gen_field_enter(SubGhz* subghz, SubGhzGenField field);
+
+/** Turn the field back if its value fits in the frame. If not, byte input shows why and stays open.
+ *  Returns whether the value fits. */
+bool subghz_gen_field_save(SubGhz* subghz, SubGhzGenField field);
+
+/** Turn the field back without a check, for Back. */
+void subghz_gen_field_swap(SubGhz* subghz, SubGhzGenField field);
