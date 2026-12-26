@@ -58,6 +58,8 @@
 - SubGHz: **Refuse a serial, button or counter that does not fit in the frame in Add Manually [Advanced], instead of saving a remote with other values** (by @mishamyte | PR #1396 | Fixes #1395)
 - JS: **Add the `rtc` module, so scripts can read the current date and time** (by @mishamyte | PR #1397 | Closes #1379)
 - JS: **Add the `rfid` and `ibutton` modules, so scripts can read, write, emulate and save RFID tags and iButton keys** (by @mishamyte | PR #1399 | Closes #906)
+- JS: **Fix reboots when infrared is sent while PWM runs on pin PA7, and when `pwmStop()` is called without a running PWM** (by @mishamyte | PR #1399)
+- iButton: **Fix a key reported as saved when the SD card is full** (by @mishamyte | PR #1399)
 - OFW: LFRFID: add `AVID` protocol for AVID encrypted pet tags (read, emulate, T5577 write)
 ## Other changes
 - System: **Expand random name generator with more words and themed pairs**
