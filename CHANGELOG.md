@@ -56,6 +56,7 @@
 - System: **Fix the retry after a failed SD card write losing the data on some cards** (by @mishamyte | PR #1392)
 - Settings: **Storage > Benchmark SD Card also checks the card: it writes 4 MB, reads it back and shows `OK`, `Slow mode` (the card cannot do fast writes) or an error** (by @mishamyte | PR #1392)
 - SubGHz: **Refuse a serial, button or counter that does not fit in the frame in Add Manually [Advanced], instead of saving a remote with other values** (by @mishamyte | PR #1396 | Fixes #1395)
+- JS: **Add the `rtc` module, so scripts can read the current date and time** (by @mishamyte | PR #1397 | Closes #1379)
 - OFW: LFRFID: add `AVID` protocol for AVID encrypted pet tags (read, emulate, T5577 write)
 ## Other changes
 - System: **Expand random name generator with more words and themed pairs**
