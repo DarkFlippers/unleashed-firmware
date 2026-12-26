@@ -42,15 +42,15 @@ export declare interface Card {
  * - `Mifare Classic`: the UID and all blocks that the keys open
  * - `NTAG/Ultralight`: the UID and all pages that can be read without a password
  *   or key
- * - `FeliCa`: the ID and all blocks that can be read without a key
+ * - `FeliCa`: the IDm and all blocks that can be read without a key
  * - `ISO14443-4A`: only the UID, for example of a MIFARE DESFire or a bank card
  * - `ISO14443-3A`: only the UID, all other cards of this type
  *
  * Cards of other types, such as ISO15693, are not found.
  * @param timeout Timeout in milliseconds. Waits forever if not specified. It includes the
- *                time for reading: use at least 1000. Tags with a password take longer,
- *                MIFARE Classic cards several seconds if they have many blocks or the keys
- *                do not match
+ *                time for reading: use at least 1000. Tags with many pages, a password or
+ *                a key take longer, MIFARE Classic cards several seconds if they have many
+ *                blocks or the keys do not match
  * @param keys MIFARE Classic keys, strings of 12 hex digits. All sectors are tried with
  *             every key. By default, these are `FFFFFFFFFFFF`, `A0A1A2A3A4A5` and
  *             `D3F7D3F7D3F7`. Pass an empty array to only read the UID
@@ -64,9 +64,10 @@ export declare function read(timeout?: number, keys?: string[]): Card | undefine
  * @brief Returns the data of one block or page of the held card
  * @param number Number of the block or page, from 0 to `blocks - 1`
  * @returns The 16 bytes of a MIFARE Classic block, or the 4 bytes of an NTAG or MIFARE
- *          Ultralight page. `undefined` if the card has no such block or it needs another
- *          key or a password. In the last block of a MIFARE Classic sector, a key that was
- *          not found is shown as zeros.
+ *          Ultralight page. `undefined` if the card has no such block or it could not be
+ *          read, for example without the right key or password. Always `undefined` for all
+ *          other cards, also FeliCa. In the last block of a MIFARE Classic sector, a key
+ *          that was not found is shown as zeros.
  *          Compare the result with `undefined`: `if (block)` does not work, as an
  *          ArrayBuffer counts as false
  */
@@ -84,9 +85,9 @@ export declare function getBlock(number: number): ArrayBuffer | undefined;
  *
  * Emulation goes on until `stop` is called or the script ends. Until then, the other
  * functions except `getBlock` throw an error. So do using `rfid`, `ibutton` and `spi`,
- * sending with `infrared`, starting PWM on pin PA7, setting up `subghz` and loading `vgm`:
- * they need the same hardware. While an ISO15693 or SLIX card is emulated, the Flipper
- * plays no sounds.
+ * sending with `infrared`, starting PWM on pin PA7, using an interrupt on pin PB2, setting
+ * up `subghz` and loading `vgm`: they need the same hardware. While an ISO15693 or SLIX
+ * card is emulated, the Flipper plays no sounds.
  */
 export declare function emulate(): void;
 

@@ -150,9 +150,8 @@ static NfcCommand js_nfc_mf_classic_callback(NfcGenericEvent event, void* contex
     JsNfc* nfc = context;
     const MfClassicPollerEvent* mfc_event = event.event_data;
 
-    if(mfc_event->type == MfClassicPollerEventTypeCardDetected) {
+    if(mfc_event->type == MfClassicPollerEventTypeRequestMode) {
         nfc->events |= JS_NFC_READ_ANSWERED;
-    } else if(mfc_event->type == MfClassicPollerEventTypeRequestMode) {
         mfc_event->data->poller_mode.mode = MfClassicPollerModeRead;
         nfc->keys_tried = 0;
     } else if(mfc_event->type == MfClassicPollerEventTypeRequestReadSector) {
@@ -200,9 +199,12 @@ static bool js_nfc_check_pages_read(JsNfc* nfc) {
     const MfUltralightData* data = nfc_poller_get_data(nfc->poller);
     const size_t last_pages_read = nfc->pages_read;
     nfc->pages_read = data->pages_read;
-    // Without a password, only the two pages that hold it can be missing
-    const size_t missing = data->pages_total - data->pages_read;
-    return missing == 0 || missing == 2 || data->pages_read == last_pages_read;
+    if(data->pages_read == data->pages_total || data->pages_read == last_pages_read) return true;
+
+    // If no page is protected, only the two that hold the password are missing
+    MfUltralightConfigPages* config = NULL;
+    return data->pages_read == data->pages_total - 2 &&
+           mf_ultralight_get_config_page(data, &config) && config->auth0 != data->pages_read;
 }
 
 static bool js_nfc_read_card(struct mjs* mjs, JsNfc* nfc, NfcProtocol protocol, uint32_t timeout) {
@@ -229,15 +231,14 @@ static bool js_nfc_read_card(struct mjs* mjs, JsNfc* nfc, NfcProtocol protocol, 
     nfc_poller_stop(nfc->poller);
 
     bool done = nfc->events & JS_NFC_READ_DONE;
-    if(done && protocol == NfcProtocolMfUltralight) done = js_nfc_check_pages_read(nfc);
+    if(done && protocol == NfcProtocolMfUltralight) {
+        done = js_nfc_check_pages_read(nfc);
+    } else if(done && protocol == NfcProtocolFelica) {
+        // The poller also reports success if the card was taken away halfway
+        done = js_nfc_is_present(nfc->nfc, protocol);
+    }
     if(done) nfc_device_set_data(nfc->card, protocol, nfc_poller_get_data(nfc->poller));
     nfc_poller_free(nfc->poller);
-
-    // The FeliCa poller also reports success if the card was taken away halfway
-    if(done && protocol == NfcProtocolFelica && !js_nfc_is_present(nfc->nfc, protocol)) {
-        nfc_device_clear(nfc->card);
-        done = false;
-    }
     return done;
 }
 

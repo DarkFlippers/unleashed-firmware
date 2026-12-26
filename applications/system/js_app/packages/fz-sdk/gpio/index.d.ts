@@ -73,8 +73,9 @@ export interface Pin {
      * Returns an `event_loop` event that can be used to listen to interrupts,
      * as configured by `init`
      *
-     * An interrupt on pin PB2 uses the same line as the `nfc` and `vgm` modules. A
-     * script cannot use both.
+     * Pin PB2 uses the same interrupt line as `nfc` and `vgm`. Once it is configured
+     * with `inMode: "interrupt"` or `"event"`, `nfc` cannot read or emulate and `vgm`
+     * cannot be loaded until the script ends.
      * @version Added in JS SDK 0.1
      */
     interrupt(): Contract;
