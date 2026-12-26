@@ -81,6 +81,12 @@ FuriStatus furi_hal_sd_info(FuriHalSdInfo* info);
  */
 FuriStatus furi_hal_sd_get_card_state(void);
 
+/**
+ * @brief Check if multi-block writes (CMD25) are enabled
+ * @return true after furi_hal_sd_init(), false once such a write has failed
+ */
+bool furi_hal_sd_is_multi_write_enabled(void);
+
 #ifdef __cplusplus
 }
 #endif
