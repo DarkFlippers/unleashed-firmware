@@ -11,9 +11,8 @@ void subghz_scene_set_counter_byte_input_callback(void* context) {
     view_dispatcher_send_custom_event(subghz->view_dispatcher, SubGhzCustomEventByteInputDone);
 }
 
-void subghz_scene_set_counter_on_enter(void* context) {
-    SubGhz* subghz = context;
-
+// Byte input edits the counter in place, big endian. Call on enter, and again on Save and on Back
+static uint8_t* subghz_scene_set_counter_swap(SubGhz* subghz, uint8_t* size) {
     uint8_t* byte_ptr = NULL;
     uint8_t byte_count = 0;
 
@@ -107,6 +106,16 @@ void subghz_scene_set_counter_on_enter(void* context) {
         *((uint32_t*)byte_ptr) = __bswap32(*((uint32_t*)byte_ptr)); // Convert
     }
 
+    if(size) *size = byte_count;
+    return byte_ptr;
+}
+
+void subghz_scene_set_counter_on_enter(void* context) {
+    SubGhz* subghz = context;
+
+    uint8_t byte_count = 0;
+    uint8_t* byte_ptr = subghz_scene_set_counter_swap(subghz, &byte_count);
+
     // Setup view
     ByteInput* byte_input = subghz->byte_input;
     byte_input_set_header_text(byte_input, "Enter COUNTER in hex");
@@ -126,73 +135,11 @@ bool subghz_scene_set_counter_on_event(void* context, SceneManagerEvent event) {
     bool consumed = false;
     bool generated_protocol = false;
 
-    if(event.type == SceneManagerEventTypeCustom) {
+    if(event.type == SceneManagerEventTypeBack) {
+        subghz_scene_set_counter_swap(subghz, NULL);
+    } else if(event.type == SceneManagerEventTypeCustom) {
         if(event.event == SubGhzCustomEventByteInputDone) {
-            // Swap bytes
-            switch(subghz->gen_info->type) {
-            case GenFaacSLH:
-                subghz->gen_info->faac_slh.cnt = __bswap32(subghz->gen_info->faac_slh.cnt);
-                break;
-            case GenKeeloq:
-                subghz->gen_info->keeloq.cnt = __bswap16(subghz->gen_info->keeloq.cnt);
-                break;
-            case GenCameAtomo:
-                subghz->gen_info->came_atomo.cnt = __bswap16(subghz->gen_info->came_atomo.cnt);
-                break;
-            case GenKeeloqSeed:
-                subghz->gen_info->keeloq_seed.cnt = __bswap16(subghz->gen_info->keeloq_seed.cnt);
-                break;
-            case GenAlutechAt4n:
-                subghz->gen_info->alutech_at_4n.cnt =
-                    __bswap16(subghz->gen_info->alutech_at_4n.cnt);
-                break;
-            case GenSomfyTelis:
-                subghz->gen_info->somfy_telis.cnt = __bswap16(subghz->gen_info->somfy_telis.cnt);
-                break;
-            case GenSomfyKeytis:
-                subghz->gen_info->somfy_keytis.cnt = __bswap16(subghz->gen_info->somfy_keytis.cnt);
-                break;
-            case GenKingGatesStylo4k:
-                subghz->gen_info->kinggates_stylo_4k.cnt =
-                    __bswap16(subghz->gen_info->kinggates_stylo_4k.cnt);
-                break;
-            case GenBenincaARC:
-                subghz->gen_info->beninca_arc.cnt = __bswap32(subghz->gen_info->beninca_arc.cnt);
-                break;
-            case GenJarolift:
-                subghz->gen_info->jarolift.cnt = __bswap16(subghz->gen_info->jarolift.cnt);
-                break;
-            case GenDitecGOL4:
-                subghz->gen_info->ditec_gol4.cnt = __bswap16(subghz->gen_info->ditec_gol4.cnt);
-                break;
-            case GenNiceFlorS:
-                subghz->gen_info->nice_flor_s.cnt = __bswap16(subghz->gen_info->nice_flor_s.cnt);
-                break;
-            case GenSecPlus2:
-                subghz->gen_info->sec_plus_2.cnt = __bswap32(subghz->gen_info->sec_plus_2.cnt);
-                break;
-            case GenPhoenixV2:
-                subghz->gen_info->phoenix_v2.cnt = __bswap16(subghz->gen_info->phoenix_v2.cnt);
-                break;
-            case GenPrastel:
-                subghz->gen_info->prastel.cnt = __bswap16(subghz->gen_info->prastel.cnt);
-                break;
-            case GenBelKorn:
-                subghz->gen_info->belkorn.cnt = __bswap16(subghz->gen_info->belkorn.cnt);
-                break;
-            case GenPPA:
-                subghz->gen_info->ppa.cnt = __bswap16(subghz->gen_info->ppa.cnt);
-                break;
-            case GenAERF:
-                subghz->gen_info->aerf.cnt = __bswap16(subghz->gen_info->aerf.cnt);
-                break;
-                // Not needed for these types
-            case GenData:
-            case GenSecPlus1:
-            default:
-                furi_crash("Not implemented");
-                break;
-            }
+            subghz_scene_set_counter_swap(subghz, NULL);
 
             switch(subghz->gen_info->type) {
             case GenFaacSLH:
