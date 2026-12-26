@@ -58,14 +58,6 @@ bool csc_parse(const NfcDevice* device, FuriString* parsed_data) {
         const uint8_t card_lives_block_num = 9;
         const uint8_t refill_sign_block_num = 13;
 
-        // no key check at all here, so this runs against every 1K card, and the balance guard
-        // above covers only blocks 4 and 8. an all-zero block 2 satisfies the XOR checksum
-        // below and prints as a zero top-up
-        if(!mf_classic_parser_block_has_data(data, refill_block_num)) {
-            FURI_LOG_D(TAG, "Block %u holds no data", refill_block_num);
-            break;
-        }
-
         // the signature does not just fill a field: it picks the New Card branch, which also
         // skips the checksum, so a used card whose sector 3 was missed would read as new. a
         // genuinely blank signature still passes, since a block that was read counts as data
@@ -97,6 +89,12 @@ bool csc_parse(const NfcDevice* device, FuriString* parsed_data) {
             card_lives_str, sizeof(card_lives_str), lives_read ? "%lu" : "Unknown", card_lives);
 
         uint32_t refill_times = bit_lib_bytes_to_num_le(refill_times_block_start_ptr, 2);
+        // no key is checked, so this runs against every 1K card, and a block of zeros or of FF
+        // passes the checksum. a new card already has one refill
+        if(refill_times == 0 || refill_times == 0xFFFF) {
+            FURI_LOG_D(TAG, "Not a refill count: %lu", refill_times);
+            break;
+        }
         // This is zero when you buy the card. but after refilling it, the refilling machine will leave a non-zero signature here
         uint64_t refill_sign = bit_lib_bytes_to_num_le(refill_sign_block_start_ptr, 8);
 

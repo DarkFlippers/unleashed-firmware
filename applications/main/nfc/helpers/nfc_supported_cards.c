@@ -174,6 +174,7 @@ void nfc_supported_cards_load_cache(NfcSupportedCards* instance) {
             break;
 
         instance->load_context = nfc_supported_cards_load_context_alloc();
+        size_t generic_start = 0;
 
         while(true) {
             const ElfApiInterface* api_interface =
@@ -194,7 +195,13 @@ void nfc_supported_cards_load_cache(NfcSupportedCards* instance) {
             if(plugin->parse) {
                 plugin_cache.feature |= NfcSupportedCardsPluginFeatureHasParse;
             }
-            NfcSupportedCardsPluginCache_push_back(instance->plugins_cache_arr, plugin_cache);
+            // The first parser to claim a card wins, so the generic ones go last
+            if(plugin->is_generic) {
+                NfcSupportedCardsPluginCache_push_back(instance->plugins_cache_arr, plugin_cache);
+            } else {
+                NfcSupportedCardsPluginCache_push_at(
+                    instance->plugins_cache_arr, generic_start++, plugin_cache);
+            }
         }
 
         nfc_supported_cards_load_context_free(instance->load_context);

@@ -837,9 +837,8 @@ static CounterSector counter_sector_parse(const MfClassicData* data) {
     // (0x50 counter lower -> sector 2 active, 0x60 counter lower -> 3 active)
     // per DEFCON31 researcher's findings
 
-    // the counters are in sector 1, which the sector 3 key check in parse does not cover; an
-    // empty block leaves the tie-break below to pick sector 2 from two zeros, and n_uses to
-    // underflow to 65535
+    // the counters are in sector 1, which the sector 3 key check in parse does not cover, and
+    // two empty blocks would make the tie-break below pick sector 2
     const uint8_t counter_block = mf_classic_get_first_block_num_of_sector(1) + 1;
     if(!mf_classic_parser_block_has_data(data, counter_block) ||
        !mf_classic_parser_block_has_data(data, counter_block + 1)) {
@@ -851,7 +850,8 @@ static CounterSector counter_sector_parse(const MfClassicData* data) {
 
     const bool is_sec2_active = n_uses1 <= n_uses2;
     const uint8_t active_sector = is_sec2_active ? 2 : 3;
-    const uint16_t n_uses = (is_sec2_active ? n_uses1 : n_uses2) - 1;
+    const uint16_t counter = MIN(n_uses1, n_uses2);
+    const uint16_t n_uses = counter ? counter - 1 : 0;
 
     return (
         CounterSector){.n_uses = n_uses, .active_balance_sector = active_sector, .valid = true};
@@ -1110,7 +1110,11 @@ void transaction_format_cat(FuriString* out, Transaction transaction) {
 
 void transactions_format_cat(FuriString* out, Transaction* transactions) {
     furi_string_cat_printf(out, "\nTransactions:");
+    // the newest is first, so without a date there are none at all
+    if(dt_eq(transactions[0].date, CHARLIE_EPOCH)) furi_string_cat(out, " None");
     for(size_t i = 0; i < CHARLIE_N_TRANSACTION_HISTORY; i++) {
+        // a place that was not used yet
+        if(dt_eq(transactions[i].date, CHARLIE_EPOCH)) continue;
         furi_string_cat_printf(out, "\n");
         transaction_format_cat(out, transactions[i]);
         furi_string_cat_printf(out, "\n");

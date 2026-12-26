@@ -1154,6 +1154,9 @@ static const NfcSupportedCardsPlugin ndef_plugin = {
 #if NDEF_PROTO == NDEF_PROTO_UL
     .parse = ndef_ul_parse,
     .protocol = NfcProtocolMfUltralight,
+    // A Sonicare head has an NDEF link too. Not for the other protocols: each parser that runs
+    // first is loaded from the SD card, and MIFARE Classic has many
+    .is_generic = true,
 #elif NDEF_PROTO == NDEF_PROTO_MFC
     .parse = ndef_mfc_parse,
     .protocol = NfcProtocolMfClassic,
