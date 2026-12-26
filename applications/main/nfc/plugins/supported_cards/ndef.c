@@ -133,9 +133,13 @@ static const char* ndef_uri_prepends[] = {
 // SmartPoster records nest NDEF messages, cap the recursion to bound stack usage
 #define NDEF_SMART_POSTER_MAX_DEPTH (8)
 
+// Records can print many times their size. Enough for an 8 KB tag that holds one text.
+#define NDEF_OUTPUT_MAX (9 * 1024)
+
 // Shared context and state, read above
 typedef struct {
     FuriString* output;
+    bool output_cut;
     uint8_t smart_poster_depth;
 #if NDEF_PROTO == NDEF_PROTO_RAW
     struct {
@@ -274,7 +278,22 @@ static bool is_text(const uint8_t* buf, size_t len) {
     return true;
 }
 
+static bool ndef_output_full(Ndef* ndef) {
+    if(furi_string_size(ndef->output) < NDEF_OUTPUT_MAX) return false;
+    if(!ndef->output_cut) {
+        ndef->output_cut = true;
+        furi_string_cat(ndef->output, "\n[Too long, cut here]\n");
+    }
+    return true;
+}
+
+static void ndef_push_char(Ndef* ndef, char c) {
+    // The screen would end at a \0, without the records that follow
+    if(c != '\0') furi_string_push_back(ndef->output, c);
+}
+
 static bool ndef_dump(Ndef* ndef, const char* prefix, size_t pos, size_t len, bool force_hex) {
+    if(ndef_output_full(ndef)) return true;
     if(prefix) furi_string_cat_printf(ndef->output, "%s: ", prefix);
     // We don't have direct access to memory chunks due to different card layouts
     // Making a temporary buffer is wasteful of RAM and we can't afford this
@@ -283,6 +302,7 @@ static bool ndef_dump(Ndef* ndef, const char* prefix, size_t pos, size_t len, bo
         // If we find a non-printable character along the way, reset string to prev state and re-do as hex
         size_t string_prev = furi_string_size(ndef->output);
         for(size_t i = 0; i < len; i++) {
+            if(ndef_output_full(ndef)) return true;
             char c;
             if(!ndef_get(ndef, pos + i, 1, &c)) return false;
             if(!is_printable(c) && !(c == '\0' && i == len - 1)) {
@@ -290,7 +310,7 @@ static bool ndef_dump(Ndef* ndef, const char* prefix, size_t pos, size_t len, bo
                 force_hex = true;
                 break;
             }
-            furi_string_push_back(ndef->output, c);
+            ndef_push_char(ndef, c);
         }
     }
     if(!force_hex) {
@@ -298,6 +318,7 @@ static bool ndef_dump(Ndef* ndef, const char* prefix, size_t pos, size_t len, bo
     } else {
         uint8_t buf[4];
         for(size_t i = 0; i < len; i += sizeof(buf)) {
+            if(ndef_output_full(ndef)) return true;
             uint8_t buf_len = MIN(sizeof(buf), len - i);
             if(!ndef_get(ndef, pos + i, buf_len, &buf)) return false;
             pretty_format_bytes_hex_canonical(
@@ -310,6 +331,7 @@ static bool ndef_dump(Ndef* ndef, const char* prefix, size_t pos, size_t len, bo
 
 static void
     ndef_print(Ndef* ndef, const char* prefix, const void* buf, size_t len, bool force_hex) {
+    if(ndef_output_full(ndef)) return;
     if(prefix) furi_string_cat_printf(ndef->output, "%s: ", prefix);
     if(!force_hex && is_text(buf, len)) {
         furi_string_cat_printf(ndef->output, "%.*s", len, (const char*)buf);
@@ -380,11 +402,12 @@ static bool ndef_parse_uri(Ndef* ndef, size_t pos, size_t len) {
 
     // Print URI one char at a time and perform URL decode
     while(len) {
+        if(ndef_output_full(ndef)) return true;
         char c;
         if(!ndef_get(ndef, pos++, 1, &c)) return false;
         len--;
         if(c != '%' || len < 2) { // Not encoded, or not enough remaining text for encoded char
-            furi_string_push_back(ndef->output, c);
+            ndef_push_char(ndef, c);
             continue;
         }
         char enc[2];
@@ -399,7 +422,7 @@ static bool ndef_parse_uri(Ndef* ndef, size_t pos, size_t len) {
             len -= 2;
             c = url_decode_char(enc);
         }
-        furi_string_push_back(ndef->output, c);
+        ndef_push_char(ndef, c);
     }
 
     return true;
@@ -407,14 +430,22 @@ static bool ndef_parse_uri(Ndef* ndef, size_t pos, size_t len) {
 
 static bool ndef_parse_text(Ndef* ndef, size_t pos, size_t len) {
     furi_string_cat(ndef->output, "Text\n");
-    if(!ndef_dump(ndef, NULL, pos + 3, len - 3, false)) return false;
-    return true;
+    // The low 6 bits of the first byte are the length of the language code that follows it
+    uint8_t status;
+    if(!ndef_get(ndef, pos, 1, &status)) return false;
+    const size_t text_offset = 1 + (status & 0x3F);
+    if(text_offset > len) return false;
+    return ndef_dump(ndef, NULL, pos + text_offset, len - text_offset, false);
 }
 
 static bool ndef_parse_bt(Ndef* ndef, size_t pos, size_t len) {
     furi_string_cat(ndef->output, "BT MAC\n");
-    if(len != 8) return false;
-    if(!ndef_dump(ndef, NULL, pos + 2, len - 2, true)) return false;
+    // 2 bytes of length, the MAC with its last byte first, then optional data like the device name
+    uint8_t mac[6];
+    if(len < 2 + sizeof(mac) || !ndef_get(ndef, pos + 2, sizeof(mac), mac)) return false;
+    for(size_t i = sizeof(mac); i > 0; i--) {
+        furi_string_cat_printf(ndef->output, "%02X%s", mac[i - 1], i > 1 ? ":" : "\n");
+    }
     return true;
 }
 
@@ -432,7 +463,7 @@ static bool ndef_parse_vcard(Ndef* ndef, size_t pos, size_t len) {
     static const char* const end_tag = "END:VCARD";
     static const uint8_t end_len = strlen(end_tag);
     char tmp[13] = {0}; // Enough for BEGIN:VCARD\r\n
-    uint8_t skip = 0;
+    size_t skip = 0;
 
     // Skip BEGIN tag
     if(len >= sizeof(tmp)) {
@@ -676,6 +707,8 @@ bool ndef_parse_message(Ndef* ndef, size_t pos, size_t len, size_t message_num, 
     size_t record_num = 0;
     bool last_record = false;
     while(pos < end) {
+        if(ndef_output_full(ndef)) return true;
+
         // Flags and TNF
         NdefFlagsTnf flags_tnf;
         if(!ndef_get(ndef, pos++, 1, &flags_tnf)) return false;
@@ -716,6 +749,9 @@ bool ndef_parse_message(Ndef* ndef, size_t pos, size_t len, size_t message_num, 
             if(!ndef_get(ndef, pos++, 1, &id_len)) return false;
         }
 
+        // A 4 byte length can wrap pos back to a record that was already parsed, without end
+        if((uint64_t)pos + type_len + id_len + payload_len > end) return false;
+
         // Payload Type
         char type_buf[32]; // Longest type supported in ndef_parse_record() is 32 chars excl terminator
         char* type = type_buf;
@@ -751,7 +787,8 @@ bool ndef_parse_message(Ndef* ndef, size_t pos, size_t len, size_t message_num, 
         furi_string_cat(ndef->output, "\n\n");
     }
 
-    if(record_num == 0) {
+    // An empty message has no record that would check the limit
+    if(record_num == 0 && !ndef_output_full(ndef)) {
         if(smart_poster) {
             furi_string_cat(ndef->output, "\e*> SP: Empty\n\n");
         } else {
@@ -933,7 +970,8 @@ static bool ndef_mfc_parse(const NfcDevice* device, FuriString* parsed_data) {
         for(uint8_t aid_index = 0; aid_index < mads[mad].aid_count; aid_index++) {
             const uint8_t* aid = &data->block[block].data[2 + aid_index * AID_SIZE];
             if(memcmp(aid, ndef_aid, AID_SIZE) == 0) {
-                sectors_with_ndef[aid_index + 1] = true;
+                // A MAD describes the sectors after its own
+                sectors_with_ndef[sector + 1 + aid_index] = true;
             }
         }
     }
@@ -968,7 +1006,7 @@ static bool ndef_mfc_parse(const NfcDevice* device, FuriString* parsed_data) {
     };
     size_t total_parsed = 0;
 
-    for(size_t sector = 0; sector < sector_count; sector++) {
+    for(size_t sector = 0; sector < sector_count && !ndef.output_cut; sector++) {
         if(!sectors_with_ndef[sector]) continue;
         FURI_LOG_D(TAG, "sector: %d", sector);
         size_t string_prev = furi_string_size(parsed_data);
@@ -994,6 +1032,7 @@ static bool ndef_mfc_parse(const NfcDevice* device, FuriString* parsed_data) {
             furi_string_cat(parsed_data, "\n");
         } else {
             furi_string_left(parsed_data, string_prev);
+            ndef.output_cut = false;
         }
     }
 
