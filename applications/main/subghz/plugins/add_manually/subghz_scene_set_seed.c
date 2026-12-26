@@ -11,14 +11,16 @@ void subghz_scene_set_seed_byte_input_callback(void* context) {
     view_dispatcher_send_custom_event(subghz->view_dispatcher, SubGhzCustomEventByteInputDone);
 }
 
-void subghz_scene_set_seed_on_enter(void* context) {
-    SubGhz* subghz = context;
+/* The scene state is which of a type's values is being asked for; only O-Code with
+ * a certificate has a second one. */
+static bool subghz_scene_set_seed_is_second(SubGhz* subghz) {
+    return scene_manager_get_scene_state(subghz->scene_manager, SubGhzSceneSetSeed);
+}
 
+// Byte input edits the value in place, big endian. Call on enter, and again on Save and on Back
+static uint8_t* subghz_scene_set_seed_swap(SubGhz* subghz, uint8_t* size) {
     uint8_t* byte_ptr = NULL;
     uint8_t byte_count = 0;
-    /* The scene state is which of a type's values is being asked for; only O-Code with
-     * a certificate has a second one. */
-    const bool second = scene_manager_get_scene_state(subghz->scene_manager, SubGhzSceneSetSeed);
     bool swap = true;
 
     switch(subghz->gen_info->type) {
@@ -32,7 +34,7 @@ void subghz_scene_set_seed_on_enter(void* context) {
         break;
     case GenNiceFlorS:
         // Nice O-Code only - plain Flor-S and Nice One never reach this scene
-        if(second) {
+        if(subghz_scene_set_seed_is_second(subghz)) {
             // already a byte array, so it needs no reordering either way
             byte_ptr = subghz->gen_info->nice_flor_s.cert;
             byte_count = sizeof(subghz->gen_info->nice_flor_s.cert);
@@ -80,6 +82,16 @@ void subghz_scene_set_seed_on_enter(void* context) {
         }
     }
 
+    if(size) *size = byte_count;
+    return byte_ptr;
+}
+
+void subghz_scene_set_seed_on_enter(void* context) {
+    SubGhz* subghz = context;
+
+    uint8_t byte_count = 0;
+    uint8_t* byte_ptr = subghz_scene_set_seed_swap(subghz, &byte_count);
+
     // Setup view
     ByteInput* byte_input = subghz->byte_input;
     // Monarch, Phantom/Hiland, FAAC_FIX, Dea_Mio and Stilmatic reuse seed for their hop
@@ -88,7 +100,7 @@ void subghz_scene_set_seed_on_enter(void* context) {
     if(subghz->gen_info->type == GenAERF) {
         header = "Enter ID byte in hex";
     } else if(subghz->gen_info->type == GenNiceFlorS) {
-        header = second ? "Enter CERT in hex" : "Enter IC in hex";
+        header = subghz_scene_set_seed_is_second(subghz) ? "Enter CERT in hex" : "Enter IC in hex";
     } else if(
         (subghz->gen_info->type == GenKeeloqSeed) &&
         ((strcmp(subghz->gen_info->keeloq_seed.manuf, "Monarch") == 0) ||
@@ -108,11 +120,14 @@ bool subghz_scene_set_seed_on_event(void* context, SceneManagerEvent event) {
     SubGhz* subghz = context;
     bool consumed = false;
     bool generated_protocol = false;
-    if(event.type == SceneManagerEventTypeCustom) {
+    if(event.type == SceneManagerEventTypeBack) {
+        subghz_scene_set_seed_swap(subghz, NULL);
+    } else if(event.type == SceneManagerEventTypeCustom) {
         if(event.event == SubGhzCustomEventByteInputDone) {
+            subghz_scene_set_seed_swap(subghz, NULL);
+
             switch(subghz->gen_info->type) {
             case GenFaacSLH:
-                subghz->gen_info->faac_slh.seed = __bswap32(subghz->gen_info->faac_slh.seed);
                 generated_protocol = subghz_txrx_gen_faac_slh_protocol(
                     subghz->txrx,
                     subghz->gen_info->mod,
@@ -124,7 +139,6 @@ bool subghz_scene_set_seed_on_event(void* context, SceneManagerEvent event) {
                     subghz->gen_info->faac_slh.manuf);
                 break;
             case GenKeeloqSeed:
-                subghz->gen_info->keeloq_seed.seed = __bswap32(subghz->gen_info->keeloq_seed.seed);
                 generated_protocol = subghz_txrx_gen_keeloq_seed_protocol(
                     subghz->txrx,
                     subghz->gen_info->mod,
@@ -136,16 +150,13 @@ bool subghz_scene_set_seed_on_event(void* context, SceneManagerEvent event) {
                     subghz->gen_info->keeloq_seed.manuf);
                 break;
             case GenNiceFlorS:
-                if(!scene_manager_get_scene_state(subghz->scene_manager, SubGhzSceneSetSeed)) {
-                    subghz->gen_info->nice_flor_s.ic = __bswap16(subghz->gen_info->nice_flor_s.ic);
-                    if(subghz->gen_info->nice_flor_s.cert_wanted) {
-                        /* Ask for the certificate on the same view rather than pushing
-                         * the scene again, so Back still leaves in one step. */
-                        scene_manager_set_scene_state(
-                            subghz->scene_manager, SubGhzSceneSetSeed, 1);
-                        subghz_scene_set_seed_on_enter(subghz);
-                        return true;
-                    }
+                if(!subghz_scene_set_seed_is_second(subghz) &&
+                   subghz->gen_info->nice_flor_s.cert_wanted) {
+                    /* Ask for the certificate on the same view rather than pushing
+                     * the scene again, so Back still leaves in one step. */
+                    scene_manager_set_scene_state(subghz->scene_manager, SubGhzSceneSetSeed, 1);
+                    subghz_scene_set_seed_on_enter(subghz);
+                    return true;
                 }
                 generated_protocol = subghz_txrx_gen_nice_flor_s_protocol(
                     subghz->txrx,
