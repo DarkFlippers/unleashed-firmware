@@ -138,8 +138,8 @@ MfUltralightError mf_ultralight_poller_authenticate_aes(
     MfUltralightAesKeyType key_type);
 
 // UL-AES exposes a 48-byte (secp192r1) originality signature via READ_SIG, read unauthenticated
-// before the AES auth flow, and again after it when Random ID is on. Best-effort: a card without one
-// is not a read failure. `signature` (48 bytes) is filled only on success.
+// before the AES auth flow, and again after it when Random ID is on. An error must not fail the whole
+// read: a card may have no signature. `signature` (48 bytes) is filled only on success.
 MfUltralightError
     mf_ultralight_poller_read_signature_aes(MfUltralightPoller* instance, uint8_t* signature);
 

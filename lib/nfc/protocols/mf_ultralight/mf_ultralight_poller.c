@@ -319,6 +319,8 @@ static NfcCommand mf_ultralight_poller_handler_read_signature(MfUltralightPoller
         instance->data->aes_signature_present = (error == MfUltralightErrorNone);
         if(error != MfUltralightErrorNone) {
             FURI_LOG_D(TAG, "UL-AES signature read error %d (ignored)", error);
+            // The error unselected the card: select it again for the authentication
+            iso14443_3a_poller_halt(instance->iso14443_3a_poller);
         }
         instance->error = MfUltralightErrorNone;
         instance->state = MfUltralightPollerStateAuthAes;
@@ -700,13 +702,20 @@ static NfcCommand mf_ultralight_poller_handler_read_pages(MfUltralightPoller* in
             instance->data->pages_read = instance->pages_read;
         }
 
-        // Random ID hides the signature until an authentication: the first read got zeros. A
-        // protected page ends the session, so read it again before the other pages.
-        if(start_page == 0 && instance->data->type == MfUltralightTypeUltralightAES &&
+        // Random ID hides the signature until an authentication: the first read got zeros. Read it
+        // again after page 0, which settles plain or CMAC, and before a protected page ends the session.
+        if(start_page == 0 && instance->data->aes_signature_present &&
            instance->data->iso14443_3a_data->uid_len == 4 && instance->auth_context.auth_success &&
-           mf_ultralight_poller_read_signature_aes(instance, instance->data->aes_signature) ==
+           mf_ultralight_poller_read_signature_aes(instance, instance->data->aes_signature) !=
                MfUltralightErrorNone) {
-            instance->data->aes_signature_present = true;
+            // The error ended the session, but the other pages still need it
+            FURI_LOG_W(TAG, "UL-AES signature read after auth failed");
+            iso14443_3a_poller_halt(instance->iso14443_3a_poller);
+            iso14443_3a_poller_activate(instance->iso14443_3a_poller, NULL);
+            mf_ultralight_poller_authenticate_aes(
+                instance,
+                instance->auth_context.aes_key.data,
+                instance->auth_context.aes_key_type);
         }
 
         if(instance->pages_read == instance->pages_total) {
@@ -843,9 +852,9 @@ static NfcCommand mf_ultralight_poller_handler_read_success(MfUltralightPoller* 
     // 0x30-0x33 here (after every read, so even a partial read keeps the key) for display/save, in
     // the card's key-page byte order (memory[i] = key[15-i]) so the dump matches real tag memory and
     // writes back verbatim (datasheet 8.6.3 example / PM3 SwapEndian16). Gated on the Data key: a
-    // Random-ID read authenticates with the UIDRetrKey only to reveal the real UID (which stays in
-    // pages 0-1, where the config view reads it) and must not stash that key as the DataProtKey, nor
-    // overwrite the presented random anticollision UID.
+    // Random-ID read authenticates with the UIDRetrKey only to reveal the signature and the real UID
+    // (which stays in pages 0-1, where the config view reads it) and must not stash that key as the
+    // DataProtKey, nor overwrite the presented random anticollision UID.
     if(instance->data->type == MfUltralightTypeUltralightAES &&
        instance->auth_context.auth_success &&
        instance->auth_context.aes_key_type == MfUltralightAesKeyTypeData) {

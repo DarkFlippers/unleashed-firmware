@@ -87,7 +87,7 @@ static bool mf_ultralight_aes_verify_strip_cmd(MfUltralightListener* instance, B
     return true;
 }
 
-// With Random ID on, every power-up takes a new 4-byte ID that starts with 08h (MF0AES20 §8.5.2)
+// With Random ID on, every power-up takes a new 4-byte ID, 08h first (MF0AES20 §8.5.2, Table 22)
 static void mf_ultralight_aes_listener_power_up(MfUltralightListener* instance) {
     const MfUltralightData* data = instance->data;
     const Iso14443_3aData* iso14443_3a_data = data->iso14443_3a_data;
@@ -102,7 +102,7 @@ static void mf_ultralight_aes_listener_power_up(MfUltralightListener* instance) 
     uint8_t uid[4];
     furi_hal_random_fill_buf(uid, sizeof(uid));
     uid[0] = 0x08;
-    // The top two bits are the UID size, 0 for 4 bytes
+    // Clear the UID size bits. Table 22 has ATQA 0000h, but ISO 14443-3 needs an anticollision bit
     uint8_t atqa[2] = {iso14443_3a_data->atqa[0] & 0x3F, iso14443_3a_data->atqa[1]};
     nfc_iso14443a_listener_set_col_res_data(
         instance->iso14443_3a_listener->nfc, uid, sizeof(uid), atqa, iso14443_3a_data->sak);

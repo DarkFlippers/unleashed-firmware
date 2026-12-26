@@ -7,7 +7,7 @@
 
 #define TAG "MfUltralightPoller"
 
-// READ_SIG may take 4.94 ms to answer (MF0AES20 Table 44), more than the standard FWT
+// 5 ms: the standard FWT is too short for READ_SIG with a MAC, up to 4.94 ms (MF0AES20 Table 44)
 #define MF_ULTRALIGHT_POLLER_AES_CMAC_FWT_FC (67800)
 
 MfUltralightError mf_ultralight_process_error(Iso14443_3aError error) {
@@ -453,8 +453,8 @@ MfUltralightError mf_ultralight_poller_read_page(
 // plain command (code + args); the 8-byte command MAC over (CmdCtr || cmd) is appended before
 // sending. The response is `resp_len` body bytes followed by an 8-byte MAC over ((CmdCtr+1) || body);
 // `resp_len` is 0 for a WRITE, whose ACK is replaced by that standalone MAC over CmdCtr (§8.8.3). On
-// success the body (if any) is copied to `resp` and the command counter advances by 2 - but only
-// after the response MAC verifies, so a failed frame can't desync a continued session.
+// success the body (if any) is copied to `resp` and the command counter advances by 2. After an error
+// the session is lost: authenticate again before the next command.
 static MfUltralightError mf_ultralight_poller_txrx_aes_cmac(
     MfUltralightPoller* instance,
     const uint8_t* cmd,
