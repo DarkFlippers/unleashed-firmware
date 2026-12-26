@@ -62,8 +62,8 @@ export declare function writeCopy(timeout?: number): boolean;
  * @brief Starts emulating the held key and returns at once
  *
  * Emulation goes on until `stop` is called or the script ends. Until then, every
- * function of `rfid` and `ibutton` except `stop` throws an error, and so do sending
- * with `infrared` and starting PWM on pin PA7: they need the same hardware.
+ * function of `rfid` and `ibutton` except `stop` throws an error, and so do using `nfc`,
+ * sending with `infrared` and starting PWM on pin PA7: they need the same hardware.
  */
 export declare function emulate(): void;
 

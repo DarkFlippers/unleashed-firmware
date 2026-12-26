@@ -60,6 +60,7 @@
 - JS: **Add the `rfid` and `ibutton` modules, so scripts can read, write, emulate and save RFID tags and iButton keys** (by @mishamyte | PR #1399 | Closes #906)
 - JS: **Fix reboots when infrared is sent while PWM runs on pin PA7, and when `pwmStop()` is called without a running PWM** (by @mishamyte | PR #1399)
 - iButton: **Fix a key reported as saved when the SD card is full** (by @mishamyte | PR #1399)
+- JS: **Add the `nfc` module, so scripts can read, emulate and save NFC cards** (by @mishamyte | PR #1400 | Closes #1398)
 - OFW: LFRFID: add `AVID` protocol for AVID encrypted pet tags (read, emulate, T5577 write)
 ## Other changes
 - System: **Expand random name generator with more words and themed pairs**

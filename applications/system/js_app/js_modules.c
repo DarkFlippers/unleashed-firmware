@@ -283,6 +283,7 @@ static const char* extra_features[] = {
     "rtc",
     "rfid",
     "ibutton",
+    "nfc",
 };
 
 /**

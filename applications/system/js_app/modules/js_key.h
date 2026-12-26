@@ -2,7 +2,7 @@
 
 #include "../js_modules.h" // IWYU pragma: keep
 
-// Common part of the `rfid` and `ibutton` modules
+// Common part of the `rfid`, `ibutton` and `nfc` modules
 
 /** Workers report their results from their own thread, a module collects them as bits */
 #define JS_KEY_EVENT(result) (1UL << (result))

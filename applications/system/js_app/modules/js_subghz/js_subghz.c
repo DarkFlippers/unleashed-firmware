@@ -447,6 +447,7 @@ static void js_subghz_setup(struct mjs* mjs) {
         mjs_return(mjs, MJS_UNDEFINED);
         return;
     }
+    if(!js_hardware_check(mjs, JsHardwareSpi)) return;
 
     js_subghz->radio_device =
         radio_device_loader_set(js_subghz->radio_device, SubGhzRadioDeviceTypeExternalCC1101);
@@ -458,6 +459,7 @@ static void js_subghz_setup(struct mjs* mjs) {
     js_subghz->is_external =
         (js_subghz->radio_device != subghz_devices_get_by_name(SUBGHZ_DEVICE_CC1101_INT_NAME));
     if(js_subghz->is_external) js_hardware_set(mjs, JsHardware5V, "subghz.end()");
+    js_hardware_set(mjs, JsHardwareRadio, "subghz.end()");
 
     js_subghz->state = JsSubghzRadioStateIDLE;
     js_subghz->frequency = 433920000;
@@ -484,6 +486,7 @@ static void js_subghz_end(struct mjs* mjs) {
     js_subghz->radio_device = NULL;
 
     if(js_subghz->is_external) js_hardware_set(mjs, JsHardware5V, NULL);
+    js_hardware_set(mjs, JsHardwareRadio, NULL);
     js_subghz->is_external = false;
     js_subghz->state = -1;
     js_subghz->frequency = 0;

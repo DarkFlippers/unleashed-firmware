@@ -279,6 +279,15 @@ App(
 )
 
 App(
+    appid="js_nfc",
+    apptype=FlipperAppType.PLUGIN,
+    entry_point="js_nfc_ep",
+    requires=["js_app"],
+    sources=["modules/js_nfc.c", "modules/js_key.c"],
+    fap_exclude_libs=["gcc"],
+)
+
+App(
     appid="js_storage",
     apptype=FlipperAppType.PLUGIN,
     entry_point="js_storage_ep",

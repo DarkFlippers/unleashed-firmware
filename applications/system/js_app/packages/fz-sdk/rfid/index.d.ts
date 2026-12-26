@@ -60,8 +60,8 @@ export declare function write(timeout?: number): boolean;
  * @brief Starts emulating the held key and returns at once
  *
  * Emulation goes on until `stop` is called or the script ends. Until then, every
- * function of `rfid` and `ibutton` except `stop` throws an error, and so does sending
- * with `infrared` and `subghz`: they need the same hardware.
+ * function of `rfid` and `ibutton` except `stop` throws an error, and so do using `nfc`
+ * and sending with `infrared` and `subghz`: they need the same hardware.
  */
 export declare function emulate(): void;
 

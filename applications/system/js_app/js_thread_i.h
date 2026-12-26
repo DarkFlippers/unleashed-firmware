@@ -30,14 +30,16 @@ uint32_t js_flags_wait(struct mjs* mjs, uint32_t flags, uint32_t timeout);
 
 /**
  * Hardware that modules share. A second user of the same timer or DMA channel
- * crashes the device.
+ * crashes the device, a second user of a bus that is held hangs the script.
  */
 typedef enum {
     JsHardwareTim1 = (1 << 0),
     JsHardwareTim2 = (1 << 1),
     JsHardwareDma2Ch1 = (1 << 2),
-    JsHardwareRfid = (1 << 3), /**< Pins shared by RFID and iButton */
+    JsHardwareRfid = (1 << 3), /**< Pins shared by RFID, iButton and NFC */
     JsHardware5V = (1 << 4),
+    JsHardwareSpi = (1 << 5), /**< Bus of NFC, radios and external pins, if held between calls */
+    JsHardwareRadio = (1 << 6), /**< A Sub-GHz radio, each call to it needs that bus */
 } JsHardware;
 
 /**
