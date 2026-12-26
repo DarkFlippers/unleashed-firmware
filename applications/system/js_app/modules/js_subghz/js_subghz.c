@@ -1,4 +1,4 @@
-#include "../../js_modules.h"
+#include "../js_key.h"
 #include "radio_device_loader.h"
 
 #include <lib/subghz/transmitter.h>
@@ -17,6 +17,7 @@ typedef enum {
 } JsSubghzRadioState;
 
 typedef struct {
+    JsModules* modules;
     const SubGhzDevice* radio_device;
     int frequency;
     bool is_external;
@@ -205,6 +206,7 @@ static void js_subghz_transmit_file(struct mjs* mjs) {
         mjs_return(mjs, MJS_UNDEFINED);
         return;
     }
+    if(!js_key_check_idle(mjs, js_subghz->modules)) return;
 
     mjs_val_t file = mjs_arg(mjs, 0);
     if(!mjs_is_string(file)) {
@@ -489,8 +491,8 @@ static void js_subghz_end(struct mjs* mjs) {
 }
 
 static void* js_subghz_create(struct mjs* mjs, mjs_val_t* object, JsModules* modules) {
-    UNUSED(modules);
     JsSubghzInst* js_subghz = malloc(sizeof(JsSubghzInst));
+    js_subghz->modules = modules;
     mjs_val_t subghz_obj = mjs_mk_object(mjs);
 
     subghz_devices_init();
