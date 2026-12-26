@@ -8,6 +8,7 @@
 #include <nfc/protocols/mf_classic/mf_classic_poller_sync.h>
 #include <flipper_format/flipper_format.h>
 #include "mf_classic_parser_util.h"
+#include "plantain_parser_util.h"
 
 #define TAG "Plantain"
 
@@ -187,8 +188,6 @@ typedef enum {
 } PlantainPpkKeys;
 
 typedef struct {
-    uint64_t card_number;
-    FuriString* card_number_str;
     uint32_t balance;
     uint8_t trips_metro;
     uint8_t trips_ground;
@@ -253,41 +252,6 @@ static inline void extract_purse_data(
     PPKData* ticket,
     uint8_t first_ppk_ticket_offset,
     uint8_t second_ppk_ticket_offset) {
-    uint64_t card_number = 0;
-    size_t uid_len = 0;
-    const uint8_t* uid = mf_classic_get_uid(data, &uid_len);
-    purse->card_number_str = furi_string_alloc();
-    const uint8_t* temp_ptr = &uid[0];
-    uint8_t card_number_tmp[uid_len];
-
-    if(uid_len == 4) {
-        for(size_t i = 0; i < 4; i++) {
-            card_number_tmp[i] = temp_ptr[3 - i];
-        }
-    } else if(uid_len == 7) {
-        for(size_t i = 0; i < 7; i++) {
-            card_number_tmp[i] = temp_ptr[6 - i];
-        }
-    } else {
-        return;
-    }
-
-    for(size_t i = 0; i < uid_len; i++) {
-        card_number = (card_number << 8) | card_number_tmp[i];
-    }
-    FuriString* card_number_s = furi_string_alloc();
-    // The number of a card with a 7 byte UID always has 17 digits here
-    furi_string_cat_printf(card_number_s, (uid_len == 7) ? "%017llu" : "%llu", card_number);
-    FuriString* tmp_s = furi_string_alloc_set_str("9643 3078");
-    for(size_t i = 0; i < furi_string_size(card_number_s); i++) {
-        if(i % 4 == 0) furi_string_push_back(tmp_s, ' ');
-        furi_string_push_back(tmp_s, furi_string_get_char(card_number_s, i));
-    }
-
-    furi_string_set(purse->card_number_str, furi_string_get_cstr(tmp_s));
-    furi_string_free(card_number_s);
-    furi_string_free(tmp_s);
-
     if(data->type == MfClassicType1k) {
         uint32_t balance = 0;
         for(uint8_t i = 0; i < 4; i++)
@@ -464,12 +428,13 @@ static inline void extract_ppk_data(
     resolve_station_name(storage, ticket);
 }
 // Function to format and print plantain purse data
-static void printf_plantain_data(FuriString* parsed_data, PlantainData* purse) {
-    furi_string_printf(parsed_data, "\e#Plantain Card");
+static void
+    printf_plantain_data(FuriString* parsed_data, const MfClassicData* data, PlantainData* purse) {
+    furi_string_printf(parsed_data, "\e#Plantain Card\nNumber: ");
+    plantain_cat_card_number(parsed_data, data);
     furi_string_cat_printf(
         parsed_data,
-        "\nNumber: %s\nBalance: %ld RUB\nMetro Trips: %d\nGround Trips: %d\nLast Trip: %02d.%02d.%04d %02d:%02d",
-        furi_string_get_cstr(purse->card_number_str),
+        "\nBalance: %ld RUB\nMetro Trips: %d\nGround Trips: %d\nLast Trip: %02d.%02d.%04d %02d:%02d",
         purse->balance,
         purse->trips_metro,
         purse->trips_ground,
@@ -779,8 +744,7 @@ static bool plantain_parse(const NfcDevice* device, FuriString* parsed_data) {
         extract_purse_data(
             data, &purse, &ticket, FIRST_PPK_TICKET_OFFSET, SECOND_PPK_TICKET_OFFSET);
         // Print plantain purse data
-        printf_plantain_data(parsed_data, &purse);
-        if(purse.card_number_str) furi_string_free(purse.card_number_str);
+        printf_plantain_data(parsed_data, data, &purse);
         // Extract and print PPK ticket data if present
         if(ticket.first_ticket_marker != 0) {
             extract_ppk_data(storage, data, &ticket, 0);

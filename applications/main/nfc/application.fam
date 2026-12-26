@@ -456,7 +456,10 @@ App(
     entry_point="two_cities_plugin_ep",
     targets=["f7"],
     requires=["nfc"],
-    sources=["plugins/supported_cards/two_cities.c"],
+    sources=[
+        "plugins/supported_cards/two_cities.c",
+        "api/mosgortrans/mosgortrans_util.c",
+    ],
     fap_exclude_libs=["gcc"],
 )
 

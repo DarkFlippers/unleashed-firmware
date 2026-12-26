@@ -423,6 +423,38 @@ MU_TEST(nfc_parsers_test_expected_text) {
          "::::::::::::::::::::::[ Ediny ]::::::::::::::::::::::Number: 1234567891\n"
          "Use before: 31.12.2030\n"
          "Balance: 500 rub\n"},
+        // A hybrid card, which the parsers of its two halves leave to this one
+        {NFC_PARSERS_PLUGIN_DIR "/two_cities_parser.fal",
+         NFC_PARSERS_FIXTURE_DIR "/Two_cities.nfc",
+         "\e#Troika\n"
+         "Number: 1234567890\n"
+         "Use before: 31.12.2030\n"
+         "Balance: 1234 rub\n"
+         "Trip from: 15.01.2026 09:30\n"
+         "Transport: Monorail\n"
+         "Validator: 12345\n"
+         "Fare: 90 minutes\n"
+         "\e#Plantain\n"
+         "Number: 9643 3078 0178 2601 2642 7162 09\n"
+         "Balance: 123 RUB"},
+        {NFC_PARSERS_PLUGIN_DIR "/two_cities_parser.fal",
+         NFC_PARSERS_FIXTURE_DIR "/Two_cities_no_ticket.nfc",
+         "\e#Troika\n"
+         "Number: 1234567890\n"
+         "Use before: 31.12.2030\n"
+         "\e#No ticket\n"
+         "\e#Plantain\n"
+         "Number: 9643 3078 0178 2601 2642 7162 09\n"
+         "Balance: Unknown"},
+        {NFC_PARSERS_PLUGIN_DIR "/troika_parser.fal",
+         NFC_PARSERS_FIXTURE_DIR "/Two_cities.nfc",
+         NFC_PARSERS_DECLINED},
+        {NFC_PARSERS_PLUGIN_DIR "/plantain_parser.fal",
+         NFC_PARSERS_FIXTURE_DIR "/Two_cities.nfc",
+         NFC_PARSERS_DECLINED},
+        {NFC_PARSERS_PLUGIN_DIR "/two_cities_parser.fal",
+         NFC_PARSERS_FIXTURE_DIR "/Plantain_ppk_ticket.nfc",
+         NFC_PARSERS_DECLINED},
         // The name of the tariff has a percent sign
         {NFC_PARSERS_PLUGIN_DIR "/zolotaya_korona_online_parser.fal",
          NFC_PARSERS_FIXTURE_DIR "/Zolotaya_korona_online_student.nfc",
@@ -523,11 +555,11 @@ MU_TEST(nfc_parsers_test_expected_text) {
          "Pass time:> 18:05\n"
          "PPK CNT: 006\n"},
         // The first ticket is from the 15th to the 15th of the next month, the second one for one day.
-        // The card number is as in PodorozhnikTransitData.kt of Metrodroid, which adds a check digit
+        // The card number is as in PodorozhnikTransitData.kt of Metrodroid
         {NFC_PARSERS_PLUGIN_DIR "/plantain_parser.fal",
          NFC_PARSERS_FIXTURE_DIR "/Plantain_ppk_ticket.nfc",
          "\e#Plantain Card\n"
-         "Number: 9643 3078 0178 2601 2642 7162 0\n"
+         "Number: 9643 3078 0178 2601 2642 7162 09\n"
          "Balance: 123 RUB\n"
          "Metro Trips: 3\n"
          "Ground Trips: 4\n"
