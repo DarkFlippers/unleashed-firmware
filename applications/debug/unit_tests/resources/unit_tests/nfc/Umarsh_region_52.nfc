@@ -1,7 +1,7 @@
 Filetype: Flipper NFC device
 Version: 4
 # Synthetic, not a dump of a real card
-# Sector 8 as in UmarshTransitData.kt of Metrodroid
+# Sector 8 as in UmarshTransitData.kt of Metrodroid. The second date is FFFF, which is no date
 Device type: Mifare Classic
 UID: 11 22 33 44
 ATQA: 00 04
@@ -42,7 +42,7 @@ Block 30: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
 Block 31: FF FF FF FF FF FF FF 07 80 69 FF FF FF FF FF FF
 Block 32: FC FF FF 7F 03 00 00 80 FC FF FF 7F 80 7F 80 7F
 Block 33: 00 3D 9F 00 00 00 00 05 67 5B CD 15 04 0A 7F 00
-Block 34: 34 4F 00 12 D6 87 34 2F 80 FA CB 00 00 00 00 00
+Block 34: FF FF 00 12 D6 87 34 2F 80 FA CB 00 00 00 00 00
 Block 35: FF FF FF FF FF FF FF 07 80 69 FF FF FF FF FF FF
 Block 36: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
 Block 37: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00

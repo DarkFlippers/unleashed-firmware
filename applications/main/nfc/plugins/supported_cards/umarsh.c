@@ -57,8 +57,8 @@ static bool umarsh_parse(const NfcDevice* device, FuriString* parsed_data) {
         const uint8_t ticket_sector_start_block_number =
             mf_classic_get_first_block_num_of_sector(ticket_sector);
 
-        // The sector starts with a counter that goes down from 0x7FFFFFFF. A smaller value is
-        // from another card, since many have value blocks here
+        // This counter goes down from 0x7FFFFFFF. A value far below it is from another card,
+        // since many have value blocks here
         int32_t counter = 0;
         if(!mf_classic_block_to_value(
                &data->block[ticket_sector_start_block_number], &counter, NULL))
@@ -72,7 +72,7 @@ static bool umarsh_parse(const NfcDevice* device, FuriString* parsed_data) {
         const uint8_t region_number = (((block_start_ptr[8] >> 5) & 0x07) << 4) |
                                       (block_start_ptr[12] & 0x0F);
         const uint8_t refill_counter = bit_lib_bytes_to_num_be(block_start_ptr + 7, 1);
-        // The 3 bits above belong to the region
+        // The top 3 bits belong to the region
         const uint32_t card_number = bit_lib_bytes_to_num_be(block_start_ptr + 8, 4) & 0x1FFFFFFF;
 
         if(card_number == 0) break;

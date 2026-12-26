@@ -41,6 +41,11 @@ static const uint8_t info_sector_signature[] = {0xE2, 0x87, 0x80, 0x8E, 0x20, 0x
                                                 0xAE, 0xE0, 0xAE, 0xAD, 0xA0, 0x00, 0x00,
                                                 0x00, 0x00, 0x00, 0x00};
 
+// A card that was not refilled or used yet has zeros in these blocks
+static const char* zolotaya_korona_no_record(const MfClassicData* data, uint8_t block_num) {
+    return mf_classic_parser_block_has_data(data, block_num) ? "None" : "Unknown";
+}
+
 static bool zolotaya_korona_parse(const NfcDevice* device, FuriString* parsed_data) {
     furi_assert(device);
 
@@ -129,13 +134,6 @@ static bool zolotaya_korona_parse(const NfcDevice* device, FuriString* parsed_da
 
         // The key of the purse sector depends on the region, so it is often not known
         const bool balance_read = mf_classic_parser_block_has_data(data, start_purse_block_number);
-        // A card that was not refilled or used yet has zeros in these blocks
-        const char* no_refill =
-            mf_classic_parser_block_has_data(data, start_trip_block_number + 1) ? "None" :
-                                                                                  "Unknown";
-        const char* no_trip = mf_classic_parser_block_has_data(data, start_trip_block_number + 2) ?
-                                  "None" :
-                                  "Unknown";
 
         LocaleDateFormat date_format = locale_get_date_format();
         const char* separator = (date_format == LocaleDateFormatDMY) ? "." : "/";
@@ -184,7 +182,10 @@ static bool zolotaya_korona_parse(const NfcDevice* device, FuriString* parsed_da
                 furi_string_get_cstr(last_refill_time_str),
                 refill_machine_id);
         } else {
-            furi_string_cat_printf(parsed_data, "\nLast refill: %s", no_refill);
+            furi_string_cat_printf(
+                parsed_data,
+                "\nLast refill: %s",
+                zolotaya_korona_no_record(data, start_trip_block_number + 1));
         }
 
         if(last_trip_timestamp) {
@@ -197,7 +198,10 @@ static bool zolotaya_korona_parse(const NfcDevice* device, FuriString* parsed_da
                 validator_first_letter,
                 validator_id);
         } else {
-            furi_string_cat_printf(parsed_data, "\nLast trip: %s", no_trip);
+            furi_string_cat_printf(
+                parsed_data,
+                "\nLast trip: %s",
+                zolotaya_korona_no_record(data, start_trip_block_number + 2));
         }
 
         if(furi_hal_rtc_is_flag_set(FuriHalRtcFlagDebug) &&

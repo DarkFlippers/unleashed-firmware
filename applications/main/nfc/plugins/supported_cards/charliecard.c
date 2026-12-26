@@ -837,9 +837,8 @@ static CounterSector counter_sector_parse(const MfClassicData* data) {
     // (0x50 counter lower -> sector 2 active, 0x60 counter lower -> 3 active)
     // per DEFCON31 researcher's findings
 
-    // the counters are in sector 1, which the sector 3 key check in parse does not cover; an
-    // empty block leaves the tie-break below to pick sector 2 from two zeros, and n_uses to
-    // underflow to 65535
+    // the counters are in sector 1, which the sector 3 key check in parse does not cover, and
+    // two empty blocks would make the tie-break below pick sector 2
     const uint8_t counter_block = mf_classic_get_first_block_num_of_sector(1) + 1;
     if(!mf_classic_parser_block_has_data(data, counter_block) ||
        !mf_classic_parser_block_has_data(data, counter_block + 1)) {

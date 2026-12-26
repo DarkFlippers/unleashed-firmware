@@ -1,7 +1,7 @@
 Filetype: Flipper NFC device
 Version: 4
 # Synthetic, not a dump of a real card
-# Only sector 15 was read
+# Sectors 4 (trips) and 6 (purse) were not read
 Device type: Mifare Classic
 UID: 11 22 33 44
 ATQA: 00 04

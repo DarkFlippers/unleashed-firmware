@@ -50,7 +50,7 @@
 - NFC: **Free 480 bytes of flash in the MIFARE Ultralight reader** (by @mishamyte | PR #1385)
 - NFC: **Fix the NDEF parser hanging or rebooting on some tags, show Bluetooth tags of real devices with the MAC in the right order, texts with any language code, and sectors 17 to 39 of MIFARE Classic 4K** (by @mishamyte | PR #1387 | Fixes #1386)
 - NFC: **Fix wrong balances, dates, numbers and missing line breaks in the parsers of Troika, Social Moscow, ITSO, Clipper, Plantain, SZPPK, SevPPK, SKPPK, EMV and other cards, and reads outside the data in four of them** (by @mishamyte | PR #1389 | Fixes #1388)
-- NFC: **Show the brushing time of Philips Sonicare heads again, fix wrong data in the parsers of Umarsh, Zolotaya Korona and CharlieCard, and stop the Umarsh and CSC parsers from claiming other cards** (by @mishamyte | PR #1391 | Fixes #1390)
+- NFC: **Show the brushing time of Philips Sonicare heads, fix wrong data in the parsers of Umarsh, Zolotaya Korona and CharlieCard, and stop the Umarsh and CSC parsers from claiming other cards** (by @mishamyte | PR #1391 | Fixes #1390)
 - OFW: LFRFID: add `AVID` protocol for AVID encrypted pet tags (read, emulate, T5577 write)
 ## Other changes
 - System: **Expand random name generator with more words and themed pairs**

@@ -111,5 +111,5 @@ typedef struct {
     NfcSupportedCardPluginVerify verify; /**< Pointer to the verify() function. */
     NfcSupportedCardPluginRead read; /**< Pointer to the read() function. */
     NfcSupportedCardPluginParse parse; /**< Pointer to the parse() function. */
-    bool is_generic; /**< Reads a common format, so it runs after the parsers of single cards. */
+    bool is_generic; /**< Claims cards that another plugin may know better, so it is tried last. */
 } NfcSupportedCardsPlugin;

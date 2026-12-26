@@ -18,8 +18,8 @@
  * get a hand-built fixture: it would be built with the same algorithm the validator uses, so the
  * test would pass while the validator still rejected real cards. That is how #1091 stayed hidden
  * for four releases. Those parsers need dumps of real cards, which brings the privacy problem
- * #1095 describes. A card of a format that only our parser documents checks what is printed, not that
- * the layout is right.
+ * #1095 describes. A card of a format that only our parser documents, like CSC with its XOR byte,
+ * checks what is printed, not that the layout or the checksum is right.
  */
 #include <furi.h>
 #include <furi_hal_rtc.h>
@@ -563,8 +563,8 @@ MU_TEST(nfc_parsers_test_expected_text) {
          "Status:> TICKET IS READY\n"
          "SYS N:> 0\n"
          "PPK CNT:> 000"},
-        // The high bits of the region are next to the card number, as in UmarshTransitData.kt of
-        // Metrodroid
+        // The high bits of the region are next to the card number, and FFFF is no date, as in
+        // UmarshTransitData.kt of Metrodroid
         {NFC_PARSERS_PLUGIN_DIR "/umarsh_parser.fal",
          NFC_PARSERS_FIXTURE_DIR "/Umarsh_region_52.nfc",
          "\e#Umarsh\n"
@@ -574,7 +574,6 @@ MU_TEST(nfc_parsers_test_expected_text) {
          "Refill counter: 5\n"
          "Balance: 250.75 RUR\n"
          "Expires: 31.12.2030\n"
-         "Valid to: 15.02.2026\n"
          "Last refill: 15.01.2026"},
         // Common value blocks in the ticket sector
         {NFC_PARSERS_PLUGIN_DIR "/umarsh_parser.fal",
@@ -588,11 +587,11 @@ MU_TEST(nfc_parsers_test_expected_text) {
          "Last Top-up: 20.00 USD\n"
          "Top-up Count: 3\n"
          "Card Usages Left: 4567"},
-        // The same value in both balance blocks, and an empty refill block, which has a right checksum
+        // The same value in both balance blocks, and an empty refill block, whose checksum is valid
         {NFC_PARSERS_PLUGIN_DIR "/csc_parser.fal",
          NFC_PARSERS_FIXTURE_DIR "/Csc_lookalike_no_topup.nfc",
          NFC_PARSERS_DECLINED},
-        // All data bytes are FF, which has a right checksum too
+        // All data bytes are FF, whose checksum is valid too
         {NFC_PARSERS_PLUGIN_DIR "/csc_parser.fal",
          NFC_PARSERS_FIXTURE_DIR "/Csc_lookalike_ff.nfc",
          NFC_PARSERS_DECLINED},
@@ -619,7 +618,7 @@ MU_TEST(nfc_parsers_test_expected_text) {
          "Balance: Unknown\n"
          "Last refill: None\n"
          "Last trip: None"},
-        // Only sector 15 was read
+        // Sectors 4 (trips) and 6 (purse) were not read
         {NFC_PARSERS_PLUGIN_DIR "/zolotaya_korona_parser.fal",
          NFC_PARSERS_FIXTURE_DIR "/Zolotaya_korona_only_info.nfc",
          "\e#Zolotaya korona\n"
@@ -655,7 +654,7 @@ MU_TEST(nfc_parsers_test_expected_text) {
          "Issued: 10.01.2026  12:00\n"
          "Expiry: None\n"
          "Transactions: None"},
-        // Has an NDEF link too, so it needs the NDEF parser to run after this one
+        // The NDEF parser claims this card too, so in the app it must run later
         {NFC_PARSERS_PLUGIN_DIR "/sonicare_parser.fal",
          NFC_PARSERS_FIXTURE_DIR "/Sonicare_head.nfc",
          "\e#Philips Sonicare head\n"
@@ -759,8 +758,8 @@ MU_TEST(nfc_parsers_test_ndef_limits_text) {
 /**
  * Every parser must load and expose a usable interface. This is the check the build does not do:
  * an unresolved import in a plugin is only a warning at build time, and in the app a parser that
- * fails to load is skipped in silence (nfc_supported_cards.c:287), so a parser can stop working
- * without anything saying so. One plugin is held at a time, since all 45 together do not fit.
+ * fails to load is skipped in silence, so a parser can stop working without anything saying so. One
+ * plugin is held at a time, since all 45 together do not fit.
  */
 MU_TEST(nfc_parsers_test_all_parsers_load) {
     File* dir = storage_file_alloc(test->storage);
@@ -779,14 +778,14 @@ MU_TEST(nfc_parsers_test_all_parsers_load) {
         furi_string_printf(path, "%s/%s", NFC_PARSERS_PLUGIN_DIR, name);
         const NfcSupportedCardsPlugin* plugin = nfc_parsers_test_load(furi_string_get_cstr(path));
 
-        // Only NDEF is generic. Before the other parsers, it would hide what they print
-        const bool is_ndef = strncmp(name, "ndef_", strlen("ndef_")) == 0;
+        // Without the flag, this one hides what the Sonicare parser prints
+        const bool is_generic = strcmp(name, "ndef_ul" NFC_SUPPORTED_CARDS_PLUGIN_SUFFIX) == 0;
         if(plugin && plugin->parse && plugin->protocol < NfcProtocolNum &&
-           plugin->is_generic == is_ndef) {
+           plugin->is_generic == is_generic) {
             loaded++;
         } else {
             // Named here, not just counted: keep going so one bad plugin does not hide the rest
-            printf("%s is not a usable parser\r\n", name);
+            printf("%s does not load, or its is_generic is wrong\r\n", name);
             failed++;
         }
     }
