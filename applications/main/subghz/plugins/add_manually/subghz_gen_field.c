@@ -15,7 +15,8 @@ typedef struct {
     {offsetof(GenInfo, member), sizeof(((GenInfo*)0)->member), max_value}
 
 /* What a protocol asks for, and the largest value its frame has room for. The encoders cut a larger
- * one or let it spill into the next field: a long KeeLoq serial changes the button. */
+ * one or let it spill into the next field: a long KeeLoq serial changes the button.
+ * For a serial it is a mask too: a digit that is 0 at its end has to be 0 in the serial. */
 static const SubGhzGenFieldInfo subghz_gen_fields[][SubGhzGenFieldNum] = {
     [GenFaacSLH] =
         {GEN_FIELD(faac_slh.serial, 0xFFFFFFF),
@@ -53,7 +54,7 @@ static const SubGhzGenFieldInfo subghz_gen_fields[][SubGhzGenFieldNum] = {
          GEN_FIELD(beninca_arc.btn, UINT8_MAX),
          GEN_FIELD(beninca_arc.cnt, UINT32_MAX)},
     [GenJarolift] =
-        {GEN_FIELD(jarolift.serial, 0xFFFFFFF),
+        {GEN_FIELD(jarolift.serial, 0xFFFFF00),
          GEN_FIELD(jarolift.btn, 0xF),
          GEN_FIELD(jarolift.cnt, UINT16_MAX)},
     [GenDitecGOL4] =
@@ -69,7 +70,7 @@ static const SubGhzGenFieldInfo subghz_gen_fields[][SubGhzGenFieldNum] = {
          GEN_FIELD(sec_plus_2.btn, UINT8_MAX),
          GEN_FIELD(sec_plus_2.cnt, 0xFFFFFFF)},
     [GenPhoenixV2] =
-        {[SubGhzGenFieldSerial] = GEN_FIELD(phoenix_v2.serial, UINT32_MAX),
+        {[SubGhzGenFieldSerial] = GEN_FIELD(phoenix_v2.serial, 0xFFFFFFF0),
          [SubGhzGenFieldCounter] = GEN_FIELD(phoenix_v2.cnt, UINT16_MAX)},
     [GenPrastel] =
         {GEN_FIELD(prastel.serial, SUBGHZ_PROTOCOL_PRASTEL_SERIAL_MASK),
@@ -98,6 +99,7 @@ static const char* const subghz_gen_field_names[SubGhzGenFieldNum] = {
 };
 
 static const SubGhzGenFieldInfo* subghz_gen_field_info(SubGhz* subghz, SubGhzGenField field) {
+    furi_check(subghz->gen_info->type < COUNT_OF(subghz_gen_fields));
     const SubGhzGenFieldInfo* info = &subghz_gen_fields[subghz->gen_info->type][field];
     furi_check(info->size);
     return info;
@@ -156,10 +158,8 @@ bool subghz_gen_field_save(SubGhz* subghz, SubGhzGenField field) {
     if(value > info->max) {
         furi_string_printf(
             error, "Max %s: %0*llX", subghz_gen_field_names[field], info->size * 2, info->max);
-    } else if(
-        subghz->gen_info->type == GenJarolift && field == SubGhzGenFieldSerial &&
-        (value & 0xFF) != 0) {
-        furi_string_set(error, "SERIAL must end with 00");
+    } else if(field == SubGhzGenFieldSerial && (value & ~info->max)) {
+        furi_string_printf(error, "SERIAL must end with %0*d", __builtin_ctzll(info->max) / 4, 0);
     }
 
     const bool fits = furi_string_empty(error);

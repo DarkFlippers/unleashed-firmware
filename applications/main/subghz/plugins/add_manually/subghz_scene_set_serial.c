@@ -1,8 +1,6 @@
 #include <subghz/subghz_i.h>
 #include "subghz_add_manually_i.h"
 
-#define TAG "SubGhzSetSerial"
-
 void subghz_scene_set_serial_on_enter(void* context) {
     SubGhz* subghz = context;
 
@@ -17,38 +15,11 @@ bool subghz_scene_set_serial_on_event(void* context, SceneManagerEvent event) {
         if(event.event == SubGhzCustomEventByteInputDone) {
             if(!subghz_gen_field_save(subghz, SubGhzGenFieldSerial)) return true;
 
-            switch(subghz->gen_info->type) {
-            case GenFaacSLH:
-            case GenKeeloq:
-            case GenKeeloqSeed:
-            case GenAlutechAt4n:
-            case GenSomfyTelis:
-            case GenSomfyKeytis:
-            case GenKingGatesStylo4k:
-            case GenBenincaARC:
-            case GenJarolift:
-            case GenDitecGOL4:
-            case GenNiceFlorS:
-            case GenSecPlus2:
-            case GenPrastel:
-            case GenBelKorn:
-            case GenPPA:
-            case GenNeroRadio:
-            case GenAERF:
-            case GenHoneywell:
-                scene_manager_next_scene(subghz->scene_manager, SubGhzSceneSetButton);
-                break;
-            case GenCameAtomo:
-            case GenPhoenixV2:
-                scene_manager_next_scene(subghz->scene_manager, SubGhzSceneSetCounter);
-                break;
-            // Not needed for these types
-            case GenData:
-            case GenSecPlus1:
-            default:
-                furi_crash("Not implemented");
-                break;
-            }
+            // These two have no button to choose
+            const bool no_button = subghz->gen_info->type == GenCameAtomo ||
+                                   subghz->gen_info->type == GenPhoenixV2;
+            scene_manager_next_scene(
+                subghz->scene_manager, no_button ? SubGhzSceneSetCounter : SubGhzSceneSetButton);
 
             consumed = true;
         }

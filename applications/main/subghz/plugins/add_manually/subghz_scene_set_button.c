@@ -1,8 +1,6 @@
 #include <subghz/subghz_i.h>
 #include "subghz_add_manually_i.h"
 
-#define TAG "SubGhzSetButton"
-
 // Event bytes a real 5834-4 sends: one loop bit per button, 0x02 is always set
 static const struct {
     const char* name;
@@ -48,36 +46,10 @@ bool subghz_scene_set_button_on_event(void* context, SceneManagerEvent event) {
         } else if(event.event == SubGhzCustomEventByteInputDone) {
             if(!subghz_gen_field_save(subghz, SubGhzGenFieldButton)) return true;
 
-            switch(subghz->gen_info->type) {
-            case GenFaacSLH:
-            case GenKeeloq:
-            case GenKeeloqSeed:
-            case GenAlutechAt4n:
-            case GenSomfyTelis:
-            case GenKingGatesStylo4k:
-            case GenBenincaARC:
-            case GenJarolift:
-            case GenDitecGOL4:
-            case GenNiceFlorS:
-            case GenSomfyKeytis:
-            case GenSecPlus2:
-            case GenPrastel:
-            case GenBelKorn:
-            case GenPPA:
-            case GenAERF:
-                scene_manager_next_scene(subghz->scene_manager, SubGhzSceneSetCounter);
-                break;
-            case GenNeroRadio:
+            if(subghz->gen_info->type == GenNeroRadio) { // No counter
                 subghz_scene_set_type_generate_protocol_from_infos(subghz);
-                break;
-            // Not needed for these types
-            case GenCameAtomo:
-            case GenPhoenixV2:
-            case GenData:
-            case GenSecPlus1:
-            default:
-                furi_crash("Not implemented");
-                break;
+            } else {
+                scene_manager_next_scene(subghz->scene_manager, SubGhzSceneSetCounter);
             }
 
             consumed = true;
