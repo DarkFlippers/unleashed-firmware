@@ -17,6 +17,7 @@ typedef enum {
     Band300_00AM650,
     Band310_00AM650,
     Band315_00AM650,
+    Band345_00AM650,
     Band390_00AM650,
     Band430_50AM650,
     BandCount,
@@ -47,6 +48,7 @@ static const SetTypeBand set_type_bands[BandCount] = {
     [Band300_00AM650] = {300000000, "AM650", "300.00 AM650"},
     [Band310_00AM650] = {310000000, "AM650", "310.00 AM650"},
     [Band315_00AM650] = {315000000, "AM650", "315.00 AM650"},
+    [Band345_00AM650] = {345000000, "AM650", "345.00 AM650"},
     [Band390_00AM650] = {390000000, "AM650", "390.00 AM650"},
     [Band430_50AM650] = {430500000, "AM650", "430.50 AM650"},
 };
@@ -111,12 +113,6 @@ static const AerfMfOption aerf_mf_options[] = {
 
 static uint8_t aerf_mf_selected = 0;
 
-static void subghz_scene_set_freq_submenu_callback(void* context, uint32_t index) {
-    SubGhz* subghz = context;
-
-    view_dispatcher_send_custom_event(subghz->view_dispatcher, index);
-}
-
 static SetType subghz_scene_set_freq_row(SubGhz* subghz) {
     return scene_manager_get_scene_state(subghz->scene_manager, SubGhzSceneSetType);
 }
@@ -133,7 +129,7 @@ void subghz_scene_set_freq_on_enter(void* context) {
                 subghz->submenu,
                 aerf_mf_options[i].name,
                 i,
-                subghz_scene_set_freq_submenu_callback,
+                subghz_scene_set_type_submenu_callback,
                 subghz);
         }
         submenu_set_selected_item(subghz->submenu, aerf_mf_selected);
@@ -177,7 +173,7 @@ void subghz_scene_set_freq_on_enter(void* context) {
             subghz->submenu,
             set_type_bands[band_order[i]].name,
             i,
-            subghz_scene_set_freq_submenu_callback,
+            subghz_scene_set_type_submenu_callback,
             subghz);
     }
 

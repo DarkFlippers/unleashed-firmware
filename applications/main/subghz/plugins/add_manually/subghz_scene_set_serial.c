@@ -94,6 +94,10 @@ void subghz_scene_set_serial_on_enter(void* context) {
         byte_ptr = (uint8_t*)&subghz->gen_info->aerf.serial;
         byte_count = sizeof(subghz->gen_info->aerf.serial);
         break;
+    case GenHoneywell:
+        byte_ptr = (uint8_t*)&subghz->gen_info->honeywell.serial;
+        byte_count = sizeof(subghz->gen_info->honeywell.serial);
+        break;
     // Not needed for these types
     case GenData:
     case GenSecPlus1:
@@ -194,6 +198,9 @@ bool subghz_scene_set_serial_on_event(void* context, SceneManagerEvent event) {
             case GenAERF:
                 subghz->gen_info->aerf.serial = __bswap32(subghz->gen_info->aerf.serial);
                 break;
+            case GenHoneywell:
+                subghz->gen_info->honeywell.serial = __bswap32(subghz->gen_info->honeywell.serial);
+                break;
             // Not needed for these types
             case GenData:
             case GenSecPlus1:
@@ -220,6 +227,7 @@ bool subghz_scene_set_serial_on_event(void* context, SceneManagerEvent event) {
             case GenPPA:
             case GenNeroRadio:
             case GenAERF:
+            case GenHoneywell:
                 scene_manager_next_scene(subghz->scene_manager, SubGhzSceneSetButton);
                 break;
             case GenCameAtomo:

@@ -75,7 +75,7 @@ That list is only for default SubGHz app, apps like *Weather Station* have their
 ### Sensors & Smart home
 - Dooya `AM650` (40 bits, Static) - Electric blinds
 - Feron `433.92MHz` `AM650` (32 bits, Static) - RGB LED remotes, other.
-- Honeywell `AM650` (64 bits, Static) - Alarm, Sensor
+- Honeywell `345MHz` `AM650` (64 bits, Static) - Alarm, Sensor - Add Manually: **Honeywell 5834-4** (4 button alarm fob)
 - Honeywell WDB `AM650` (48 bits, Static) - Doorbell
 - Intertechno V3 `AM650` (32 bits, Static) - Lights, sockets, other.
 - Jarolift `433.92MHz` `AM650` (72 bits, Dynamic, KeeLoq based) - Automatic roller shutters

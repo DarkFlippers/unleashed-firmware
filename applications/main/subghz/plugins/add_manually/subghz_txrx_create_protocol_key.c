@@ -8,6 +8,7 @@
 #include <lib/subghz/protocols/nice_flor_s.h>
 #include <lib/subghz/protocols/marantec.h>
 #include <lib/subghz/blocks/math.h>
+#include <lib/bit_lib/bit_lib.h>
 
 #include <flipper_format/flipper_format_i.h>
 #include <lib/toolbox/stream/stream.h>
@@ -741,6 +742,21 @@ bool subghz_txrx_gen_nero_radio_protocol(
                                    subghz_protocol_blocks_reverse_key(crc & 0xFF, 8));
     return subghz_txrx_gen_data_protocol(
         context, preset_name, frequency, SUBGHZ_PROTOCOL_NERO_RADIO_NAME, data56 | wire_crc, 56);
+}
+
+bool subghz_txrx_gen_honeywell_protocol(
+    void* context,
+    const char* preset_name,
+    uint32_t frequency,
+    uint32_t serial,
+    uint8_t btn) {
+    // Channel 8 (Honeywell's own fobs and sensors), 20-bit serial, button
+    const uint8_t payload[] = {0x80 | ((serial >> 16) & 0x0F), serial >> 8, serial, btn};
+    const uint16_t crc = subghz_protocol_blocks_crc16(payload, sizeof(payload), 0x8005, 0);
+    const uint64_t key = 0xFFFEULL << 48 |
+                         bit_lib_bytes_to_num_be(payload, sizeof(payload)) << 16 | crc;
+    return subghz_txrx_gen_data_protocol(
+        context, preset_name, frequency, SUBGHZ_PROTOCOL_HONEYWELL_NAME, key, 64);
 }
 
 void subghz_txrx_gen_serial_gangqi(uint64_t* result_key) {
