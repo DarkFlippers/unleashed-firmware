@@ -43,7 +43,7 @@ bool parse_online_card_tariff(uint16_t tariff_num, FuriString* tariff_name) {
         tariff_parsed = true;
         break;
     case 0x0401:
-        furi_string_set_str(tariff_name, "Student (50%% discount)");
+        furi_string_set_str(tariff_name, "Student (50% discount)");
         tariff_parsed = true;
         break;
     case 0x0402:
@@ -51,7 +51,7 @@ bool parse_online_card_tariff(uint16_t tariff_num, FuriString* tariff_name) {
         tariff_parsed = true;
         break;
     case 0x0002:
-        furi_string_set_str(tariff_name, "School (50%% discount)");
+        furi_string_set_str(tariff_name, "School (50% discount)");
         tariff_parsed = true;
         break;
     case 0x0505:

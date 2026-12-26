@@ -188,14 +188,13 @@ static bool hi_parse(const NfcDevice* device, FuriString* parsed_data) {
         uint64_t key = bit_lib_bytes_to_num_be(sec_tr->key_b.data, 6);
         if(key != cfg.keys[cfg.verify_sector].b) return false;
 
-        //Get UID
-        uint8_t uid[UID_LENGTH];
-        memcpy(uid, data->iso14443_3a_data->uid, UID_LENGTH);
+        size_t uid_len = 0;
+        const uint8_t* uid = mf_classic_get_uid(data, &uid_len);
 
         //parse data
         furi_string_cat_printf(parsed_data, "\e#HI! Card\n");
         furi_string_cat_printf(parsed_data, "UID:");
-        for(size_t i = 0; i < UID_LENGTH; i++) {
+        for(size_t i = 0; i < uid_len; i++) {
             furi_string_cat_printf(parsed_data, " %02X", uid[i]);
         }
         furi_string_cat_printf(parsed_data, "\n");

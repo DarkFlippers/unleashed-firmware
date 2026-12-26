@@ -49,6 +49,7 @@
 - SubGHz: **Fix Add Manually reversing the counter and the seed when you go Back and return to them** (by @mishamyte | PR #1384 | Fixes #1383)
 - NFC: **Free 480 bytes of flash in the MIFARE Ultralight reader** (by @mishamyte | PR #1385)
 - NFC: **Fix the NDEF parser hanging or rebooting on some tags, show Bluetooth tags of real devices with the MAC in the right order, texts with any language code, and sectors 17 to 39 of MIFARE Classic 4K** (by @mishamyte | PR #1387 | Fixes #1386)
+- NFC: **Fix wrong balances, dates, numbers and missing line breaks in the parsers of Troika, Social Moscow, ITSO, Clipper, Plantain, SZPPK, SevPPK, SKPPK, EMV and other cards, and reads outside the data in four of them** (by @mishamyte | PR #1389 | Fixes #1388)
 - OFW: LFRFID: add `AVID` protocol for AVID encrypted pet tags (read, emulate, T5577 write)
 ## Other changes
 - System: **Expand random name generator with more words and themed pairs**

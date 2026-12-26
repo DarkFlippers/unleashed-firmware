@@ -511,7 +511,7 @@ static void parse_access_code(const uint8_t* access_code, FuriString* parsed_dat
     furi_assert(parsed_data);
 
     uint8_t decrypted[6];
-    // decrypted contains the decoded serial bytes (as 6 BCD bytes)
+    // 12 digits, two in each byte as a number from 0 to 99
     for(int i = 0, j = 3; i < 6; ++i, j += 2) {
         decrypted[i] = (access_code[j]) * 10 + (access_code[j + 1]);
     }
@@ -526,17 +526,18 @@ static void parse_access_code(const uint8_t* access_code, FuriString* parsed_dat
         decrypted[n] = access_code_table_1[4][boxes1[n]][decrypted[n]];
     }
 
-    int rv = decrypted[0] / 10;
+    // The first digit is the revision of the cipher, the second one belongs to the serial number
+    const uint8_t rv = decrypted[0] / 10;
+    if(rv >= COUNT_OF(access_code_table_1)) {
+        furi_string_cat_printf(parsed_data, "Unknown cipher revision: %u\n", rv);
+        return;
+    }
 
     int boxes2[6] = {
         (crc[1] + crc[0]) % 10, crc[1], crc[2], crc[3], crc[4], (crc[4] + crc[1]) % 10};
-    for(int n = 0; n < 6; ++n) {
-        if(n == 0) {
-            decrypted[n] = (decrypted[n] & 0xF0) |
-                           access_code_table_2[boxes2[n]][decrypted[n] & 0x0F];
-        } else {
-            decrypted[n] = access_code_table_1[rv][boxes2[n]][decrypted[n]];
-        }
+    decrypted[0] = rv * 10 + access_code_table_2[boxes2[0]][decrypted[0] % 10];
+    for(int n = 1; n < 6; ++n) {
+        decrypted[n] = access_code_table_1[rv][boxes2[n]][decrypted[n]];
     }
 
     furi_string_cat_printf(

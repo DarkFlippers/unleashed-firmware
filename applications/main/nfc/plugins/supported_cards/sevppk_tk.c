@@ -240,7 +240,7 @@ static void
                     parsed_data, "Type: Unknown, 0x%02X", ticket->first_ticket_marker);
             }
         } else {
-            furi_string_cat_printf(parsed_data, "\e#Second Ticket:");
+            furi_string_cat_printf(parsed_data, "\e#Second Ticket:\n");
             switch(ticket->second_ticket_marker) {
             case 0x02:
                 furi_string_cat_printf(parsed_data, "Type:> 5 days unlim.");
@@ -308,7 +308,7 @@ static void
     default:
         furi_string_cat_printf(
             parsed_data,
-            "Status:> UNKNOWN (%02X)\nPPK CNT: %03d",
+            "Status:> UNKNOWN (%02X)\nPPK CNT: %03d\n",
             ticket->current_status,
             ticket->ppk_cnt);
         break;
