@@ -18,12 +18,15 @@ typedef enum {
     InternalLayerMessage,
     SaveSettingsMessage,
     LoadSettingsMessage,
+    DesktopStatusMessage,
+    UsbCheckMessage,
 } NotificationAppMessageType;
 
 typedef struct {
     const NotificationSequence* sequence;
     NotificationAppMessageType type;
     FuriEventFlag* back_event;
+    bool desktop_locked;
 } NotificationAppMessage;
 
 typedef enum {
@@ -39,8 +42,15 @@ typedef struct {
     Light light;
 } NotificationLedLayer;
 
-#define NOTIFICATION_SETTINGS_VERSION 0x05
-#define NOTIFICATION_SETTINGS_PATH    INT_PATH(NOTIFICATION_SETTINGS_FILE_NAME)
+#define NOTIFICATION_SETTINGS_VERSION_V5 0x05
+#define NOTIFICATION_SETTINGS_VERSION    0x06
+#define NOTIFICATION_SETTINGS_PATH       INT_PATH(NOTIFICATION_SETTINGS_FILE_NAME)
+
+typedef enum {
+    LockedBacklightModeAlways = 0,
+    LockedBacklightModeUsbOnly,
+    LockedBacklightModeCount,
+} LockedBacklightMode;
 
 typedef struct {
     //Common settings
@@ -72,6 +82,23 @@ typedef struct {
     uint32_t night_shift_end;
     bool lcd_inversion;
     RGBBacklightSettings rgb;
+} NotificationSettingsV5;
+
+typedef struct {
+    uint8_t version;
+    float display_brightness;
+    float led_brightness;
+    float speaker_volume;
+    uint32_t display_off_delay_ms;
+    int8_t contrast;
+    bool vibro_on;
+    float night_shift;
+    uint32_t night_shift_start;
+    uint32_t night_shift_end;
+    bool lcd_inversion;
+    RGBBacklightSettings rgb;
+    uint8_t locked_backlight;
+    uint8_t locked_backlight_mode;
 } NotificationSettings;
 
 struct NotificationApp {
@@ -94,9 +121,13 @@ struct NotificationApp {
     uint8_t rainbow_red;
     uint8_t rainbow_green;
     uint8_t rainbow_blue;
+
+    bool desktop_locked;
+    FuriTimer* usb_check_timer;
 };
 
 void notification_message_save_settings(NotificationApp* app);
+void notification_message_set_locked(NotificationApp* app, bool locked);
 void night_shift_timer_start(NotificationApp* app);
 void night_shift_timer_stop(NotificationApp* app);
 void rgb_backlight_update(float brightness);

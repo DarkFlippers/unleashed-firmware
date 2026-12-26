@@ -414,6 +414,7 @@ void desktop_lock(Desktop* desktop) {
     }
 
     desktop_auto_lock_inhibit(desktop);
+    notification_message_set_locked(desktop->notification, true);
     scene_manager_set_scene_state(
         desktop->scene_manager, DesktopSceneLocked, DesktopSceneLockedStateFirstEnter);
     scene_manager_next_scene(desktop->scene_manager, DesktopSceneLocked);
@@ -442,6 +443,8 @@ void desktop_unlock(Desktop* desktop) {
         cli_vcp_enable(cli_vcp);
         furi_record_close(RECORD_CLI_VCP);
     }
+
+    notification_message_set_locked(desktop->notification, false);
 
     DesktopStatus status = {.locked = false};
     furi_pubsub_publish(desktop->status_pubsub, &status);
