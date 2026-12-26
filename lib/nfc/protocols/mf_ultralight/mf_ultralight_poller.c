@@ -314,16 +314,15 @@ static NfcCommand mf_ultralight_poller_handler_read_signature(MfUltralightPoller
 
     if(instance->data->type == MfUltralightTypeUltralightAES) {
         // Best-effort before AES auth: a card without a signature must not fail the read.
-        bool present = false;
-        instance->error = mf_ultralight_poller_read_signature_aes(
-            instance, instance->data->aes_signature, &present);
-        instance->data->aes_signature_present = present;
-        if(instance->error != MfUltralightErrorNone) {
-            FURI_LOG_D(TAG, "UL-AES signature read error %d (ignored)", instance->error);
-            instance->error = MfUltralightErrorNone;
-        } else if(!present) {
-            FURI_LOG_D(TAG, "UL-AES card has no originality signature");
+        const MfUltralightError error =
+            mf_ultralight_poller_read_signature_aes(instance, instance->data->aes_signature);
+        instance->data->aes_signature_present = (error == MfUltralightErrorNone);
+        if(error != MfUltralightErrorNone) {
+            FURI_LOG_D(TAG, "UL-AES signature read error %d (ignored)", error);
+            // The card can be unselected now: select it again for the authentication
+            iso14443_3a_poller_halt(instance->iso14443_3a_poller);
         }
+        instance->error = MfUltralightErrorNone;
         instance->state = MfUltralightPollerStateAuthAes;
         return NfcCommandContinue;
     }
@@ -673,6 +672,29 @@ static bool mf_ultralight_is_secure_messaging_switch_error(MfUltralightError err
     return error == MfUltralightErrorProtocol || error == MfUltralightErrorTimeout;
 }
 
+// Random ID hides the signature until an authentication: the first read got zeros or an error.
+// Returns false if the session is lost: the UID in the next pages would be hidden again.
+static bool mf_ultralight_poller_read_hidden_signature(MfUltralightPoller* instance) {
+    if(instance->data->type != MfUltralightTypeUltralightAES ||
+       instance->data->iso14443_3a_data->uid_len != 4 || !instance->auth_context.auth_success) {
+        return true;
+    }
+
+    if(mf_ultralight_poller_read_signature_aes(instance, instance->data->aes_signature) ==
+       MfUltralightErrorNone) {
+        instance->data->aes_signature_present = true;
+        return true;
+    }
+
+    FURI_LOG_D(TAG, "UL-AES signature read after auth failed");
+    return iso14443_3a_poller_activate(instance->iso14443_3a_poller, NULL) ==
+               Iso14443_3aErrorNone &&
+           mf_ultralight_poller_authenticate_aes(
+               instance,
+               instance->auth_context.aes_key.data,
+               instance->auth_context.aes_key_type) == MfUltralightErrorNone;
+}
+
 static NfcCommand mf_ultralight_poller_handler_read_pages(MfUltralightPoller* instance) {
     MfUltralightPageReadCommandData data = {};
     uint16_t start_page = instance->pages_read;
@@ -701,6 +723,12 @@ static NfcCommand mf_ultralight_poller_handler_read_pages(MfUltralightPoller* in
             instance->data->page[start_page] = data.page[0];
             instance->pages_read++;
             instance->data->pages_read = instance->pages_read;
+        }
+
+        // After page 0, which settles plain or CMAC, and before a protected page ends the session
+        if(start_page == 0 && !mf_ultralight_poller_read_hidden_signature(instance)) {
+            instance->state = MfUltralightPollerStateReadCounters;
+            return command;
         }
 
         if(instance->pages_read == instance->pages_total) {
@@ -837,9 +865,9 @@ static NfcCommand mf_ultralight_poller_handler_read_success(MfUltralightPoller* 
     // 0x30-0x33 here (after every read, so even a partial read keeps the key) for display/save, in
     // the card's key-page byte order (memory[i] = key[15-i]) so the dump matches real tag memory and
     // writes back verbatim (datasheet 8.6.3 example / PM3 SwapEndian16). Gated on the Data key: a
-    // Random-ID read authenticates with the UIDRetrKey only to reveal the real UID (which stays in
-    // pages 0-1, where the config view reads it) and must not stash that key as the DataProtKey, nor
-    // overwrite the presented random anticollision UID.
+    // Random-ID read authenticates with the UIDRetrKey only to reveal the signature and the real UID
+    // (which stays in pages 0-1, where the config view reads it) and must not stash that key as the
+    // DataProtKey, nor overwrite the presented random anticollision UID.
     if(instance->data->type == MfUltralightTypeUltralightAES &&
        instance->auth_context.auth_success &&
        instance->auth_context.aes_key_type == MfUltralightAesKeyTypeData) {

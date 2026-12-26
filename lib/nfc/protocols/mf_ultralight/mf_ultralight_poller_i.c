@@ -7,6 +7,9 @@
 
 #define TAG "MfUltralightPoller"
 
+// 5 ms: the standard FWT is too short for READ_SIG with a MAC, up to 4.94 ms (MF0AES20 Table 44)
+#define MF_ULTRALIGHT_POLLER_AES_CMAC_FWT_FC (67800)
+
 MfUltralightError mf_ultralight_process_error(Iso14443_3aError error) {
     MfUltralightError ret = MfUltralightErrorNone;
 
@@ -450,8 +453,8 @@ MfUltralightError mf_ultralight_poller_read_page(
 // plain command (code + args); the 8-byte command MAC over (CmdCtr || cmd) is appended before
 // sending. The response is `resp_len` body bytes followed by an 8-byte MAC over ((CmdCtr+1) || body);
 // `resp_len` is 0 for a WRITE, whose ACK is replaced by that standalone MAC over CmdCtr (§8.8.3). On
-// success the body (if any) is copied to `resp` and the command counter advances by 2 - but only
-// after the response MAC verifies, so a failed frame can't desync a continued session.
+// success the body (if any) is copied to `resp` and the command counter advances by 2. After an error
+// the session is lost: authenticate again before the next command.
 static MfUltralightError mf_ultralight_poller_txrx_aes_cmac(
     MfUltralightPoller* instance,
     const uint8_t* cmd,
@@ -471,7 +474,7 @@ static MfUltralightError mf_ultralight_poller_txrx_aes_cmac(
             instance->iso14443_3a_poller,
             instance->tx_buffer,
             instance->rx_buffer,
-            MF_ULTRALIGHT_POLLER_STANDARD_FWT_FC);
+            MF_ULTRALIGHT_POLLER_AES_CMAC_FWT_FC);
         if(error != Iso14443_3aErrorNone) {
             // A NAK (bad CMAC, locked page, ...) is a bare 4-bit frame with no CRC (§8.8.3).
             ret = mf_ultralight_process_error(error);
@@ -605,71 +608,43 @@ MfUltralightError
     return ret;
 }
 
+static MfUltralightError mf_ultralight_poller_read_signature_bytes(
+    MfUltralightPoller* instance,
+    uint8_t* signature,
+    size_t size) {
+    const uint8_t cmd[2] = {MF_ULTRALIGHT_CMD_READ_SIG, 0x00};
+    if(instance->aes_cmac.active) {
+        return mf_ultralight_poller_txrx_aes_cmac(instance, cmd, sizeof(cmd), signature, size);
+    }
+
+    bit_buffer_copy_bytes(instance->tx_buffer, cmd, sizeof(cmd));
+    const Iso14443_3aError error = iso14443_3a_poller_send_standard_frame(
+        instance->iso14443_3a_poller,
+        instance->tx_buffer,
+        instance->rx_buffer,
+        MF_ULTRALIGHT_POLLER_STANDARD_FWT_FC);
+    if(error != Iso14443_3aErrorNone) return mf_ultralight_process_error(error);
+    if(bit_buffer_get_size_bytes(instance->rx_buffer) != size) return MfUltralightErrorProtocol;
+
+    bit_buffer_write_bytes(instance->rx_buffer, signature, size);
+    return MfUltralightErrorNone;
+}
+
 MfUltralightError
     mf_ultralight_poller_read_signature(MfUltralightPoller* instance, MfUltralightSignature* data) {
     furi_check(instance);
     furi_check(data);
 
-    MfUltralightError ret = MfUltralightErrorNone;
-    Iso14443_3aError error = Iso14443_3aErrorNone;
-
-    do {
-        const uint8_t read_signature_cmd[2] = {MF_ULTRALIGHT_CMD_READ_SIG, 0x00};
-        bit_buffer_copy_bytes(instance->tx_buffer, read_signature_cmd, sizeof(read_signature_cmd));
-        error = iso14443_3a_poller_send_standard_frame(
-            instance->iso14443_3a_poller,
-            instance->tx_buffer,
-            instance->rx_buffer,
-            MF_ULTRALIGHT_POLLER_STANDARD_FWT_FC);
-        if(error != Iso14443_3aErrorNone) {
-            ret = mf_ultralight_process_error(error);
-            break;
-        }
-        if(bit_buffer_get_size_bytes(instance->rx_buffer) != sizeof(MfUltralightSignature)) {
-            ret = MfUltralightErrorProtocol;
-            break;
-        }
-        bit_buffer_write_bytes(instance->rx_buffer, data, sizeof(MfUltralightSignature));
-    } while(false);
-
-    return ret;
+    return mf_ultralight_poller_read_signature_bytes(instance, data->data, sizeof(data->data));
 }
 
-MfUltralightError mf_ultralight_poller_read_signature_aes(
-    MfUltralightPoller* instance,
-    uint8_t* signature,
-    bool* present) {
+MfUltralightError
+    mf_ultralight_poller_read_signature_aes(MfUltralightPoller* instance, uint8_t* signature) {
     furi_check(instance);
     furi_check(signature);
-    furi_check(present);
 
-    *present = false;
-    MfUltralightError ret = MfUltralightErrorNone;
-    Iso14443_3aError error = Iso14443_3aErrorNone;
-
-    do {
-        // Same READ_SIG (0x3C 0x00) as the 32-byte variant; MF0AES20 answers 48 bytes (secp192r1).
-        const uint8_t read_signature_cmd[2] = {MF_ULTRALIGHT_CMD_READ_SIG, 0x00};
-        bit_buffer_copy_bytes(instance->tx_buffer, read_signature_cmd, sizeof(read_signature_cmd));
-        error = iso14443_3a_poller_send_standard_frame(
-            instance->iso14443_3a_poller,
-            instance->tx_buffer,
-            instance->rx_buffer,
-            MF_ULTRALIGHT_POLLER_STANDARD_FWT_FC);
-        if(error != Iso14443_3aErrorNone) {
-            ret = mf_ultralight_process_error(error);
-            break;
-        }
-        // A card that answers but not with a full 48-byte signature counts as "no signature"
-        // (present stays false), not a transport error - matches mf_plus's best-effort read.
-        if(bit_buffer_get_size_bytes(instance->rx_buffer) != MF_ULTRALIGHT_AES_SIGNATURE_SIZE) {
-            break;
-        }
-        bit_buffer_write_bytes(instance->rx_buffer, signature, MF_ULTRALIGHT_AES_SIGNATURE_SIZE);
-        *present = true;
-    } while(false);
-
-    return ret;
+    return mf_ultralight_poller_read_signature_bytes(
+        instance, signature, MF_ULTRALIGHT_AES_SIGNATURE_SIZE);
 }
 
 MfUltralightError mf_ultralight_poller_read_counter(
