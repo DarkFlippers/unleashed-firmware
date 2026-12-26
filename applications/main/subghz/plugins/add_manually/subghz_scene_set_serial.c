@@ -109,7 +109,10 @@ void subghz_scene_set_serial_on_enter(void* context) {
     furi_assert(byte_ptr);
     furi_assert(byte_count > 0);
 
-    *((uint32_t*)byte_ptr) = __bswap32(*((uint32_t*)byte_ptr)); // Convert
+    // The 5 bytes of BelKorn are big endian already
+    if(byte_count == sizeof(uint32_t)) {
+        *((uint32_t*)byte_ptr) = __bswap32(*((uint32_t*)byte_ptr)); // Convert
+    }
 
     // Setup view
     ByteInput* byte_input = subghz->byte_input;
@@ -217,6 +220,8 @@ bool subghz_scene_set_serial_on_event(void* context, SceneManagerEvent event) {
                 subghz->gen_info->honeywell.serial = serial;
                 break;
             }
+            case GenBelKorn: // Big endian already
+                break;
             // Not needed for these types
             case GenData:
             case GenSecPlus1:
