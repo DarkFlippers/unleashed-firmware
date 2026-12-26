@@ -10,6 +10,9 @@
 /** Optional timeout argument in milliseconds, forever by default */
 #define JS_KEY_TIMEOUT_ARG JS_VALUE_SIMPLE_W_DEFAULT(JsValueTypeInt32, int32_val, -1)
 
+/** One argument, the path to a file */
+extern const JsValueArguments js_key_path_args;
+
 /** @returns `has_key`, with the JS error set if it is `false` */
 bool js_key_check(struct mjs* mjs, bool has_key);
 

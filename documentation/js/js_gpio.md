@@ -90,6 +90,8 @@ Attaches an interrupt to a pin configured with `direction: "in"` and
 An event loop `Contract` object that identifies the interrupt event source. The
 event does not produce any extra data.
 
+An interrupt on pin PB2 uses the same line as the `nfc` and `vgm` modules. A script cannot use both.
+
 ### Pin.isPwmSupported()
 Determines whether this pin supports PWM.
 If `false`, all other PWM-related methods on this pin will throw an error when called.
@@ -103,7 +105,7 @@ Sets PWM parameters and starts the PWM.
 Configures the pin with `{ direction: "out", outMode: "push_pull" }`.
 Throws an error if PWM is not supported on this pin.
 
-PWM on pin PA7 uses the same timer as the `infrared`, `rfid` and `ibutton` modules. Stop it before using them.
+PWM on pin PA7 uses the same timer as the `infrared`, `rfid`, `ibutton` and `nfc` modules. Stop it before using them.
 
 **Parameters**
   - `freq`: Frequency in Hz

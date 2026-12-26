@@ -138,7 +138,7 @@ static void js_ibutton_emulate(struct mjs* mjs) {
 
     ibutton_worker_emulate_start(ibutton->worker, ibutton->key);
     ibutton->emulating = true;
-    js_hardware_set(mjs, JS_IBUTTON_EMULATE_HARDWARE, "ibutton.stop()");
+    js_hardware_set(mjs, JS_IBUTTON_EMULATE_HARDWARE, "call ibutton.stop() first");
 
     mjs_return(mjs, MJS_UNDEFINED);
 }
@@ -154,12 +154,9 @@ static void js_ibutton_stop(struct mjs* mjs) {
     js_hardware_set(mjs, JS_IBUTTON_EMULATE_HARDWARE, NULL);
 }
 
-static const JsValueDeclaration js_ibutton_path_arg_list[] = {JS_VALUE_SIMPLE(JsValueTypeString)};
-static const JsValueArguments js_ibutton_path_args = JS_VALUE_ARGS(js_ibutton_path_arg_list);
-
 static void js_ibutton_load(struct mjs* mjs) {
     const char* path;
-    JS_VALUE_PARSE_ARGS_OR_RETURN(mjs, &js_ibutton_path_args, &path);
+    JS_VALUE_PARSE_ARGS_OR_RETURN(mjs, &js_key_path_args, &path);
 
     JsIbutton* ibutton = JS_GET_CONTEXT(mjs);
     if(!js_hardware_check(mjs, JsHardwareRfid)) return;
@@ -173,7 +170,7 @@ static void js_ibutton_load(struct mjs* mjs) {
 
 static void js_ibutton_save(struct mjs* mjs) {
     const char* path;
-    JS_VALUE_PARSE_ARGS_OR_RETURN(mjs, &js_ibutton_path_args, &path);
+    JS_VALUE_PARSE_ARGS_OR_RETURN(mjs, &js_key_path_args, &path);
 
     JsIbutton* ibutton = JS_GET_CONTEXT(mjs);
     if(!js_hardware_check(mjs, JsHardwareRfid)) return;

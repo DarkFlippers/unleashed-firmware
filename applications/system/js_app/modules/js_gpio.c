@@ -46,6 +46,11 @@ static void js_gpio_int_cb(void* arg) {
     furi_semaphore_release(semaphore);
 }
 
+static uint8_t js_gpio_interrupt_hardware(const JsGpioPinInst* manager_data) {
+    // Pins with the same number on different ports share the line
+    return manager_data->pin->pin == gpio_nfc_irq_rfid_pull.pin ? JsHardwareExti2 : 0;
+}
+
 /**
  * @brief Initializes a GPIO pin according to the provided mode object
  * 
@@ -165,6 +170,10 @@ static void js_gpio_init(struct mjs* mjs) {
     }
 
     JsGpioPinInst* manager_data = JS_GET_CONTEXT(mjs);
+    const bool takes_interrupt = direction == JsGpioDirectionIn &&
+                                 in_mode >= JsGpioInModeInterrupt && !manager_data->had_interrupt;
+    if(takes_interrupt && !js_hardware_check(mjs, js_gpio_interrupt_hardware(manager_data)))
+        return;
     furi_hal_gpio_init(manager_data->pin, mode, pull, GpioSpeedVeryHigh);
 }
 
@@ -232,10 +241,13 @@ static void js_gpio_interrupt(struct mjs* mjs) {
 
     // interrupt handling
     if(!manager_data->had_interrupt) {
+        const uint8_t hardware = js_gpio_interrupt_hardware(manager_data);
+        if(!js_hardware_check(mjs, hardware)) return;
         furi_hal_gpio_add_int_callback(
             manager_data->pin, js_gpio_int_cb, manager_data->interrupt_semaphore);
         furi_hal_gpio_enable_int_callback(manager_data->pin);
         manager_data->had_interrupt = true;
+        js_hardware_set(mjs, hardware, "pin PB2 has an interrupt");
     }
 
     // make contract
@@ -326,7 +338,7 @@ static void js_gpio_pwm_write(struct mjs* mjs) {
         if(!js_hardware_check(mjs, hardware)) return;
         furi_hal_pwm_start(manager_data->pwm_output, frequency, duty);
         *manager_data->pwm_running = true;
-        js_hardware_set(mjs, hardware, "pwmStop() on PA7");
+        js_hardware_set(mjs, hardware, "call pwmStop() on PA7 first");
     }
 }
 

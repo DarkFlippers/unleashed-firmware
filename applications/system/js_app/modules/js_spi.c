@@ -26,23 +26,14 @@ static bool check_arg_count_range(struct mjs* mjs, size_t min_count, size_t max_
     return true;
 }
 
-static bool js_spi_is_acquired(struct mjs* mjs) {
-    JsSpiInst* spi = get_this_ctx(mjs);
-    return spi->acquired_bus;
-}
-
-static bool js_spi_check_bus(struct mjs* mjs) {
-    return js_spi_is_acquired(mjs) || js_hardware_check(mjs, JsHardwareSpi);
-}
-
 static void js_spi_acquire(struct mjs* mjs) {
     if(!check_arg_count_range(mjs, 0, 0)) return;
-    if(!js_spi_check_bus(mjs)) return;
     JsSpiInst* spi = get_this_ctx(mjs);
     if(!spi->acquired_bus) {
+        if(!js_hardware_check(mjs, JsHardwareSpi)) return;
         furi_hal_spi_acquire(&furi_hal_spi_bus_handle_external);
         spi->acquired_bus = true;
-        js_hardware_set(mjs, JsHardwareSpi, "spi.release()");
+        js_hardware_set(mjs, JsHardwareSpi, "call spi.release() first");
     }
     mjs_return(mjs, MJS_UNDEFINED);
 }
@@ -56,6 +47,15 @@ static void js_spi_release(struct mjs* mjs) {
         js_hardware_set(mjs, JsHardwareSpi, NULL);
     }
     mjs_return(mjs, MJS_UNDEFINED);
+}
+
+static bool js_spi_is_acquired(struct mjs* mjs) {
+    JsSpiInst* spi = get_this_ctx(mjs);
+    return spi->acquired_bus;
+}
+
+static bool js_spi_check_bus(struct mjs* mjs) {
+    return js_spi_is_acquired(mjs) || js_hardware_check(mjs, JsHardwareSpi);
 }
 
 static void js_spi_write(struct mjs* mjs) {

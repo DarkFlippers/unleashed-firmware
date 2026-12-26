@@ -72,6 +72,9 @@ export interface Pin {
     /**
      * Returns an `event_loop` event that can be used to listen to interrupts,
      * as configured by `init`
+     *
+     * An interrupt on pin PB2 uses the same line as the `nfc` and `vgm` modules. A
+     * script cannot use both.
      * @version Added in JS SDK 0.1
      */
     interrupt(): Contract;
@@ -88,8 +91,8 @@ export interface Pin {
      * `{ direction: "out", outMode: "push_pull" }`. Throws an error if PWM is
      * not supported on this pin.
      *
-     * PWM on pin PA7 uses the same timer as the `infrared`, `rfid` and `ibutton`
-     * modules. Stop it before using them.
+     * PWM on pin PA7 uses the same timer as the `infrared`, `rfid`, `ibutton` and
+     * `nfc` modules. Stop it before using them.
      * @param freq Frequency in Hz
      * @param duty Duty cycle in %
      * @version Added in JS SDK 0.2, extra feature `"gpio-pwm"`

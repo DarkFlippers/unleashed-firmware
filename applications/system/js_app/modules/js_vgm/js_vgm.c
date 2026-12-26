@@ -121,7 +121,8 @@ static void js_vgm_delta_yaw(struct mjs* mjs) {
 
 static void* js_vgm_create(struct mjs* mjs, mjs_val_t* object, JsModules* modules) {
     UNUSED(modules);
-    if(!js_hardware_check(mjs, JsHardwareSpi)) return NULL;
+    if(!js_hardware_check(mjs, JsHardwareSpi | JsHardwareExti2)) return NULL;
+    js_hardware_set(mjs, JsHardwareExti2, "the vgm module is loaded");
     JsVgmInst* vgm = malloc(sizeof(JsVgmInst));
     vgm->imu = imu_alloc();
     vgm->present = imu_present(vgm->imu);

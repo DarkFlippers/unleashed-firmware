@@ -53,6 +53,7 @@ static void js_subghz_set_rx(struct mjs* mjs) {
         mjs_return(mjs, MJS_UNDEFINED);
         return;
     }
+    if(!js_hardware_check(mjs, JsHardwareSpi)) return;
 
     if(js_subghz->state != JsSubghzRadioStateRX) {
         subghz_devices_set_rx(js_subghz->radio_device);
@@ -72,6 +73,7 @@ static void js_subghz_set_idle(struct mjs* mjs) {
         mjs_return(mjs, MJS_UNDEFINED);
         return;
     }
+    if(!js_hardware_check(mjs, JsHardwareSpi)) return;
 
     if(js_subghz->state != JsSubghzRadioStateIDLE) {
         subghz_devices_idle(js_subghz->radio_device);
@@ -91,6 +93,7 @@ static void js_subghz_get_rssi(struct mjs* mjs) {
         mjs_return(mjs, MJS_UNDEFINED);
         return;
     }
+    if(!js_hardware_check(mjs, JsHardwareSpi)) return;
 
     if(js_subghz->state != JsSubghzRadioStateRX) {
         mjs_return(mjs, MJS_UNDEFINED);
@@ -155,6 +158,7 @@ static void js_subghz_set_frequency(struct mjs* mjs) {
         mjs_return(mjs, MJS_UNDEFINED);
         return;
     }
+    if(!js_hardware_check(mjs, JsHardwareSpi)) return;
 
     if(js_subghz->state != JsSubghzRadioStateIDLE) {
         mjs_prepend_errorf(mjs, MJS_INTERNAL_ERROR, "Radio is not in IDLE state");
@@ -205,7 +209,7 @@ static void js_subghz_transmit_file(struct mjs* mjs) {
         mjs_return(mjs, MJS_UNDEFINED);
         return;
     }
-    if(!js_hardware_check(mjs, JsHardwareTim2 | JsHardwareDma2Ch1)) return;
+    if(!js_hardware_check(mjs, JsHardwareTim2 | JsHardwareDma2Ch1 | JsHardwareSpi)) return;
 
     mjs_val_t file = mjs_arg(mjs, 0);
     if(!mjs_is_string(file)) {
@@ -458,8 +462,8 @@ static void js_subghz_setup(struct mjs* mjs) {
     // module attached. Compare the device the loader actually handed back.
     js_subghz->is_external =
         (js_subghz->radio_device != subghz_devices_get_by_name(SUBGHZ_DEVICE_CC1101_INT_NAME));
-    if(js_subghz->is_external) js_hardware_set(mjs, JsHardware5V, "subghz.end()");
-    js_hardware_set(mjs, JsHardwareRadio, "subghz.end()");
+    if(js_subghz->is_external) js_hardware_set(mjs, JsHardware5V, "call subghz.end() first");
+    js_hardware_set(mjs, JsHardwareRadio, "call subghz.end() first");
 
     js_subghz->state = JsSubghzRadioStateIDLE;
     js_subghz->frequency = 433920000;
@@ -480,6 +484,7 @@ static void js_subghz_end(struct mjs* mjs) {
         mjs_return(mjs, MJS_UNDEFINED);
         return;
     }
+    if(!js_hardware_check(mjs, JsHardwareSpi)) return;
 
     subghz_devices_sleep(js_subghz->radio_device);
     radio_device_loader_end(js_subghz->radio_device);
