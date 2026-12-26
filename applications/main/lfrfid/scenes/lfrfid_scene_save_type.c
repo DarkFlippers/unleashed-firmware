@@ -36,7 +36,7 @@ void lfrfid_scene_save_type_on_enter(void* context) {
                 app);
         }
 
-        // the HID Proximity formats saved as Generic HIDProx sit with H10301
+        // the HID Proximity formats, saved as a Generic HID protocol, sit with H10301
         if(i == LFRFIDProtocolH10301) {
             for(size_t format_index = 0; format_index < LFRFID_HID_FORMAT_COUNT; format_index++) {
                 lfrfid_manual_format_get_label(

@@ -192,11 +192,8 @@ bool protocol_hid_ex_generic_write_data(ProtocolHIDEx* protocol, void* data) {
 void protocol_hid_ex_generic_render_data(ProtocolHIDEx* protocol, FuriString* result) {
     UNUSED(protocol);
 
-    // TODO FL-3518: parser and render functions
-    furi_string_set(
-        result,
-        "Type: Generic HID Extended\n"
-        "Data: Unknown");
+    // like Generic HIDProx, whose callers show the data themselves
+    furi_string_set(result, "Generic HID Extended");
 }
 
 const ProtocolBase protocol_hid_ex_generic = {
