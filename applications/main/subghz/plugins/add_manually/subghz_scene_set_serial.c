@@ -209,6 +209,15 @@ bool subghz_scene_set_serial_on_event(void* context, SceneManagerEvent event) {
                 break;
             }
 
+            if(subghz->gen_info->type == GenHoneywell &&
+               subghz->gen_info->honeywell.serial > 0xFFFFF) {
+                // Restore the byte order shown by ByteInput so the user can correct it.
+                subghz->gen_info->honeywell.serial =
+                    __bswap32(subghz->gen_info->honeywell.serial);
+                byte_input_set_header_text(subghz->byte_input, "Serial must be <= 0xFFFFF");
+                return true;
+            }
+
             switch(subghz->gen_info->type) {
             case GenFaacSLH:
             case GenKeeloq:
