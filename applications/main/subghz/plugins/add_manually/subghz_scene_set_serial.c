@@ -198,9 +198,25 @@ bool subghz_scene_set_serial_on_event(void* context, SceneManagerEvent event) {
             case GenAERF:
                 subghz->gen_info->aerf.serial = __bswap32(subghz->gen_info->aerf.serial);
                 break;
-            case GenHoneywell:
-                subghz->gen_info->honeywell.serial = __bswap32(subghz->gen_info->honeywell.serial);
+            case GenHoneywell: {
+                const uint32_t serial = __bswap32(subghz->gen_info->honeywell.serial);
+                if(serial > 0xFFFFF) {
+                    notification_message(subghz->notifications, &sequence_error);
+                    byte_input_set_header_text(subghz->byte_input, "Serial must be <= 0xFFFFF");
+                    // Re-binding resets ByteInput to the keyboard view (alternate input
+                    // hides the header) and moves the cursor to byte 0 to clear high bits.
+                    byte_input_set_result_callback(
+                        subghz->byte_input,
+                        subghz_scene_set_serial_byte_input_callback,
+                        NULL,
+                        subghz,
+                        (uint8_t*)&subghz->gen_info->honeywell.serial,
+                        sizeof(subghz->gen_info->honeywell.serial));
+                    return true;
+                }
+                subghz->gen_info->honeywell.serial = serial;
                 break;
+            }
             // Not needed for these types
             case GenData:
             case GenSecPlus1:
