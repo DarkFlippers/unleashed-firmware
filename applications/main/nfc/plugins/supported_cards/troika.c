@@ -7,6 +7,7 @@
 #include <bit_lib/bit_lib.h>
 #include <nfc/protocols/mf_classic/mf_classic_poller_sync.h>
 #include "../../api/mosgortrans/mosgortrans_util.h"
+#include "plantain_parser_util.h"
 
 #define TAG "Troika"
 
@@ -122,6 +123,13 @@ static bool troika_verify_type(Nfc* nfc, MfClassicType type) {
             FURI_LOG_D(TAG, "Failed to read block %u: %d", block_num, error);
             break;
         }
+
+        // The Troika keys do not open the Plantain half of a hybrid card
+        if(type == MfClassicType4k && plantain_purse_auth(nfc)) {
+            FURI_LOG_D(TAG, "Has a Plantain purse");
+            break;
+        }
+
         FURI_LOG_D(TAG, "Verify success!");
         verified = true;
     } while(false);
@@ -201,6 +209,9 @@ static bool troika_parse(const NfcDevice* device, FuriString* parsed_data) {
         const uint64_t key =
             bit_lib_bytes_to_num_be(sec_tr->key_a.data, COUNT_OF(sec_tr->key_a.data));
         if(key != cfg.keys[cfg.data_sector].a) break;
+
+        // The two_cities parser shows both halves of a hybrid card
+        if(plantain_has_purse_key(data)) break;
 
         FuriString* metro_result = furi_string_alloc();
         FuriString* ground_result = furi_string_alloc();
