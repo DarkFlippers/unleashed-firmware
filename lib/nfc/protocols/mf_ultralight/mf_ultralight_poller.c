@@ -383,11 +383,7 @@ static NfcCommand mf_ultralight_poller_handler_read_counters(MfUltralightPoller*
         const uint8_t counter_num = instance->counters_read;
         MfUltralightCounter* counter = &instance->data->counter[counter_num];
         FURI_LOG_D(TAG, "Reading counter %d", counter_num);
-        // Over secure messaging the plain READ_CNT is rejected; use the CMAC-wrapped variant.
-        instance->error =
-            instance->aes_cmac.active ?
-                mf_ultralight_poller_read_counter_aes_cmac(instance, counter_num, counter) :
-                mf_ultralight_poller_read_counter(instance, counter_num, counter);
+        instance->error = mf_ultralight_poller_read_counter(instance, counter_num, counter);
         if(instance->error != MfUltralightErrorNone) {
             FURI_LOG_D(TAG, "Failed to read %d counter", instance->counters_read);
             instance->state = MfUltralightPollerStateReadTearingFlags;
@@ -710,8 +706,6 @@ static NfcCommand mf_ultralight_poller_handler_read_pages(MfUltralightPoller* in
             FURI_LOG_D(TAG, "Failed to calculate sector and tag from %d page", start_page);
             instance->error = MfUltralightErrorProtocol;
         }
-    } else if(instance->aes_cmac.active) {
-        instance->error = mf_ultralight_poller_read_page_aes_cmac(instance, start_page, &data);
     } else {
         instance->error = mf_ultralight_poller_read_page(instance, start_page, &data);
     }
@@ -767,6 +761,9 @@ static NfcCommand mf_ultralight_poller_handler_read_pages(MfUltralightPoller* in
 }
 
 static NfcCommand mf_ultralight_poller_handler_try_default_pass(MfUltralightPoller* instance) {
+    // The field reset before this state ended the secure-messaging session
+    instance->aes_cmac.active = false;
+
     do {
         if(!mf_ultralight_support_feature(
                instance->feature_set, MfUltralightFeatureSupportPasswordAuth))
