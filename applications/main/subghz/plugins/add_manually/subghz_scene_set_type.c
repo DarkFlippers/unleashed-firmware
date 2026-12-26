@@ -62,6 +62,7 @@ static const char* submenu_names[SetTypeMAX] = {
     [SetTypeHollarm] = "Hollarm",
     [SetTypeHoltekHT6P20B] = "Holtek HT6P20B",
     [SetTypeHomeGate] = "KL: HomeGate",
+    [SetTypeHoneywell5834] = "Honeywell 5834-4",
     [SetTypeHormannEcoStar] = "KL: Hor. EcoStar",
     [SetTypeIronLogic] = "KL: IronLogic",
     [SetTypeIronLogicSmart] = "KL: IronLogic SM",
@@ -342,6 +343,14 @@ bool subghz_scene_set_type_generate_protocol_from_infos(SubGhz* subghz) {
             gen_info.aerf.cnt,
             gen_info.aerf.installer_byte);
         break;
+    case GenHoneywell:
+        generated_protocol = subghz_txrx_gen_honeywell_protocol(
+            subghz->txrx,
+            gen_info.mod,
+            gen_info.freq,
+            gen_info.honeywell.serial,
+            gen_info.honeywell.btn);
+        break;
     default:
         furi_crash("Not implemented");
         break;
@@ -383,6 +392,11 @@ bool subghz_scene_set_type_proceed(SubGhz* subghz) {
             scene_manager_next_scene(subghz->scene_manager, SubGhzSceneSetSeed);
             return true;
         }
+        // Each button of the fob is a file of its own, so there is no default one
+        if(subghz->gen_info->type == GenHoneywell) {
+            scene_manager_next_scene(subghz->scene_manager, SubGhzSceneSetButton);
+            return true;
+        }
         generated_protocol = subghz_scene_set_type_generate_protocol_from_infos(subghz);
     } else if(
         scene_manager_get_scene_state(subghz->scene_manager, SubGhzSceneStart) ==
@@ -412,6 +426,7 @@ bool subghz_scene_set_type_proceed(SubGhz* subghz) {
         case GenPPA: // Serial (u22), Button (u2), Counter (u11)
         case GenNeroRadio: // Serial (u24), Button (u8)
         case GenAERF: // Serial (u28), Button (u4), Counter (u16), optional installer byte (u8)
+        case GenHoneywell: // Serial (u20), Button (from a menu)
             scene_manager_next_scene(subghz->scene_manager, SubGhzSceneSetSerial);
             break;
         }

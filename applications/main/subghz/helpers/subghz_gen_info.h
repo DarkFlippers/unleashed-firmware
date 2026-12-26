@@ -24,6 +24,7 @@ typedef enum {
     GenPPA,
     GenNeroRadio,
     GenAERF,
+    GenHoneywell,
 } GenType;
 
 typedef struct {
@@ -155,6 +156,10 @@ typedef struct {
             uint8_t installer_byte;
             bool custom_byte;
         } aerf;
+        struct {
+            uint32_t serial;
+            uint8_t btn;
+        } honeywell;
     };
 } GenInfo;
 

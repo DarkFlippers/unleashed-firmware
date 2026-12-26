@@ -4,6 +4,17 @@
 
 #define TAG "SubGhzSetButton"
 
+// Event bytes a real 5834-4 sends: one loop bit per button, 0x02 is always set
+static const struct {
+    const char* name;
+    uint8_t code;
+} honeywell_buttons[] = {
+    {"Arm Away", 0x12},
+    {"Arm Stay", 0x42},
+    {"Disarm", 0x22},
+    {"Panic", 0x82},
+};
+
 void subghz_scene_set_button_byte_input_callback(void* context) {
     SubGhz* subghz = context;
 
@@ -12,6 +23,20 @@ void subghz_scene_set_button_byte_input_callback(void* context) {
 
 void subghz_scene_set_button_on_enter(void* context) {
     SubGhz* subghz = context;
+
+    if(subghz->gen_info->type == GenHoneywell) {
+        submenu_set_header(subghz->submenu, subghz_set_type_name(SetTypeHoneywell5834));
+        for(size_t i = 0; i < COUNT_OF(honeywell_buttons); i++) {
+            submenu_add_item(
+                subghz->submenu,
+                honeywell_buttons[i].name,
+                i,
+                subghz_scene_set_type_submenu_callback,
+                subghz);
+        }
+        view_dispatcher_switch_to_view(subghz->view_dispatcher, SubGhzViewIdMenu);
+        return;
+    }
 
     uint8_t* byte_ptr = NULL;
     uint8_t byte_count = 0;
@@ -116,7 +141,13 @@ bool subghz_scene_set_button_on_event(void* context, SceneManagerEvent event) {
     bool consumed = false;
 
     if(event.type == SceneManagerEventTypeCustom) {
-        if(event.event == SubGhzCustomEventByteInputDone) {
+        if(subghz->gen_info->type == GenHoneywell) {
+            if(event.event < COUNT_OF(honeywell_buttons)) {
+                subghz->gen_info->honeywell.btn = honeywell_buttons[event.event].code;
+                subghz_scene_set_type_generate_protocol_from_infos(subghz);
+                consumed = true;
+            }
+        } else if(event.event == SubGhzCustomEventByteInputDone) {
             switch(subghz->gen_info->type) {
             case GenFaacSLH:
             case GenKeeloq:
@@ -161,4 +192,5 @@ void subghz_scene_set_button_on_exit(void* context) {
     // Clear view
     byte_input_set_result_callback(subghz->byte_input, NULL, NULL, NULL, NULL, 0);
     byte_input_set_header_text(subghz->byte_input, "");
+    submenu_reset(subghz->submenu);
 }

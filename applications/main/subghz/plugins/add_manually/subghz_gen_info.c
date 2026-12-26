@@ -1058,6 +1058,14 @@ void subghz_scene_set_type_fill_generation_infos(GenInfo* infos_dest, SetType ty
             .aerf.installer_byte = 0x00,
             .aerf.custom_byte = false};
         break;
+    case SetTypeHoneywell5834:
+        gen_info = (GenInfo){
+            .type = GenHoneywell,
+            .mod = "AM650",
+            .freq = 345000000,
+            // the button comes from the menu in the button scene
+            .honeywell.serial = key & 0x000FFFFF};
+        break;
     default:
         furi_crash("Not implemented");
         break;
