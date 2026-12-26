@@ -314,16 +314,13 @@ static NfcCommand mf_ultralight_poller_handler_read_signature(MfUltralightPoller
 
     if(instance->data->type == MfUltralightTypeUltralightAES) {
         // Best-effort before AES auth: a card without a signature must not fail the read.
-        bool present = false;
-        instance->error = mf_ultralight_poller_read_signature_aes(
-            instance, instance->data->aes_signature, &present);
-        instance->data->aes_signature_present = present;
-        if(instance->error != MfUltralightErrorNone) {
-            FURI_LOG_D(TAG, "UL-AES signature read error %d (ignored)", instance->error);
-            instance->error = MfUltralightErrorNone;
-        } else if(!present) {
-            FURI_LOG_D(TAG, "UL-AES card has no originality signature");
+        const MfUltralightError error =
+            mf_ultralight_poller_read_signature_aes(instance, instance->data->aes_signature);
+        instance->data->aes_signature_present = (error == MfUltralightErrorNone);
+        if(error != MfUltralightErrorNone) {
+            FURI_LOG_D(TAG, "UL-AES signature read error %d (ignored)", error);
         }
+        instance->error = MfUltralightErrorNone;
         instance->state = MfUltralightPollerStateAuthAes;
         return NfcCommandContinue;
     }
@@ -701,6 +698,15 @@ static NfcCommand mf_ultralight_poller_handler_read_pages(MfUltralightPoller* in
             instance->data->page[start_page] = data.page[0];
             instance->pages_read++;
             instance->data->pages_read = instance->pages_read;
+        }
+
+        // Random ID hides the signature until an authentication: the first read got zeros. A
+        // protected page ends the session, so read it again before the other pages.
+        if(start_page == 0 && instance->data->type == MfUltralightTypeUltralightAES &&
+           instance->data->iso14443_3a_data->uid_len == 4 && instance->auth_context.auth_success &&
+           mf_ultralight_poller_read_signature_aes(instance, instance->data->aes_signature) ==
+               MfUltralightErrorNone) {
+            instance->data->aes_signature_present = true;
         }
 
         if(instance->pages_read == instance->pages_total) {

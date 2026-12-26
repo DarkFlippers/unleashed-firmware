@@ -52,8 +52,7 @@ static void mf_ultralight_listener_send_response(MfUltralightListener* instance)
     if(instance->aes_sec_msg) {
         const size_t n = bit_buffer_get_size_bytes(instance->tx_buffer);
         // The MAC-appended response must fit the tx buffer; always true for UL-AES, whose secure
-        // (MAC-wrapped) responses are at most 16 bytes. The 48-byte READ_SIG reply is served plain,
-        // not through this path.
+        // (MAC-wrapped) responses are at most the 48 bytes of READ_SIG.
         furi_check(n + MF_ULTRALIGHT_AES_CMAC_SIZE <= MF_ULTRALIGHT_LISTENER_MAX_TX_BUFF_SIZE);
         uint8_t mac8[MF_ULTRALIGHT_AES_CMAC_SIZE];
         mf_ultralight_aes_cmac8_ctr(
@@ -88,6 +87,32 @@ static bool mf_ultralight_aes_verify_strip_cmd(MfUltralightListener* instance, B
     return true;
 }
 
+// With Random ID on, every power-up takes a new 4-byte ID that starts with 08h (MF0AES20 §8.5.2)
+static void mf_ultralight_aes_listener_power_up(MfUltralightListener* instance) {
+    const MfUltralightData* data = instance->data;
+    const Iso14443_3aData* iso14443_3a_data = data->iso14443_3a_data;
+
+    // A dump without the configuration page still shows it by the 4-byte ID
+    instance->aes_random_id =
+        data->type == MfUltralightTypeUltralightAES &&
+        (iso14443_3a_data->uid_len == 4 ||
+         (data->page[MF_ULTRALIGHT_AES_CFG_PAGE].data[0] & MF_ULTRALIGHT_AES_CFG_RID_ACT));
+    if(!instance->aes_random_id) return;
+
+    uint8_t uid[4];
+    furi_hal_random_fill_buf(uid, sizeof(uid));
+    uid[0] = 0x08;
+    // The top two bits are the UID size, 0 for 4 bytes
+    uint8_t atqa[2] = {iso14443_3a_data->atqa[0] & 0x3F, iso14443_3a_data->atqa[1]};
+    nfc_iso14443a_listener_set_col_res_data(
+        instance->iso14443_3a_listener->nfc, uid, sizeof(uid), atqa, iso14443_3a_data->sak);
+}
+
+// Random ID hides the real UID and the signature until an authentication (MF0AES20 §8.5.2)
+static bool mf_ultralight_aes_listener_is_uid_hidden(const MfUltralightListener* instance) {
+    return instance->aes_random_id && instance->auth_state == MfUltralightListenerAuthStateIdle;
+}
+
 static void mf_ultralight_listener_perform_read(
     MfUltralightPage* pages,
     MfUltralightListener* instance,
@@ -115,6 +140,9 @@ static void mf_ultralight_listener_perform_read(
 
             page = page_restricted ? rollover++ : page % pages_total;
             pages[i] = instance->data->page[page];
+            // The UID ends with its check byte at the start of page 02h
+            if(page <= 2 && mf_ultralight_aes_listener_is_uid_hidden(instance))
+                memset(pages[i].data, 0, (page == 2) ? 1 : sizeof(MfUltralightPage));
 
             mf_ultralight_mirror_read_handler(page, pages[i].data, instance);
         }
@@ -328,12 +356,13 @@ static MfUltralightCommand mf_ultralight_listener_read_signature_handler(
         // UL-AES serves its 48-byte signature (not in the shared feature set), and only when one was
         // captured - so emulating a card without one stays silent like the real card.
         if(instance->data->aes_signature_present) {
+            const uint8_t hidden[MF_ULTRALIGHT_AES_SIGNATURE_SIZE] = {0};
             bit_buffer_copy_bytes(
                 instance->tx_buffer,
-                instance->data->aes_signature,
+                mf_ultralight_aes_listener_is_uid_hidden(instance) ? hidden :
+                                                                     instance->data->aes_signature,
                 MF_ULTRALIGHT_AES_SIGNATURE_SIZE);
-            iso14443_3a_listener_send_standard_frame(
-                instance->iso14443_3a_listener, instance->tx_buffer);
+            mf_ultralight_listener_send_response(instance);
             command = MfUltralightCommandProcessed;
         }
         return command;
@@ -776,9 +805,9 @@ static MfUltralightCommand
         mf_ultralight_aes_rol16(expected);
         if(memcmp(rnd_b_prime, expected, sizeof(expected)) != 0) break;
         // UIDRetrKey gives TRACEABLE, which unlocks no protected pages (MF0AES20 §8.4.5)
-        if(instance->aes_key_type == MfUltralightAesKeyTypeData) {
-            instance->auth_state = MfUltralightListenerAuthStateSuccess;
-        }
+        instance->auth_state = (instance->aes_key_type == MfUltralightAesKeyTypeData) ?
+                                   MfUltralightListenerAuthStateSuccess :
+                                   MfUltralightListenerAuthStateTraceable;
 
         // If the card enables secure messaging, derive the session key (same RndA/RndB the
         // reader used) and enter MAC mode for all subsequent commands. derive expects the
@@ -990,7 +1019,9 @@ static NfcCommand mf_ultralight_reset_listener_state(
     instance->aes_sec_msg = false;
 
     NfcCommand command = NfcCommandSleep;
-    if(event_type == Iso14443_3aListenerEventTypeHalted) {
+    if(event_type == Iso14443_3aListenerEventTypeFieldOff) {
+        mf_ultralight_aes_listener_power_up(instance);
+    } else if(event_type == Iso14443_3aListenerEventTypeHalted) {
         command = NfcCommandHalt; // Only WUPA wakes the card (MF0ULx1 §8.4.1)
     } else if(event_type == Iso14443_3aListenerEventTypeReceivedData) {
         command = mf_ultralight_error_command(instance);
@@ -1009,6 +1040,7 @@ MfUltralightListener* mf_ultralight_listener_alloc(
     instance->data = data;
     mf_ultralight_static_lock_bytes_prepare(instance);
     mf_ultralight_listener_prepare_emulation(instance);
+    mf_ultralight_aes_listener_power_up(instance);
     mf_ultralight_composite_command_reset(instance);
     instance->sector = 0;
     instance->tx_buffer = bit_buffer_alloc(MF_ULTRALIGHT_LISTENER_MAX_TX_BUFF_SIZE);
