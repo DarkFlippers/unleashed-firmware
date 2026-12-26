@@ -446,11 +446,14 @@ void parse_layout_F0B(BlockData* data_block, const MfClassicBlock* block) {
 }
 
 void parse_transport_type(BlockData* data_block, FuriString* transport) {
+    // Filled from 1 to 4 during a trip with transfers, so the highest one that is set is the latest
+    uint8_t transport_type = data_block->transport_type4;
+    if(!transport_type) transport_type = data_block->transport_type3;
+    if(!transport_type) transport_type = data_block->transport_type2;
+    if(!transport_type) transport_type = data_block->transport_type1;
+
     switch(data_block->transport_type_flag) {
     case 1:
-        uint8_t transport_type =
-            (data_block->transport_type1 || data_block->transport_type2 ||
-             data_block->transport_type3 || data_block->transport_type4);
         switch(transport_type) {
         case 1:
             furi_string_cat(transport, "Metro");
@@ -522,8 +525,6 @@ bool mosgortrans_parse_transport_block(const MfClassicBlock* block, FuriString* 
             furi_string_cat(result, "\e#No ticket");
             return false;
         }
-        //remaining_trips
-        furi_string_cat_printf(result, "Trips: %d\n", data_block.total_trips);
         //valid_from_date
         DateTime card_valid_from_date_s = {0};
         from_days_to_datetime(data_block.valid_from_date, &card_valid_from_date_s, 1992);
@@ -543,22 +544,24 @@ bool mosgortrans_parse_transport_block(const MfClassicBlock* block, FuriString* 
             card_valid_to_date_s.month,
             card_valid_to_date_s.year);
         //trip_number
-        furi_string_cat_printf(result, "Trips: %d\n", data_block.total_trips);
+        furi_string_cat_printf(result, "Trips: %d", data_block.total_trips);
         //trip_from
-        DateTime card_start_trip_minutes_s = {0};
-        from_seconds_to_datetime(
-            data_block.start_trip_date * 24 * 60 * 60 + data_block.start_trip_time * 60 +
-                data_block.start_trip_seconds,
-            &card_start_trip_minutes_s,
-            1992);
-        furi_string_cat_printf(
-            result,
-            "Trip from: %02d.%02d.%04d %02d:%02d",
-            card_start_trip_minutes_s.day,
-            card_start_trip_minutes_s.month,
-            card_start_trip_minutes_s.year,
-            card_start_trip_minutes_s.hour,
-            card_start_trip_minutes_s.minute);
+        if(data_block.start_trip_date) {
+            DateTime card_start_trip_minutes_s = {0};
+            from_seconds_to_datetime(
+                data_block.start_trip_date * 24 * 60 * 60 + data_block.start_trip_time * 60 +
+                    data_block.start_trip_seconds,
+                &card_start_trip_minutes_s,
+                1992);
+            furi_string_cat_printf(
+                result,
+                "\nTrip from: %02d.%02d.%04d %02d:%02d",
+                card_start_trip_minutes_s.day,
+                card_start_trip_minutes_s.month,
+                card_start_trip_minutes_s.year,
+                card_start_trip_minutes_s.hour,
+                card_start_trip_minutes_s.minute);
+        }
         break;
     }
     case 0x06: {
@@ -595,24 +598,26 @@ bool mosgortrans_parse_transport_block(const MfClassicBlock* block, FuriString* 
             card_valid_to_date_s.month,
             card_valid_to_date_s.year);
         //trip_number
-        furi_string_cat_printf(result, "Trips: %d\n", data_block.total_trips);
+        furi_string_cat_printf(result, "Trips: %d", data_block.total_trips);
         //trip_from
-        DateTime card_start_trip_minutes_s = {0};
-        from_minutes_to_datetime(
-            (data_block.start_trip_date) * 24 * 60 + data_block.start_trip_time,
-            &card_start_trip_minutes_s,
-            1992);
-        furi_string_cat_printf(
-            result,
-            "Trip from: %02d.%02d.%04d %02d:%02d\n",
-            card_start_trip_minutes_s.day,
-            card_start_trip_minutes_s.month,
-            card_start_trip_minutes_s.year,
-            card_start_trip_minutes_s.hour,
-            card_start_trip_minutes_s.minute);
-        //validator
-        furi_string_cat_printf(
-            result, "Validator: %05d", data_block.validator1 * 1024 + data_block.validator2);
+        if(data_block.start_trip_date) {
+            DateTime card_start_trip_minutes_s = {0};
+            from_minutes_to_datetime(
+                (data_block.start_trip_date) * 24 * 60 + data_block.start_trip_time,
+                &card_start_trip_minutes_s,
+                1992);
+            furi_string_cat_printf(
+                result,
+                "\nTrip from: %02d.%02d.%04d %02d:%02d",
+                card_start_trip_minutes_s.day,
+                card_start_trip_minutes_s.month,
+                card_start_trip_minutes_s.year,
+                card_start_trip_minutes_s.hour,
+                card_start_trip_minutes_s.minute);
+            //validator
+            furi_string_cat_printf(
+                result, "\nValidator: %05d", data_block.validator1 * 1024 + data_block.validator2);
+        }
         break;
     }
     case 0x08: {
@@ -649,15 +654,6 @@ bool mosgortrans_parse_transport_block(const MfClassicBlock* block, FuriString* 
         parse_layout_A(&data_block, block);
         //number
         furi_string_cat_printf(result, "Number: %010lu\n", data_block.number);
-        //use_before_date
-        DateTime card_use_before_date_s = {0};
-        from_days_to_datetime(data_block.use_before_date, &card_use_before_date_s, 2016);
-        furi_string_cat_printf(
-            result,
-            "Use before: %02d.%02d.%04d\n",
-            card_use_before_date_s.day,
-            card_use_before_date_s.month,
-            card_use_before_date_s.year);
         //remaining_trips
         furi_string_cat_printf(result, "Trips left: %d\n", data_block.remaining_trips);
         //valid_from_date
@@ -749,12 +745,10 @@ bool mosgortrans_parse_transport_block(const MfClassicBlock* block, FuriString* 
             data_block.valid_from_date + data_block.valid_for_days, &card_valid_to_date_s, 1992);
         furi_string_cat_printf(
             result,
-            "Valid to: %02d.%02d.%04d\n",
+            "Valid to: %02d.%02d.%04d",
             card_valid_to_date_s.day,
             card_valid_to_date_s.month,
             card_valid_to_date_s.year);
-        //remaining_trips
-        furi_string_cat_printf(result, "Trips left: %d", data_block.remaining_trips);
         //trip_from
         if(data_block.start_trip_date) { // TODO: (-nofl) unused
             DateTime card_start_trip_minutes_s = {0};
@@ -947,7 +941,7 @@ bool mosgortrans_parse_transport_block(const MfClassicBlock* block, FuriString* 
         if(data_block.start_trip_neg_minutes) {
             DateTime card_start_trip_minutes_s = {0};
             from_minutes_to_datetime(
-                data_block.valid_to_date * 24 * 60 + data_block.valid_for_minutes -
+                data_block.valid_from_date * 24 * 60 + data_block.valid_for_minutes -
                     data_block.start_trip_neg_minutes,
                 &card_start_trip_minutes_s,
                 1992); //-time
@@ -1015,43 +1009,46 @@ bool mosgortrans_parse_transport_block(const MfClassicBlock* block, FuriString* 
             card_use_before_date_s.month,
             card_use_before_date_s.year);
         // remaining_funds
-        furi_string_cat_printf(result, "Balance: %lu rub\n", data_block.remaining_funds);
-        // start_trip_minutes
-        DateTime card_start_trip_minutes_s = {0};
-        from_minutes_to_datetime(data_block.start_trip_minutes, &card_start_trip_minutes_s, 2016);
-        furi_string_cat_printf(
-            result,
-            "Trip from: %02d.%02d.%04d %02d:%02d\n",
-            card_start_trip_minutes_s.day,
-            card_start_trip_minutes_s.month,
-            card_start_trip_minutes_s.year,
-            card_start_trip_minutes_s.hour,
-            card_start_trip_minutes_s.minute);
-        // transport
-        FuriString* transport = furi_string_alloc();
-        parse_transport_type(&data_block, transport);
-        furi_string_cat_printf(result, "Transport: %s\n", furi_string_get_cstr(transport));
-        // validator
-        furi_string_cat_printf(result, "Validator: %05d\n", data_block.validator);
-        // fare
-        FuriString* fare = furi_string_alloc();
-        switch(data_block.fare_trip) {
-        case 0:
-            furi_string_cat(fare, "");
-            break;
-        case 1:
-            furi_string_cat(fare, "Single");
-            break;
-        case 2:
-            furi_string_cat(fare, "90 minutes");
-            break;
-        default:
-            furi_string_cat(fare, "Unknown");
-            break;
+        furi_string_cat_printf(result, "Balance: %lu rub", data_block.remaining_funds / 100);
+        if(data_block.start_trip_minutes) {
+            // start_trip_minutes
+            DateTime card_start_trip_minutes_s = {0};
+            from_minutes_to_datetime(
+                data_block.start_trip_minutes, &card_start_trip_minutes_s, 2016);
+            furi_string_cat_printf(
+                result,
+                "\nTrip from: %02d.%02d.%04d %02d:%02d",
+                card_start_trip_minutes_s.day,
+                card_start_trip_minutes_s.month,
+                card_start_trip_minutes_s.year,
+                card_start_trip_minutes_s.hour,
+                card_start_trip_minutes_s.minute);
+            // transport
+            FuriString* transport = furi_string_alloc();
+            parse_transport_type(&data_block, transport);
+            furi_string_cat_printf(result, "\nTransport: %s", furi_string_get_cstr(transport));
+            // validator
+            furi_string_cat_printf(result, "\nValidator: %05d", data_block.validator);
+            // fare
+            FuriString* fare = furi_string_alloc();
+            switch(data_block.fare_trip) {
+            case 0:
+                furi_string_cat(fare, "");
+                break;
+            case 1:
+                furi_string_cat(fare, "Single");
+                break;
+            case 2:
+                furi_string_cat(fare, "90 minutes");
+                break;
+            default:
+                furi_string_cat(fare, "Unknown");
+                break;
+            }
+            furi_string_cat_printf(result, "\nFare: %s", furi_string_get_cstr(fare));
+            furi_string_free(fare);
+            furi_string_free(transport);
         }
-        furi_string_cat_printf(result, "Fare: %s", furi_string_get_cstr(fare));
-        furi_string_free(fare);
-        furi_string_free(transport);
         break;
     }
     case 0xE4:
@@ -1069,8 +1066,6 @@ bool mosgortrans_parse_transport_block(const MfClassicBlock* block, FuriString* 
             card_use_before_date_s.day,
             card_use_before_date_s.month,
             card_use_before_date_s.year);
-        // remaining_funds
-        furi_string_cat_printf(result, "Balance: %lu rub\n", data_block.remaining_funds);
         // valid_from_date
         DateTime card_use_from_date_s = {0};
         from_days_to_datetime(data_block.valid_from_date, &card_use_from_date_s, 2016);
@@ -1266,31 +1261,13 @@ bool mosgortrans_parse_transport_block(const MfClassicBlock* block, FuriString* 
         }
         break;
     }
-    case 0x3CCB: {
-        parse_layout_FCB(&data_block, block);
-        //number
-        furi_string_cat_printf(result, "Number: %010lu\n", data_block.number);
-        //valid_from_date
-        DateTime card_use_from_date_s = {0};
-        from_days_to_datetime(data_block.valid_from_date, &card_use_from_date_s, 1992);
-        furi_string_cat_printf(
-            result,
-            "Valid from: %02d.%02d.%04d\n",
-            card_use_from_date_s.day,
-            card_use_from_date_s.month,
-            card_use_from_date_s.year);
-        //valid_to_date
-        DateTime card_use_to_date_s = {0};
-        from_days_to_datetime(data_block.valid_to_date, &card_use_to_date_s, 1992);
-        furi_string_cat_printf(
-            result,
-            "Valid to: %02d.%02d.%04d",
-            card_use_to_date_s.day,
-            card_use_to_date_s.month,
-            card_use_to_date_s.year);
-        break;
-    }
+    case 0x3CCB:
     case 0x3C0B: {
+        if(layout_type == 0x3CCB) {
+            parse_layout_FCB(&data_block, block);
+        } else {
+            parse_layout_F0B(&data_block, block);
+        }
         //number
         furi_string_cat_printf(result, "Number: %010lu\n", data_block.number);
         //valid_from_date

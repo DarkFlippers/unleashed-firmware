@@ -276,13 +276,12 @@ static inline void extract_purse_data(
         card_number = (card_number << 8) | card_number_tmp[i];
     }
     FuriString* card_number_s = furi_string_alloc();
-    furi_string_cat_printf(card_number_s, "%lld", card_number);
-    FuriString* tmp_s = furi_string_alloc_set_str("9643 3078 ");
-    for(uint8_t i = 0; i < 24; i += 4) {
-        for(uint8_t j = 0; j < 4; j++) {
-            furi_string_push_back(tmp_s, furi_string_get_char(card_number_s, i + j));
-        }
-        furi_string_push_back(tmp_s, ' ');
+    // The number of a card with a 7 byte UID always has 17 digits here
+    furi_string_cat_printf(card_number_s, (uid_len == 7) ? "%017llu" : "%llu", card_number);
+    FuriString* tmp_s = furi_string_alloc_set_str("9643 3078");
+    for(size_t i = 0; i < furi_string_size(card_number_s); i++) {
+        if(i % 4 == 0) furi_string_push_back(tmp_s, ' ');
+        furi_string_push_back(tmp_s, furi_string_get_char(card_number_s, i));
     }
 
     furi_string_set(purse->card_number_str, furi_string_get_cstr(tmp_s));
@@ -513,7 +512,7 @@ static void printf_ppk_data(FuriString* parsed_data, PPKData* ticket, bool ticke
             furi_string_cat_printf(parsed_data, "Type:> 2 rides (Fri.-Mon.)");
             break;
         case 0x36:
-            furi_string_cat_printf(parsed_data, "Type:> 2 rides (Sat.-Mon.");
+            furi_string_cat_printf(parsed_data, "Type:> 2 rides (Sat.-Mon.)");
             break;
         default:
             furi_string_cat_printf(
@@ -546,7 +545,7 @@ static void printf_ppk_data(FuriString* parsed_data, PPKData* ticket, bool ticke
         furi_string_get_cstr(ticket->departure_name),
         furi_string_get_cstr(ticket->destination_name));
 
-    if(ticket->valid_from.day == ticket->valid_till.day) {
+    if(ticket->valid_from_data == ticket->valid_till_data) {
         furi_string_cat_printf(
             parsed_data,
             "\nValid On: %02d-%02d-%04d",
