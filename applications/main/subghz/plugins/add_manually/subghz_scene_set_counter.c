@@ -1,133 +1,13 @@
 #include <subghz/subghz_i.h>
 #include "subghz_txrx_create_protocol_key.h"
-
-#include <machine/endian.h>
+#include "subghz_add_manually_i.h"
 
 #define TAG "SubGhzSetCounter"
-
-void subghz_scene_set_counter_byte_input_callback(void* context) {
-    SubGhz* subghz = context;
-
-    view_dispatcher_send_custom_event(subghz->view_dispatcher, SubGhzCustomEventByteInputDone);
-}
-
-// Byte input edits the counter in place, big endian. Call on enter, and again on Save and on Back
-static uint8_t* subghz_scene_set_counter_swap(SubGhz* subghz, uint8_t* size) {
-    uint8_t* byte_ptr = NULL;
-    uint8_t byte_count = 0;
-
-    switch(subghz->gen_info->type) {
-    case GenFaacSLH:
-        byte_ptr = (uint8_t*)&subghz->gen_info->faac_slh.cnt;
-        byte_count = sizeof(subghz->gen_info->faac_slh.cnt);
-        break;
-    case GenKeeloq:
-        byte_ptr = (uint8_t*)&subghz->gen_info->keeloq.cnt;
-        byte_count = sizeof(subghz->gen_info->keeloq.cnt);
-        break;
-    case GenCameAtomo:
-        byte_ptr = (uint8_t*)&subghz->gen_info->came_atomo.cnt;
-        byte_count = sizeof(subghz->gen_info->came_atomo.cnt);
-        break;
-    case GenKeeloqSeed:
-        byte_ptr = (uint8_t*)&subghz->gen_info->keeloq_seed.cnt;
-        byte_count = sizeof(subghz->gen_info->keeloq_seed.cnt);
-        break;
-    case GenAlutechAt4n:
-        byte_ptr = (uint8_t*)&subghz->gen_info->alutech_at_4n.cnt;
-        byte_count = sizeof(subghz->gen_info->alutech_at_4n.cnt);
-        break;
-    case GenSomfyTelis:
-        byte_ptr = (uint8_t*)&subghz->gen_info->somfy_telis.cnt;
-        byte_count = sizeof(subghz->gen_info->somfy_telis.cnt);
-        break;
-    case GenSomfyKeytis:
-        byte_ptr = (uint8_t*)&subghz->gen_info->somfy_keytis.cnt;
-        byte_count = sizeof(subghz->gen_info->somfy_keytis.cnt);
-        break;
-    case GenKingGatesStylo4k:
-        byte_ptr = (uint8_t*)&subghz->gen_info->kinggates_stylo_4k.cnt;
-        byte_count = sizeof(subghz->gen_info->kinggates_stylo_4k.cnt);
-        break;
-    case GenBenincaARC:
-        byte_ptr = (uint8_t*)&subghz->gen_info->beninca_arc.cnt;
-        byte_count = sizeof(subghz->gen_info->beninca_arc.cnt);
-        break;
-    case GenJarolift:
-        byte_ptr = (uint8_t*)&subghz->gen_info->jarolift.cnt;
-        byte_count = sizeof(subghz->gen_info->jarolift.cnt);
-        break;
-    case GenDitecGOL4:
-        byte_ptr = (uint8_t*)&subghz->gen_info->ditec_gol4.cnt;
-        byte_count = sizeof(subghz->gen_info->ditec_gol4.cnt);
-        break;
-    case GenNiceFlorS:
-        byte_ptr = (uint8_t*)&subghz->gen_info->nice_flor_s.cnt;
-        byte_count = sizeof(subghz->gen_info->nice_flor_s.cnt);
-        break;
-    case GenSecPlus2:
-        byte_ptr = (uint8_t*)&subghz->gen_info->sec_plus_2.cnt;
-        byte_count = sizeof(subghz->gen_info->sec_plus_2.cnt);
-        break;
-    case GenPhoenixV2:
-        byte_ptr = (uint8_t*)&subghz->gen_info->phoenix_v2.cnt;
-        byte_count = sizeof(subghz->gen_info->phoenix_v2.cnt);
-        break;
-    case GenPrastel:
-        byte_ptr = (uint8_t*)&subghz->gen_info->prastel.cnt;
-        byte_count = sizeof(subghz->gen_info->prastel.cnt);
-        break;
-    case GenBelKorn:
-        byte_ptr = (uint8_t*)&subghz->gen_info->belkorn.cnt;
-        byte_count = sizeof(subghz->gen_info->belkorn.cnt);
-        break;
-    case GenPPA:
-        byte_ptr = (uint8_t*)&subghz->gen_info->ppa.cnt;
-        byte_count = sizeof(subghz->gen_info->ppa.cnt);
-        break;
-    case GenAERF:
-        byte_ptr = (uint8_t*)&subghz->gen_info->aerf.cnt;
-        byte_count = sizeof(subghz->gen_info->aerf.cnt);
-        break;
-    // Not needed for these types
-    case GenData:
-    case GenSecPlus1:
-    default:
-        furi_crash("Not implemented");
-        break;
-    }
-
-    furi_assert(byte_ptr);
-    furi_assert(byte_count > 0);
-
-    if(byte_count == 2) {
-        *((uint16_t*)byte_ptr) = __bswap16(*((uint16_t*)byte_ptr)); // Convert
-    } else if(byte_count == 4) {
-        *((uint32_t*)byte_ptr) = __bswap32(*((uint32_t*)byte_ptr)); // Convert
-    }
-
-    if(size) *size = byte_count;
-    return byte_ptr;
-}
 
 void subghz_scene_set_counter_on_enter(void* context) {
     SubGhz* subghz = context;
 
-    uint8_t byte_count = 0;
-    uint8_t* byte_ptr = subghz_scene_set_counter_swap(subghz, &byte_count);
-
-    // Setup view
-    ByteInput* byte_input = subghz->byte_input;
-    byte_input_set_header_text(byte_input, "Enter COUNTER in hex");
-
-    byte_input_set_result_callback(
-        byte_input,
-        subghz_scene_set_counter_byte_input_callback,
-        NULL,
-        subghz,
-        byte_ptr,
-        byte_count);
-    view_dispatcher_switch_to_view(subghz->view_dispatcher, SubGhzViewIdByteInput);
+    subghz_gen_field_enter(subghz, SubGhzGenFieldCounter);
 }
 
 bool subghz_scene_set_counter_on_event(void* context, SceneManagerEvent event) {
@@ -136,10 +16,10 @@ bool subghz_scene_set_counter_on_event(void* context, SceneManagerEvent event) {
     bool generated_protocol = false;
 
     if(event.type == SceneManagerEventTypeBack) {
-        subghz_scene_set_counter_swap(subghz, NULL);
+        subghz_gen_field_swap(subghz, SubGhzGenFieldCounter);
     } else if(event.type == SceneManagerEventTypeCustom) {
         if(event.event == SubGhzCustomEventByteInputDone) {
-            subghz_scene_set_counter_swap(subghz, NULL);
+            if(!subghz_gen_field_save(subghz, SubGhzGenFieldCounter)) return true;
 
             switch(subghz->gen_info->type) {
             case GenFaacSLH:
