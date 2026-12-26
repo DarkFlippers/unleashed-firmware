@@ -77,7 +77,37 @@ class ImageTools:
 __tools = ImageTools()
 
 
-def file2image(file):
+def _optimal_icon_heatshrink(data):
+    """Find the shortest valid Heatshrink (8, 4) parse of this bitmap."""
+    # Literals cost 9 bits, backreferences cost 13 bits and can overlap.
+    n = len(data)
+    cost = [0] * (n + 1)
+    choice = [(0, 1)] * n
+    for pos in range(n - 1, -1, -1):
+        best = 9 + cost[pos + 1]
+        start = max(0, pos - 256)
+        for count in range(min(16, n - pos), 1, -1):
+            end = pos + count - 1
+            match = data.rfind(data[pos:end + 1], start, end)
+            if match < 0:
+                continue
+            bits = 13 + cost[pos + count]
+            if bits < best:
+                best, choice[pos] = bits, (pos - match, count)
+        cost[pos] = best
+    out = bytearray((cost[0] + 7) // 8)
+    pos = bit = 0
+    while pos < n:
+        distance, count = choice[pos]
+        token, width = (((distance - 1) << 4) | (count - 1), 13) if distance else (0x100 | data[pos], 9)
+        for i in range(width - 1, -1, -1):
+            out[bit // 8] |= ((token >> i) & 1) << (7 - bit % 8)
+            bit += 1
+        pos += count
+    return bytes(out)
+
+
+def file2image(file, *, optimize=False):
     output = __tools.png2xbm(file)
     assert output
 
@@ -103,5 +133,11 @@ def file2image(file):
         data = b"\x01\x00" + data_enc
     else:
         data = b"\x00" + data_bin
+
+    # Keep the existing decoder and use the shortest verified encoding for every frame.
+    if optimize and len(data_bin) <= 1024:
+        shorter = _optimal_icon_heatshrink(data_bin)
+        if len(shorter) + 4 < len(data):
+            data = b"\x01\x00" + len(shorter).to_bytes(2, "little") + shorter
 
     return Image(width, height, data)

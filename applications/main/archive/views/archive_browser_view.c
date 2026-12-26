@@ -1,4 +1,6 @@
 #include "assets_icons.h"
+#include <gui/modules/file_breadcrumb_i.h>
+#include <gui/modules/file_browser_i.h>
 #include "toolbox/path.h"
 #include <furi.h>
 #include "archive_browser_view.h"
@@ -54,52 +56,50 @@ void archive_browser_set_callback(
     browser->context = context;
 }
 
-static void contex_menu_filemanager_init(ArchiveBrowserViewModel* model) {
-    if(model->item_cnt > 0) {
-        if(model->clipboard_mode == CLIPBOARD_MODE_OFF) {
-            archive_menu_add_item(
-                menu_array_push_raw(model->context_menu), "Cut", ArchiveBrowserEventFileMenuCut);
-            archive_menu_add_item(
-                menu_array_push_raw(model->context_menu), "Copy", ArchiveBrowserEventFileMenuCopy);
-        } else if(model->clipboard_mode == CLIPBOARD_MODE_CUT) {
-            archive_menu_add_item(
-                menu_array_push_raw(model->context_menu),
-                "Paste",
-                ArchiveBrowserEventFileMenuPaste_Cut);
-        } else if(model->clipboard_mode == CLIPBOARD_MODE_COPY) {
-            archive_menu_add_item(
-                menu_array_push_raw(model->context_menu),
-                "Paste",
-                ArchiveBrowserEventFileMenuPaste_Copy);
-        }
+// Fixed actions hold IDs only. Visible labels are shared in Flash, never copied to heap.
+#define ARCHIVE_MENU_UNPIN 0x80
+static_assert(ArchiveBrowserEventExit < ARCHIVE_MENU_UNPIN, "Action IDs must fit in 7 bits");
 
-        archive_menu_add_item(
-            menu_array_push_raw(model->context_menu), "NewDir", ArchiveBrowserEventFileMenuNewDir);
-        archive_menu_add_item(
-            menu_array_push_raw(model->context_menu), "Rename", ArchiveBrowserEventFileMenuRename);
-        archive_menu_add_item(
-            menu_array_push_raw(model->context_menu), "Delete", ArchiveBrowserEventFileMenuDelete);
-    } else {
-        if(model->clipboard_mode == CLIPBOARD_MODE_CUT) {
-            archive_menu_add_item(
-                menu_array_push_raw(model->context_menu),
-                "Paste",
-                ArchiveBrowserEventFileMenuPaste_Cut);
-        } else if(model->clipboard_mode == CLIPBOARD_MODE_COPY) {
-            archive_menu_add_item(
-                menu_array_push_raw(model->context_menu),
-                "Paste",
-                ArchiveBrowserEventFileMenuPaste_Copy);
-        }
-        archive_menu_add_item(
-            menu_array_push_raw(model->context_menu), "NewDir", ArchiveBrowserEventFileMenuNewDir);
+static const char* const archive_action_labels[] = {
+    [ArchiveBrowserEventFileMenuRun] = "Run",
+    [ArchiveBrowserEventFileMenuPin] = "Pin",
+    [ArchiveBrowserEventFileMenuRename] = "Rename",
+    [ArchiveBrowserEventFileMenuNewDir] = "NewDir",
+    [ArchiveBrowserEventFileMenuCut] = "Cut",
+    [ArchiveBrowserEventFileMenuCopy] = "Copy",
+    [ArchiveBrowserEventFileMenuPaste_Cut] = "Paste",
+    [ArchiveBrowserEventFileMenuPaste_Copy] = "Paste",
+    [ArchiveBrowserEventFileMenuDelete] = "Delete",
+    [ArchiveBrowserEventFileMenuInfo] = "Info",
+    [ArchiveBrowserEventFileMenuShow] = "Show",
+    [ArchiveBrowserEventEnterFavMove] = "Move",
+};
+
+static void archive_push_action(ArchiveBrowserViewModel* model, uint8_t action) {
+    furi_check(model->menu_count < MENU_ITEMS);
+    model->context_menu[model->menu_count++] = action;
+}
+
+static void archive_prepare_manage_menu(ArchiveBrowserViewModel* model) {
+    if(model->clipboard_mode == CLIPBOARD_MODE_CUT) {
+        archive_push_action(model, ArchiveBrowserEventFileMenuPaste_Cut);
+    } else if(model->clipboard_mode == CLIPBOARD_MODE_COPY) {
+        archive_push_action(model, ArchiveBrowserEventFileMenuPaste_Copy);
+    } else if(model->clipboard_mode == CLIPBOARD_MODE_OFF && model->item_cnt) {
+        archive_push_action(model, ArchiveBrowserEventFileMenuCut);
+        archive_push_action(model, ArchiveBrowserEventFileMenuCopy);
+    }
+    archive_push_action(model, ArchiveBrowserEventFileMenuNewDir);
+    if(model->item_cnt) {
+        archive_push_action(model, ArchiveBrowserEventFileMenuRename);
+        archive_push_action(model, ArchiveBrowserEventFileMenuDelete);
     }
 }
 
-static void render_item_menu(Canvas* canvas, ArchiveBrowserViewModel* model) {
-    if(menu_array_size(model->context_menu) == 0) {
+static void archive_prepare_item_menu(ArchiveBrowserViewModel* model) {
+    if(!model->menu_count) {
         // Context menu is empty, init array
-        const char* item_pin = "Pin";
+        uint8_t item_pin = ArchiveBrowserEventFileMenuPin;
 
         // Need init context menu
         ArchiveFile_t* selected =
@@ -108,7 +108,7 @@ static void render_item_menu(Canvas* canvas, ArchiveBrowserViewModel* model) {
                 NULL;
 
         if(selected && ((selected->fav) || (model->tab_idx == ArchiveTabFavorites))) {
-            item_pin = "Unpin";
+            item_pin |= ARCHIVE_MENU_UNPIN;
         }
 
         if(!selected) {
@@ -116,7 +116,7 @@ static void render_item_menu(Canvas* canvas, ArchiveBrowserViewModel* model) {
             // offer what needs no file. Without this the empty array is read anyway
             model->menu_file_manage = true;
             model->menu_can_switch = false;
-            contex_menu_filemanager_init(model);
+            archive_prepare_manage_menu(model);
         } else if(selected->type == ArchiveFileTypeFolder) {
             // Folder
             //FURI_LOG_D(TAG, "Directory type");
@@ -126,17 +126,11 @@ static void render_item_menu(Canvas* canvas, ArchiveBrowserViewModel* model) {
 
             if(model->menu_file_manage) {
                 // { Copy/Cut, Paste } NewDir, Rename, Delete
-                contex_menu_filemanager_init(model);
+                archive_prepare_manage_menu(model);
             } else {
-                archive_menu_add_item(
-                    menu_array_push_raw(model->context_menu),
-                    item_pin,
-                    ArchiveBrowserEventFileMenuPin);
+                archive_push_action(model, item_pin);
                 if(model->tab_idx == ArchiveTabFavorites) {
-                    archive_menu_add_item(
-                        menu_array_push_raw(model->context_menu),
-                        "Move",
-                        ArchiveBrowserEventEnterFavMove);
+                    archive_push_action(model, ArchiveBrowserEventEnterFavMove);
                 }
             }
         } else if(!archive_is_known_app(selected->type)) {
@@ -145,18 +139,12 @@ static void render_item_menu(Canvas* canvas, ArchiveBrowserViewModel* model) {
             model->menu_can_switch = true;
             if(model->menu_file_manage) {
                 // { Copy/Cut, Paste } NewDir, Rename, Delete
-                contex_menu_filemanager_init(model);
+                archive_prepare_manage_menu(model);
             } else {
                 // Info, [Show],
-                archive_menu_add_item(
-                    menu_array_push_raw(model->context_menu),
-                    "Info",
-                    ArchiveBrowserEventFileMenuInfo);
+                archive_push_action(model, ArchiveBrowserEventFileMenuInfo);
                 if(selected->is_text_file) {
-                    archive_menu_add_item(
-                        menu_array_push_raw(model->context_menu),
-                        "Show",
-                        ArchiveBrowserEventFileMenuShow);
+                    archive_push_action(model, ArchiveBrowserEventFileMenuShow);
                 }
             }
 
@@ -167,45 +155,26 @@ static void render_item_menu(Canvas* canvas, ArchiveBrowserViewModel* model) {
             //FURI_LOG_D(TAG, "ArchiveTabFavorites");
 
             model->menu_can_switch = false;
-            archive_menu_add_item(
-                menu_array_push_raw(model->context_menu), "Run", ArchiveBrowserEventFileMenuRun);
-            archive_menu_add_item(
-                menu_array_push_raw(model->context_menu),
-                item_pin,
-                ArchiveBrowserEventFileMenuPin);
+            archive_push_action(model, ArchiveBrowserEventFileMenuRun);
+            archive_push_action(model, item_pin);
             if(archive_file_type_is_showable(selected->type)) {
-                archive_menu_add_item(
-                    menu_array_push_raw(model->context_menu),
-                    "Show",
-                    ArchiveBrowserEventFileMenuShow);
+                archive_push_action(model, ArchiveBrowserEventFileMenuShow);
             }
-            archive_menu_add_item(
-                menu_array_push_raw(model->context_menu), "Move", ArchiveBrowserEventEnterFavMove);
+            archive_push_action(model, ArchiveBrowserEventEnterFavMove);
         } else if(selected->is_app) {
             // Only U2F?
             // Run, Info, [Show], Pin, Delete
             model->menu_file_manage = false;
 
             //FURI_LOG_D(TAG, "3 types");
-            archive_menu_add_item(
-                menu_array_push_raw(model->context_menu), "Run", ArchiveBrowserEventFileMenuRun);
-            archive_menu_add_item(
-                menu_array_push_raw(model->context_menu), "Info", ArchiveBrowserEventFileMenuInfo);
+            archive_push_action(model, ArchiveBrowserEventFileMenuRun);
+            archive_push_action(model, ArchiveBrowserEventFileMenuInfo);
             if(archive_file_type_is_showable(selected->type)) {
-                archive_menu_add_item(
-                    menu_array_push_raw(model->context_menu),
-                    "Show",
-                    ArchiveBrowserEventFileMenuShow);
+                archive_push_action(model, ArchiveBrowserEventFileMenuShow);
             }
-            archive_menu_add_item(
-                menu_array_push_raw(model->context_menu),
-                item_pin,
-                ArchiveBrowserEventFileMenuPin);
+            archive_push_action(model, item_pin);
 
-            archive_menu_add_item(
-                menu_array_push_raw(model->context_menu),
-                "Delete",
-                ArchiveBrowserEventFileMenuDelete);
+            archive_push_action(model, ArchiveBrowserEventFileMenuDelete);
         } else {
             // Other
             //FURI_LOG_D(TAG, "All menu");
@@ -213,34 +182,24 @@ static void render_item_menu(Canvas* canvas, ArchiveBrowserViewModel* model) {
             model->menu_can_switch = true;
             if(model->menu_file_manage) {
                 // { Copy/Cut, Paste } NewDir, Rename, Delete
-                contex_menu_filemanager_init(model);
+                archive_prepare_manage_menu(model);
             } else {
                 // Run, Pin, Info, [Show]
 
-                archive_menu_add_item(
-                    menu_array_push_raw(model->context_menu),
-                    "Run",
-                    ArchiveBrowserEventFileMenuRun);
-                archive_menu_add_item(
-                    menu_array_push_raw(model->context_menu),
-                    item_pin,
-                    ArchiveBrowserEventFileMenuPin);
-                archive_menu_add_item(
-                    menu_array_push_raw(model->context_menu),
-                    "Info",
-                    ArchiveBrowserEventFileMenuInfo);
+                archive_push_action(model, ArchiveBrowserEventFileMenuRun);
+                archive_push_action(model, item_pin);
+                archive_push_action(model, ArchiveBrowserEventFileMenuInfo);
                 if(archive_file_type_is_showable(selected->type)) {
-                    archive_menu_add_item(
-                        menu_array_push_raw(model->context_menu),
-                        "Show",
-                        ArchiveBrowserEventFileMenuShow);
+                    archive_push_action(model, ArchiveBrowserEventFileMenuShow);
                 }
             }
         }
-    } /*else {
-        FURI_LOG_D(TAG, "menu_array_size already set: %d", menu_array_size(model->context_menu));
-    }*/
-    size_t size_menu = menu_array_size(model->context_menu);
+    }
+}
+
+static void render_item_menu(Canvas* canvas, ArchiveBrowserViewModel* model) {
+    archive_prepare_item_menu(model);
+    size_t size_menu = model->menu_count;
 
     const uint8_t menu_y = 0;
     const uint8_t menu_height = 48;
@@ -269,37 +228,16 @@ static void render_item_menu(Canvas* canvas, ArchiveBrowserViewModel* model) {
         canvas_draw_icon(canvas, 120, menu_y + 2, &I_ButtonRight_4x7);
     }
     for(size_t i = 0; i < size_menu; i++) {
-        ArchiveContextMenuItem_t* current = menu_array_get(model->context_menu, i);
+        uint8_t action = model->context_menu[i];
         canvas_draw_str(
             canvas,
             82,
             menu_y + 1 + line_height + (i + 1) * line_height,
-            furi_string_get_cstr(current->text));
+            action & ARCHIVE_MENU_UNPIN ? "Unpin" : archive_action_labels[action]);
     }
 
     canvas_draw_icon(
         canvas, 74, menu_y + 4 + (model->menu_idx + 1) * line_height, &I_ButtonRight_4x7);
-}
-
-static void archive_draw_frame(Canvas* canvas, uint16_t idx, bool scrollbar, bool moving) {
-    uint8_t x_offset = moving ? MOVE_OFFSET : 0;
-
-    canvas_set_color(canvas, ColorBlack);
-    canvas_draw_box(
-        canvas,
-        0 + x_offset,
-        15 + idx * FRAME_HEIGHT,
-        (scrollbar ? 122 : 127) - x_offset,
-        FRAME_HEIGHT);
-
-    canvas_set_color(canvas, ColorWhite);
-    canvas_draw_dot(canvas, 0 + x_offset, 15 + idx * FRAME_HEIGHT);
-    canvas_draw_dot(canvas, 1 + x_offset, 15 + idx * FRAME_HEIGHT);
-    canvas_draw_dot(canvas, 0 + x_offset, (15 + idx * FRAME_HEIGHT) + 1);
-
-    canvas_draw_dot(canvas, 0 + x_offset, (15 + idx * FRAME_HEIGHT) + 11);
-    canvas_draw_dot(canvas, scrollbar ? 121 : 126, 15 + idx * FRAME_HEIGHT);
-    canvas_draw_dot(canvas, scrollbar ? 121 : 126, (15 + idx * FRAME_HEIGHT) + 11);
 }
 
 static void archive_draw_loading(Canvas* canvas, ArchiveBrowserViewModel* model) {
@@ -317,9 +255,10 @@ static void draw_list(Canvas* canvas, ArchiveBrowserViewModel* model) {
     size_t array_size = files_array_size(model->files);
     bool scrollbar = model->item_cnt > 4;
 
+    FuriString* str_buf = model->item_cnt ? furi_string_alloc() : NULL;
     for(uint32_t i = 0; i < MIN(model->item_cnt, MENU_ITEMS); ++i) {
-        FuriString* str_buf;
-        str_buf = furi_string_alloc();
+        // A virtual root entry might have no leaf name; never reuse the previous row's text.
+        furi_string_reset(str_buf);
         int32_t idx = CLAMP((uint32_t)(i + model->list_offset), model->item_cnt, 0u);
         uint8_t x_offset = (model->move_fav && model->item_idx == idx) ? MOVE_OFFSET : 0;
 
@@ -348,7 +287,7 @@ static void draw_list(Canvas* canvas, ArchiveBrowserViewModel* model) {
         size_t scroll_counter = model->scroll_counter;
 
         if(model->item_idx == idx) {
-            archive_draw_frame(canvas, i, scrollbar, model->move_fav);
+            file_browser_draw_row_frame(canvas, x_offset, 15 + i * FRAME_HEIGHT, scrollbar);
             if(scroll_counter < SCROLL_DELAY) {
                 scroll_counter = 0;
             } else {
@@ -375,9 +314,8 @@ static void draw_list(Canvas* canvas, ArchiveBrowserViewModel* model) {
             str_buf,
             scroll_counter,
             (model->item_idx != idx));
-
-        furi_string_free(str_buf);
     }
+    if(str_buf) furi_string_free(str_buf);
 
     if(scrollbar) {
         elements_scrollbar_pos(canvas, 126, 15, 49, model->item_idx, model->item_cnt);
@@ -393,6 +331,20 @@ static void archive_render_status_bar(Canvas* canvas, ArchiveBrowserViewModel* m
 
     const char* tab_name = ArchiveTabNames[model->tab_idx];
     bool clip = model->clipboard_mode != CLIPBOARD_MODE_OFF;
+
+    const char* scope = archive_get_default_path(model->tab_idx);
+    if(!furi_string_start_with_str(model->breadcrumb_path, "/app:")) {
+        const char* path = furi_string_get_cstr(model->breadcrumb_path);
+        const char* label = model->tab_idx == ArchiveTabBrowser ? NULL : tab_name;
+        file_breadcrumb_draw(canvas, path, scope, label, clip ? 82 : 108);
+        if(clip) {
+            canvas_draw_str(canvas, 83, 10,
+                            model->clipboard_mode == CLIPBOARD_MODE_COPY ? "Copy" : "Cut");
+        }
+        canvas_draw_icon(canvas, 111, 2, &I_ButtonLeft_4x7);
+        canvas_draw_icon(canvas, 119, 2, &I_ButtonRight_4x7);
+        return;
+    }
 
     canvas_draw_icon(canvas, 0, 0, &I_Background_128x11);
 
@@ -447,6 +399,13 @@ static void archive_render_status_bar(Canvas* canvas, ArchiveBrowserViewModel* m
 
 static void archive_view_render(Canvas* canvas, void* mdl) {
     ArchiveBrowserViewModel* model = mdl;
+    if(model->breadcrumb_selected) {
+        const char* label = model->tab_idx == ArchiveTabBrowser ? NULL : ArchiveTabNames[model->tab_idx];
+        file_breadcrumb_draw_chooser(canvas, furi_string_get_cstr(model->breadcrumb_path),
+                                    archive_get_default_path(model->tab_idx), label,
+                                    model->breadcrumb_selected);
+        return;
+    }
 
     archive_render_status_bar(canvas, mdl);
 
@@ -497,7 +456,7 @@ static inline void
             ArchiveBrowserViewModel * model,
             {
                 // The menu is filled on the first draw, which may not have happened yet
-                size_t size_menu = menu_array_size(model->context_menu);
+                size_t size_menu = model->menu_count;
                 if(size_menu == 0) {
                     // nothing to move through yet
                 } else if(event->key == InputKeyUp) {
@@ -515,7 +474,7 @@ static inline void
                 if(model->tab_idx != ArchiveTabFavorites) {
                     model->menu_file_manage = !model->menu_file_manage;
                     model->menu_idx = 0;
-                    menu_array_reset(model->context_menu);
+                    model->menu_count = 0;
                     if(archive_is_item_in_array(model, model->item_idx)) {
                         ArchiveFile_t* selected =
                             files_array_get(model->files, model->item_idx - model->array_offset);
@@ -531,10 +490,8 @@ static inline void
             browser->view,
             ArchiveBrowserViewModel * model,
             {
-                if(model->menu_idx < menu_array_size(model->context_menu)) {
-                    ArchiveContextMenuItem_t* current =
-                        menu_array_get(model->context_menu, model->menu_idx);
-                    idx = current->event;
+                if(model->menu_idx < model->menu_count) {
+                    idx = model->context_menu[model->menu_idx] & ~ARCHIVE_MENU_UNPIN;
                 }
             },
             false);
@@ -555,6 +512,8 @@ static bool archive_view_input(InputEvent* event, void* context) {
     bool in_menu;
     bool move_fav_mode;
     bool is_loading;
+    bool handled = false;
+    size_t jump = 0;
     with_view_model(
         browser->view,
         ArchiveBrowserViewModel * model,
@@ -562,11 +521,20 @@ static bool archive_view_input(InputEvent* event, void* context) {
             in_menu = model->menu;
             move_fav_mode = model->move_fav;
             is_loading = model->folder_loading || model->list_loading;
+            if(!is_loading && !in_menu && !move_fav_mode &&
+               (model->breadcrumb_selected ||
+                (event->key == InputKeyLeft && event->type == InputTypeLong))) {
+                const char* relative = file_breadcrumb_relative(
+                    furi_string_get_cstr(model->breadcrumb_path), archive_get_default_path(model->tab_idx));
+                handled = file_breadcrumb_input(
+                    event, file_breadcrumb_depth(relative), &model->breadcrumb_selected, &jump);
+            }
         },
-        false);
-
-    if(is_loading) {
-        return false;
+        handled);
+    if(is_loading) return false;
+    if(handled) {
+        if(jump) archive_leave_levels(browser, jump);
+        return true;
     }
     if(in_menu) {
         if(event->type != InputTypeShort) {
@@ -608,7 +576,9 @@ static bool archive_view_input(InputEvent* event, void* context) {
                         }
                     }
 
-                    if(event->key == InputKeyUp) {
+                    if(!model->item_cnt) {
+                        model->item_idx = 0;
+                    } else if(event->key == InputKeyUp) {
                         if(model->item_idx < scroll_speed) {
                             model->button_held_for_ticks = 0;
                             model->item_idx = model->item_cnt - 1;
@@ -736,8 +706,9 @@ ArchiveBrowserView* browser_alloc(void) {
         ArchiveBrowserViewModel * model,
         {
             files_array_init(model->files);
-            menu_array_init(model->context_menu);
+            model->menu_count = 0;
             model->tab_idx = TAB_DEFAULT;
+            model->breadcrumb_path = furi_string_alloc_set(browser->path);
             model->clipboard_mode = CLIPBOARD_MODE_OFF;
         },
         true);
@@ -759,7 +730,7 @@ void browser_free(ArchiveBrowserView* browser) {
         ArchiveBrowserViewModel * model,
         {
             files_array_clear(model->files);
-            menu_array_clear(model->context_menu);
+            furi_string_free(model->breadcrumb_path);
         },
         false);
 

@@ -23,9 +23,9 @@ SECTIONS {
     /* The program code and other data goes into FLASH */
     .text : {
         . = ALIGN(4);
-        *lib*.a:*(.text .text.*) /* code from libraries before apps */
-        *(.text)           /* .text sections (code) */
-        *(.text*)          /* .text* sections (code) */
+        /* Preserve library-before-app ordering, but avoid alignment gaps within each group. */
+        *lib*.a:*(SORT_BY_ALIGNMENT(.text*))
+        *(SORT_BY_ALIGNMENT(.text*))
         *(.glue_7)         /* glue arm to thumb code */
         *(.glue_7t)        /* glue thumb to arm code */
         *(.eh_frame)
@@ -40,8 +40,9 @@ SECTIONS {
     /* Constant data goes into FLASH */
     .rodata : {
         . = ALIGN(4);
-        *(.rodata)         /* .rodata sections (constants, strings, etc.) */
-        *(.rodata*)        /* .rodata* sections (constants, strings, etc.) */
+        /* Pack read-only input sections from largest alignment to smallest.
+         * Their contents and required alignment stay intact; only padding is reduced. */
+        *(SORT_BY_ALIGNMENT(.rodata*))
         . = ALIGN(4);
     } >FLASH
 

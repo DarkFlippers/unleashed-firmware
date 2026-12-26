@@ -1,4 +1,4 @@
-#include "menu.h"
+#include "menu_i.h"
 
 #include <gui/elements.h>
 #include <assets_icons.h>
@@ -36,6 +36,7 @@ static_assert(
 struct Menu {
     View* view;
     FuriTimer* scroll_timer;
+    size_t capacity;
 };
 
 static void menu_draw_callback(Canvas* canvas, void* _model) {
@@ -207,7 +208,7 @@ static void menu_exit(void* context) {
     furi_timer_stop(menu->scroll_timer);
 }
 
-Menu* menu_alloc(void) {
+Menu* menu_alloc_sized(size_t capacity) {
     Menu* menu = malloc(sizeof(Menu));
     menu->view = view_alloc();
     view_set_context(menu->view, menu);
@@ -218,10 +219,22 @@ Menu* menu_alloc(void) {
     view_set_exit_callback(menu->view, menu_exit);
     menu->scroll_timer = furi_timer_alloc(menu_scroll_timer_callback, FuriTimerTypePeriodic, menu);
 
+    MenuItem* items = capacity ? calloc(capacity, sizeof(MenuItem)) : NULL;
+    menu->capacity = capacity;
     with_view_model(
-        menu->view, MenuViewModel * model, { memset(model, 0, sizeof(MenuViewModel)); }, true);
+        menu->view,
+        MenuViewModel * model,
+        {
+            memset(model, 0, sizeof(MenuViewModel));
+            model->model.items = items;
+        },
+        true);
 
     return menu;
+}
+
+Menu* menu_alloc(void) {
+    return menu_alloc_sized(0);
 }
 
 void menu_free(Menu* menu) {
@@ -255,7 +268,10 @@ void menu_add_item(
         menu->view,
         MenuModel * model,
         {
-            model->items = realloc(model->items, (model->count + 1) * sizeof(MenuItem));
+            if(model->count == menu->capacity) {
+                ++menu->capacity;
+                model->items = realloc(model->items, menu->capacity * sizeof(MenuItem));
+            }
             MenuItem* item = &model->items[model->count++];
             item->label = label;
             item->icon = icon_animation_alloc(icon ? icon : &A_Plugins_14);
@@ -279,6 +295,7 @@ void menu_reset(Menu* menu) {
             items = model->items;
             count = model->count;
             model->items = NULL;
+            menu->capacity = 0;
             model->count = 0;
             model->position = 0;
             model->scroll_counter = 0;
