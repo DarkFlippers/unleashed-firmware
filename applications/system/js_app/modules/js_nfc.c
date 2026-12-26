@@ -34,7 +34,8 @@ typedef struct {
     const MfClassicKey* keys;
     size_t keys_count;
     size_t keys_tried; //<! Counts through key A and key B of all sectors for every key
-    size_t pages_read; //<! Where the last read of an NTAG or Ultralight ended
+    MfUltralightType type; //<! Type of the last NTAG or Ultralight that was read
+    size_t pages_read; //<! Where that read ended
 
     Nfc* nfc; //<! Only valid while reading or emulating
     NfcListener* listener; //<! NULL if nothing is emulated
@@ -194,17 +195,23 @@ static NfcProtocol js_nfc_detect(struct mjs* mjs, Nfc* nfc) {
     return js_nfc_is_present(nfc, NfcProtocolFelica) ? NfcProtocolFelica : NfcProtocolInvalid;
 }
 
-/** The poller takes a lost answer for a password: trust it if it is at the same page again */
+/** To the poller, a lost answer is a password or an older type: trust these if they come twice */
 static bool js_nfc_check_pages_read(JsNfc* nfc) {
     const MfUltralightData* data = nfc_poller_get_data(nfc->poller);
-    const size_t last_pages_read = nfc->pages_read;
+    const bool same = data->type == nfc->type && data->pages_read == nfc->pages_read;
+    nfc->type = data->type;
     nfc->pages_read = data->pages_read;
-    if(data->pages_read == data->pages_total || data->pages_read == last_pages_read) return true;
+    if(same) return true;
 
-    // If no page is protected, only the two that hold the password are missing
+    // Older types do not answer to GET_VERSION
+    if(!data->version.vendor_id) return false;
+    if(data->pages_read == data->pages_total) return true;
+
+    // The poller sets AUTH0 to the page where it stopped, but not if it only drops the last two
     MfUltralightConfigPages* config = NULL;
     return data->pages_read == data->pages_total - 2 &&
-           mf_ultralight_get_config_page(data, &config) && config->auth0 != data->pages_read;
+           mf_ultralight_get_config_page(data, &config) &&
+           config->auth0 != (uint8_t)data->pages_read;
 }
 
 static bool js_nfc_read_card(struct mjs* mjs, JsNfc* nfc, NfcProtocol protocol, uint32_t timeout) {

@@ -48,7 +48,7 @@ export declare interface Card {
  *
  * Cards of other types, such as ISO15693, are not found.
  * @param timeout Timeout in milliseconds. Waits forever if not specified. It includes the
- *                time for reading: use at least 1000. Tags with many pages, a password or
+ *                time for reading: use at least 2000. Tags with many pages, a password or
  *                a key take longer, MIFARE Classic cards several seconds if they have many
  *                blocks or the keys do not match
  * @param keys MIFARE Classic keys, strings of 12 hex digits. All sectors are tried with

@@ -43,7 +43,7 @@ Waits for a card and reads it. The `protocol` of the result shows what was read:
 Cards of other types, such as ISO15693, are not found.
 
 **Parameters**
-- timeout: Timeout in milliseconds (optional, waits forever by default). It includes the time for reading: use at least 1000. Tags with many pages, a password or a key take longer, MIFARE Classic cards several seconds if they have many blocks or the keys do not match
+- timeout: Timeout in milliseconds (optional, waits forever by default). It includes the time for reading: use at least 2000. Tags with many pages, a password or a key take longer, MIFARE Classic cards several seconds if they have many blocks or the keys do not match
 - keys: Array of MIFARE Classic keys, strings of 12 hex digits (optional). All sectors are tried with every key. By default, these are `FFFFFFFFFFFF`, `A0A1A2A3A4A5` and `D3F7D3F7D3F7`. Pass an empty array to only read the UID
 
 **Returns**
