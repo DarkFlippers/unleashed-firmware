@@ -97,6 +97,11 @@ bool csc_parse(const NfcDevice* device, FuriString* parsed_data) {
             card_lives_str, sizeof(card_lives_str), lives_read ? "%lu" : "Unknown", card_lives);
 
         uint32_t refill_times = bit_lib_bytes_to_num_le(refill_times_block_start_ptr, 2);
+        // a block of zeros or of FF passes the checksum, but a new card already has one refill
+        if(refill_times == 0 || refill_times == 0xFFFF) {
+            FURI_LOG_D(TAG, "Not a refill count: %lu", refill_times);
+            break;
+        }
         // This is zero when you buy the card. but after refilling it, the refilling machine will leave a non-zero signature here
         uint64_t refill_sign = bit_lib_bytes_to_num_le(refill_sign_block_start_ptr, 8);
 
