@@ -250,7 +250,9 @@ ProtocolId lfrfid_manual_format_protocol(uint32_t format) {
         // the clock real badges decode at
         return LFRFIDProtocolEM4100_32;
     }
-    return lfrfid_manual_format_hid(format) ? LFRFIDProtocolHidGeneric : PROTOCOL_NO;
+
+    const LfRfidHidFormat* hid_format = lfrfid_manual_format_hid(format);
+    return hid_format ? lfrfid_hid_format_get_protocol(hid_format) : PROTOCOL_NO;
 }
 
 size_t lfrfid_manual_format_fields_count(uint32_t format) {
@@ -303,7 +305,7 @@ bool lfrfid_manual_format_encode(
 
     const LfRfidHidFormat* hid_format = lfrfid_manual_format_hid(format);
     if(hid_format) {
-        if(data_size < lfrfid_protocols[LFRFIDProtocolHidGeneric]->data_size) {
+        if(data_size < lfrfid_protocols[lfrfid_hid_format_get_protocol(hid_format)]->data_size) {
             return false;
         }
         // the card number is the only field of a format without a facility code
@@ -327,11 +329,10 @@ void lfrfid_manual_format_render(ProtocolId protocol_id, const uint8_t* data, Fu
     furi_check(data);
     furi_check(result);
 
-    if(protocol_id == LFRFIDProtocolHidGeneric) {
-        lfrfid_hid_format_render(data, result);
-    } else if(
-        protocol_id == LFRFIDProtocolEM4100 || protocol_id == LFRFIDProtocolEM4100_32 ||
-        protocol_id == LFRFIDProtocolEM4100_16) {
+    lfrfid_hid_format_render(protocol_id, data, result);
+
+    if(protocol_id == LFRFIDProtocolEM4100 || protocol_id == LFRFIDProtocolEM4100_32 ||
+       protocol_id == LFRFIDProtocolEM4100_16) {
         // a Casi-Rusco badge is an EM4100 frame (RF/32 on every badge seen, but the same
         // bits at any clock), so its reading goes alongside the EM4100 one
         lfrfid_casi_format_render(data, result);
