@@ -19,6 +19,7 @@ typedef struct {
     JsEventLoopContract* interrupt_contract;
     FuriHalAdcChannel adc_channel;
     FuriHalPwmOutputId pwm_output;
+    bool* pwm_running; //<! Shared by all objects of the same pin
     FuriHalAdcHandle* adc_handle;
 } JsGpioPinInst;
 
@@ -32,6 +33,8 @@ typedef struct {
     FuriEventLoop* loop;
     ManagedPinsArray_t managed_pins;
     FuriHalAdcHandle* adc_handle;
+    // The HAL only knows whether the timer runs, and other modules use TIM1 too
+    bool pwm_running[FuriHalPwmOutputIdLptim2PA4 + 1];
 } JsGpioInst;
 
 /**
@@ -286,6 +289,10 @@ static void js_gpio_is_pwm_supported(struct mjs* mjs) {
     mjs_return(mjs, mjs_mk_boolean(mjs, manager_data->pwm_output != FuriHalPwmOutputIdNone));
 }
 
+static uint8_t js_gpio_pwm_hardware(const JsGpioPinInst* manager_data) {
+    return manager_data->pwm_output == FuriHalPwmOutputIdTim1PA7 ? JsHardwareTim1 : 0;
+}
+
 /**
  * @brief Sets PWM parameters and starts the PWM
  * 
@@ -312,10 +319,14 @@ static void js_gpio_pwm_write(struct mjs* mjs) {
         JS_ERROR_AND_RETURN(mjs, MJS_BAD_ARGS_ERROR, "PWM is not supported on this pin");
     }
 
-    if(furi_hal_pwm_is_running(manager_data->pwm_output)) {
+    if(*manager_data->pwm_running) {
         furi_hal_pwm_set_params(manager_data->pwm_output, frequency, duty);
     } else {
+        const uint8_t hardware = js_gpio_pwm_hardware(manager_data);
+        if(!js_hardware_check(mjs, hardware)) return;
         furi_hal_pwm_start(manager_data->pwm_output, frequency, duty);
+        *manager_data->pwm_running = true;
+        js_hardware_set(mjs, hardware, "pwmStop() on PA7");
     }
 }
 
@@ -335,7 +346,7 @@ static void js_gpio_is_pwm_running(struct mjs* mjs) {
         JS_ERROR_AND_RETURN(mjs, MJS_BAD_ARGS_ERROR, "PWM is not supported on this pin");
     }
 
-    mjs_return(mjs, mjs_mk_boolean(mjs, furi_hal_pwm_is_running(manager_data->pwm_output)));
+    mjs_return(mjs, mjs_mk_boolean(mjs, *manager_data->pwm_running));
 }
 
 /**
@@ -356,7 +367,10 @@ static void js_gpio_pwm_stop(struct mjs* mjs) {
         JS_ERROR_AND_RETURN(mjs, MJS_BAD_ARGS_ERROR, "PWM is not supported on this pin");
     }
 
+    if(!*manager_data->pwm_running) return;
     furi_hal_pwm_stop(manager_data->pwm_output);
+    *manager_data->pwm_running = false;
+    js_hardware_set(mjs, js_gpio_pwm_hardware(manager_data), NULL);
 }
 
 /**
@@ -403,6 +417,7 @@ static void js_gpio_get(struct mjs* mjs) {
     manager_data->adc_handle = module->adc_handle;
     manager_data->adc_channel = pin_record->channel;
     manager_data->pwm_output = pin_record->pwm_output;
+    manager_data->pwm_running = &module->pwm_running[pin_record->pwm_output];
     JS_ASSIGN_MULTI(mjs, manager) {
         JS_FIELD(INST_PROP_NAME, mjs_mk_foreign(mjs, manager_data));
         JS_FIELD("init", MJS_MK_FN(js_gpio_init));
@@ -453,9 +468,9 @@ static void js_gpio_destroy(void* inst) {
                 furi_hal_gpio_disable_int_callback(manager_data->pin);
                 furi_hal_gpio_remove_int_callback(manager_data->pin);
             }
-            if(manager_data->pwm_output != FuriHalPwmOutputIdNone) {
-                if(furi_hal_pwm_is_running(manager_data->pwm_output))
-                    furi_hal_pwm_stop(manager_data->pwm_output);
+            if(*manager_data->pwm_running) {
+                furi_hal_pwm_stop(manager_data->pwm_output);
+                *manager_data->pwm_running = false;
             }
             furi_hal_gpio_init(manager_data->pin, GpioModeAnalog, GpioPullNo, GpioSpeedLow);
 

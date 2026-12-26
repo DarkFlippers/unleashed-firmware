@@ -87,6 +87,9 @@ export interface Pin {
      * Sets PWM parameters and starts the PWM. Configures the pin with
      * `{ direction: "out", outMode: "push_pull" }`. Throws an error if PWM is
      * not supported on this pin.
+     *
+     * PWM on pin PA7 uses the same timer as the `infrared`, `rfid` and `ibutton`
+     * modules. Stop it before using them.
      * @param freq Frequency in Hz
      * @param duty Duty cycle in %
      * @version Added in JS SDK 0.2, extra feature `"gpio-pwm"`

@@ -28,6 +28,31 @@ void js_flags_set(struct mjs* mjs, uint32_t flags);
 
 uint32_t js_flags_wait(struct mjs* mjs, uint32_t flags, uint32_t timeout);
 
+/**
+ * Hardware that modules share. A second user of the same timer or DMA channel
+ * crashes the device.
+ */
+typedef enum {
+    JsHardwareTim1 = (1 << 0),
+    JsHardwareTim2 = (1 << 1),
+    JsHardwareDma2Ch1 = (1 << 2),
+    JsHardwareRfid = (1 << 3), /**< Pins shared by RFID and iButton */
+    JsHardware5V = (1 << 4),
+} JsHardware;
+
+/**
+ * @brief Checks that none of `hardware` is in use
+ * @returns `false` with the JS error set if some of it is
+ */
+bool js_hardware_check(struct mjs* mjs, uint8_t hardware);
+
+/**
+ * @brief Marks `hardware` as in use after the current function returns
+ * @param release What the script has to call to free it, shown in the error of
+ *                `js_hardware_check`. NULL if it is free again
+ */
+void js_hardware_set(struct mjs* mjs, uint8_t hardware, const char* release);
+
 #ifdef __cplusplus
 }
 #endif
