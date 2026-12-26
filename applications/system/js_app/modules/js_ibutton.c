@@ -87,7 +87,7 @@ static void js_ibutton_write_common(struct mjs* mjs, bool copy) {
         if(!(features & iButtonProtocolFeatureWriteCopy)) {
             JS_ERROR_AND_RETURN(mjs, MJS_INTERNAL_ERROR, "This key cannot be copied, use write()");
         }
-        // Reading stops at a wrong checksum, so the memory is all zeros
+        // Reading stops at a wrong checksum and leaves the memory all zeros
         if(!ibutton_protocols_is_valid(ibutton->protocols, ibutton->key)) {
             JS_ERROR_AND_RETURN(mjs, MJS_INTERNAL_ERROR, "The checksum of this key is wrong");
         }

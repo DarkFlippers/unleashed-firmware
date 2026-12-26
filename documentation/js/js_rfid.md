@@ -9,7 +9,7 @@ let rfid = require("rfid");
 
 The module holds one key at a time. `read()`, `load()` and `setKey()` replace it. `write()`, `emulate()` and `save()` use it and throw an error if there is none.
 
-`read()` and `write()` block the script until they finish, so event loop callbacks do not run in the meantime. Pass a short timeout if the script has a GUI, but see the notes on it at [read()](#read).
+`read()` and `write()` block the script until they finish, so event loop callbacks do not run in the meantime. Pass a short timeout if the script has a GUI.
 
 # Structures
 

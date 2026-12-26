@@ -21,7 +21,7 @@ They also switch the 5 V pin on, and off when they finish. While the `subghz` mo
 
 - protocol: Protocol name, the same as `Protocol` in a saved `.ibtn` file, for example `DS1990`
 - data: ArrayBuffer with the ID of the key. Keys with memory, such as DS1992, keep it inside the module: `save()`, `writeCopy()` and `emulate()` use it, but it is not included here
-- valid: `false` if the checksum in the ID is wrong. The memory of such a key was not read
+- valid: `false` if the checksum in the ID is wrong. `read()` does not read the memory of such a key
 
 # Methods
 

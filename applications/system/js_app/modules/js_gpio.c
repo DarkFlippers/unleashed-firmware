@@ -289,7 +289,7 @@ static void js_gpio_is_pwm_supported(struct mjs* mjs) {
     mjs_return(mjs, mjs_mk_boolean(mjs, manager_data->pwm_output != FuriHalPwmOutputIdNone));
 }
 
-static uint32_t js_gpio_pwm_hardware(const JsGpioPinInst* manager_data) {
+static uint8_t js_gpio_pwm_hardware(const JsGpioPinInst* manager_data) {
     return manager_data->pwm_output == FuriHalPwmOutputIdTim1PA7 ? JsHardwareTim1 : 0;
 }
 
@@ -322,7 +322,7 @@ static void js_gpio_pwm_write(struct mjs* mjs) {
     if(*manager_data->pwm_running) {
         furi_hal_pwm_set_params(manager_data->pwm_output, frequency, duty);
     } else {
-        const uint32_t hardware = js_gpio_pwm_hardware(manager_data);
+        const uint8_t hardware = js_gpio_pwm_hardware(manager_data);
         if(!js_hardware_check(mjs, hardware)) return;
         furi_hal_pwm_start(manager_data->pwm_output, frequency, duty);
         *manager_data->pwm_running = true;

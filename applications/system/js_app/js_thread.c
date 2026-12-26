@@ -20,7 +20,7 @@ struct JsThread {
     JsThreadCallback app_callback;
     void* context;
     JsModules* modules;
-    const char* hardware_release[JS_HARDWARE_COUNT];
+    const char* hardware_release[8]; //<! One for each bit of JsHardware
 };
 
 static void js_str_print(FuriString* msg_str, struct mjs* mjs) {
@@ -141,9 +141,9 @@ uint32_t js_flags_wait(struct mjs* mjs, uint32_t flags_mask, uint32_t timeout) {
     return flags;
 }
 
-bool js_hardware_check(struct mjs* mjs, uint32_t hardware) {
+bool js_hardware_check(struct mjs* mjs, uint8_t hardware) {
     const JsThread* worker = mjs_get_context(mjs);
-    for(size_t i = 0; i < JS_HARDWARE_COUNT; i++) {
+    for(size_t i = 0; i < COUNT_OF(worker->hardware_release); i++) {
         if((hardware & (1 << i)) && worker->hardware_release[i]) {
             JS_ERROR_AND_RETURN_VAL(
                 mjs,
@@ -156,9 +156,9 @@ bool js_hardware_check(struct mjs* mjs, uint32_t hardware) {
     return true;
 }
 
-void js_hardware_set(struct mjs* mjs, uint32_t hardware, const char* release) {
+void js_hardware_set(struct mjs* mjs, uint8_t hardware, const char* release) {
     JsThread* worker = mjs_get_context(mjs);
-    for(size_t i = 0; i < JS_HARDWARE_COUNT; i++) {
+    for(size_t i = 0; i < COUNT_OF(worker->hardware_release); i++) {
         if(hardware & (1 << i)) worker->hardware_release[i] = release;
     }
 }

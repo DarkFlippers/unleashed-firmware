@@ -38,13 +38,6 @@ static mjs_val_t js_rfid_make_key(struct mjs* mjs, JsRfid* rfid) {
     return key;
 }
 
-static void js_rfid_worker_stop(JsRfid* rfid) {
-    // lfrfid_worker_stop() does not wait, and a worker that is still busy must not be started
-    // again, so the thread is ended after each job
-    lfrfid_worker_stop(rfid->worker);
-    lfrfid_worker_stop_thread(rfid->worker);
-}
-
 static void
     js_rfid_read_callback(LFRFIDWorkerReadResult result, ProtocolId protocol, void* context) {
     JsRfid* rfid = context;
@@ -80,7 +73,9 @@ static void js_rfid_read(struct mjs* mjs) {
     lfrfid_worker_start_thread(rfid->worker);
     lfrfid_worker_read_start(rfid->worker, mode, js_rfid_read_callback, rfid);
     js_key_wait(mjs, &rfid->events, JS_KEY_EVENT(LFRFIDWorkerReadDone), timeout);
-    js_rfid_worker_stop(rfid);
+    // Ended after each job: lfrfid_worker_stop() does not wait, and a worker that is still busy
+    // must not be started again
+    lfrfid_worker_stop_thread(rfid->worker);
 
     mjs_return(mjs, js_rfid_make_key(mjs, rfid));
 }
@@ -118,7 +113,7 @@ static void js_rfid_write(struct mjs* mjs) {
             JS_KEY_EVENT(LFRFIDWorkerWriteProtocolCannotBeWritten) |
             JS_KEY_EVENT(LFRFIDWorkerWriteNoEnabledTarget),
         timeout);
-    js_rfid_worker_stop(rfid);
+    lfrfid_worker_stop_thread(rfid->worker);
 
     protocol_dict_set_data(rfid->dict, rfid->protocol, data, size);
     free(data);
@@ -130,7 +125,7 @@ static void js_rfid_write(struct mjs* mjs) {
         JS_ERROR_AND_RETURN(
             mjs,
             MJS_INTERNAL_ERROR,
-            "Enable a chip for this key in RFID > Settings > Write Chips");
+            "Enable a chip for this key in 125 kHz RFID > Settings > Write Chips");
     }
     mjs_return(mjs, mjs_mk_boolean(mjs, rfid->events & JS_KEY_EVENT(LFRFIDWorkerWriteOK)));
 }
@@ -154,7 +149,7 @@ static void js_rfid_stop(struct mjs* mjs) {
     JsRfid* rfid = JS_GET_CONTEXT(mjs);
     if(!rfid->emulating) return;
 
-    js_rfid_worker_stop(rfid);
+    lfrfid_worker_stop_thread(rfid->worker);
     rfid->emulating = false;
     js_hardware_set(mjs, JS_RFID_EMULATE_HARDWARE, NULL);
 }
@@ -238,7 +233,7 @@ static void* js_rfid_create(struct mjs* mjs, mjs_val_t* object, JsModules* modul
 
 static void js_rfid_destroy(void* inst) {
     JsRfid* rfid = inst;
-    if(rfid->emulating) js_rfid_worker_stop(rfid);
+    if(rfid->emulating) lfrfid_worker_stop_thread(rfid->worker);
     lfrfid_worker_free(rfid->worker);
     protocol_dict_free(rfid->dict);
     free(rfid);

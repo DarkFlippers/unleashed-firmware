@@ -23,7 +23,7 @@ export declare interface Key {
      * `save`, `writeCopy` and `emulate` use it, but it is not included here
      */
     data: ArrayBuffer;
-    /** `false` if the checksum in the ID is wrong. The memory of such a key was not read */
+    /** `false` if the checksum in the ID is wrong. `read` skips the memory of such a key */
     valid: boolean;
 }
 
