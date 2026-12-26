@@ -1,8 +1,13 @@
 /**
  * Module for iButton keys: read, write, emulate and save them
  *
- * The module holds one key at a time. `read`, `load` and `setKey` replace it, the
- * other functions use it.
+ * The module holds one key at a time. `read`, `load` and `setKey` replace it.
+ * `write`, `writeCopy`, `emulate` and `save` use it and throw an error if there is none.
+ *
+ * `read`, `write` and `writeCopy` block the script until they finish, so event loop
+ * callbacks do not run in the meantime. They also switch the 5 V pin on, and off when
+ * they finish. While the `subghz` module uses an external radio, which needs that pin,
+ * they throw an error: call `subghz.end()` first.
  * @version Available with JS feature `ibutton`
  * @module
  */
@@ -18,7 +23,7 @@ export declare interface Key {
      * `save`, `writeCopy` and `emulate` use it, but it is not included here
      */
     data: ArrayBuffer;
-    /** `false` if the checksum in the ID is wrong */
+    /** `false` if the checksum in the ID is wrong. The memory of such a key was not read */
     valid: boolean;
 }
 
@@ -33,30 +38,32 @@ export declare function read(timeout?: number): Key | undefined;
 /**
  * @brief Waits for a blank and writes the ID of the held key to it
  *
- * Only tries the blanks enabled in iButton > Settings > Write Blanks. Raises an error
+ * Only tries the blanks enabled in iButton > Settings > Write Blanks. Throws an error
  * if the key cannot be written to any of them.
  * @param timeout Timeout in milliseconds. Tries forever if not specified
  * @returns `true` if the key was written, `false` if that was not confirmed in time.
- *          The blank may have been changed in both cases
+ *          The blank may still have been changed
  */
 export declare function write(timeout?: number): boolean;
 
 /**
- * @brief Waits for a key of the same type and writes the memory of the held key to it
+ * @brief Waits for a key and writes the memory of the held key to it
  *
- * Works for keys with memory, such as DS1992. Raises an error for other keys.
+ * The other key keeps its own ID. Its type is not checked, so make sure that it is the
+ * same. Works for keys with memory, such as DS1992. Throws an error for other keys and
+ * if the checksum of the held key is wrong.
  * @param timeout Timeout in milliseconds. Tries forever if not specified
  * @returns `true` if the memory was written, `false` if that was not confirmed in
- *          time. The other key may have been changed in both cases
+ *          time. The other key may still have been changed
  */
 export declare function writeCopy(timeout?: number): boolean;
 
 /**
  * @brief Starts emulating the held key and returns at once
  *
- * Emulation goes on until `stop` is called or the script ends. Until then, most other
- * functions of the `rfid` and `ibutton` modules, and the sending functions of
- * `infrared` and `subghz`, raise an error, because they need the same hardware.
+ * Emulation goes on until `stop` is called or the script ends. Until then, every
+ * function of `rfid` and `ibutton` except `stop` throws an error, and so do sending
+ * with `infrared` and starting PWM on pin PA7: they need the same hardware.
  */
 export declare function emulate(): void;
 
@@ -81,12 +88,13 @@ export declare function load(path: string): Key | undefined;
 export declare function save(path: string): boolean;
 
 /**
- * @brief Sets the held key. Raises an error if the protocol is unknown or the data
+ * @brief Sets the held key. Throws an error if the protocol is unknown or the data
  *        has the wrong length
  *
  * The memory of a key that has one is filled with zeros.
  * @param protocol The same name as `Protocol` in a saved `.ibtn` file
  * @param data The ID, including the family code and the checksum of a Dallas key.
  *             The checksum is not checked, see `Key.valid`
+ * @returns The key
  */
 export declare function setKey(protocol: string, data: number[] | ArrayBuffer): Key;

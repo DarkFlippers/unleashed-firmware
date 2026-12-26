@@ -265,7 +265,8 @@ bool ibutton_protocols_save(
         GET_PROTOCOL_GROUP(id);
         if(!GROUP_BASE->save(GROUP_DATA, data, PROTOCOL_ID, ff)) break;
 
-        success = true;
+        // Writes what is still in the buffer, flipper_format_free() would hide a failure
+        success = flipper_format_buffered_file_close(ff);
     } while(false);
 
     flipper_format_free(ff);

@@ -1,4 +1,4 @@
-#include "../js_key.h"
+#include "../../js_modules.h"
 #include "radio_device_loader.h"
 
 #include <lib/subghz/transmitter.h>
@@ -17,7 +17,6 @@ typedef enum {
 } JsSubghzRadioState;
 
 typedef struct {
-    JsModules* modules;
     const SubGhzDevice* radio_device;
     int frequency;
     bool is_external;
@@ -206,7 +205,7 @@ static void js_subghz_transmit_file(struct mjs* mjs) {
         mjs_return(mjs, MJS_UNDEFINED);
         return;
     }
-    if(!js_key_check_idle(mjs, js_subghz->modules)) return;
+    if(!js_hardware_check(mjs, JsHardwareTim2 | JsHardwareDma2Ch1)) return;
 
     mjs_val_t file = mjs_arg(mjs, 0);
     if(!mjs_is_string(file)) {
@@ -458,6 +457,7 @@ static void js_subghz_setup(struct mjs* mjs) {
     // module attached. Compare the device the loader actually handed back.
     js_subghz->is_external =
         (js_subghz->radio_device != subghz_devices_get_by_name(SUBGHZ_DEVICE_CC1101_INT_NAME));
+    if(js_subghz->is_external) js_hardware_set(mjs, JsHardware5V, "subghz.end()");
 
     js_subghz->state = JsSubghzRadioStateIDLE;
     js_subghz->frequency = 433920000;
@@ -483,6 +483,7 @@ static void js_subghz_end(struct mjs* mjs) {
     radio_device_loader_end(js_subghz->radio_device);
     js_subghz->radio_device = NULL;
 
+    if(js_subghz->is_external) js_hardware_set(mjs, JsHardware5V, NULL);
     js_subghz->is_external = false;
     js_subghz->state = -1;
     js_subghz->frequency = 0;
@@ -491,8 +492,8 @@ static void js_subghz_end(struct mjs* mjs) {
 }
 
 static void* js_subghz_create(struct mjs* mjs, mjs_val_t* object, JsModules* modules) {
+    UNUSED(modules);
     JsSubghzInst* js_subghz = malloc(sizeof(JsSubghzInst));
-    js_subghz->modules = modules;
     mjs_val_t subghz_obj = mjs_mk_object(mjs);
 
     subghz_devices_init();

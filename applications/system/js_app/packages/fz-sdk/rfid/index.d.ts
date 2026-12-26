@@ -1,8 +1,11 @@
 /**
  * Module for low-frequency RFID tags: read, write, emulate and save them
  *
- * The module holds one key at a time. `read`, `load` and `setKey` replace it, the
- * other functions use it.
+ * The module holds one key at a time. `read`, `load` and `setKey` replace it.
+ * `write`, `emulate` and `save` use it and throw an error if there is none.
+ *
+ * `read` and `write` block the script until they finish, so event loop callbacks do
+ * not run in the meantime.
  * @version Available with JS feature `rfid`
  * @module
  */
@@ -15,7 +18,7 @@ export declare interface Key {
     protocol: string;
     /** The same bytes as `Data` in a saved `.rfid` file */
     data: ArrayBuffer;
-    /** Decoded data as shown by the RFID app, one or more lines of text */
+    /** Decoded data as printed by the `rfid read` CLI command, one or more lines of text */
     info: string;
 }
 
@@ -29,9 +32,12 @@ export type ReadMode = "auto" | "ask" | "psk" | "ask134";
 
 /**
  * @brief Waits for a tag and reads it
- * @param timeout Timeout in milliseconds. Waits forever if not specified
- * @param mode Which tags to look for, `auto` by default. A full round of `auto`
- *             takes about 8 seconds
+ * @param timeout Timeout in milliseconds. Waits forever if not specified. Reading
+ *                only starts after half a second, so use at least 1000
+ * @param mode Which tags to look for, `auto` by default. Every call of `auto` starts
+ *             with `ask`, looks for `psk` tags after 2.5 seconds and for `ask134` tags
+ *             after 5, and a full round takes about 8. With a shorter timeout, pass
+ *             one of the other modes
  * @returns The key, or `undefined` if there was no tag in time. The module then
  *          holds no key
  */
@@ -40,21 +46,22 @@ export declare function read(timeout?: number, mode?: ReadMode): Key | undefined
 /**
  * @brief Waits for a rewritable tag, writes the held key to it and reads it back
  *
- * Only tries the chips enabled in RFID > Settings > Write Chips. Raises an error if
- * the key cannot be written to any of them.
+ * Only tries the chips enabled in 125 kHz RFID > Settings > Write Chips. Throws an
+ * error if the key cannot be written to any of them.
  * @param timeout Timeout in milliseconds. Tries forever if not specified. One try
  *                takes about 3 seconds for each enabled chip
- * @returns `true` if the tag holds the key, `false` if that was not confirmed in
- *          time. The tag may have been changed in both cases
+ * @returns `true` if the tag holds the key. `false` if that was not confirmed in time:
+ *          there was no tag, or it is protected or not rewritable. It may still have
+ *          been changed
  */
 export declare function write(timeout?: number): boolean;
 
 /**
  * @brief Starts emulating the held key and returns at once
  *
- * Emulation goes on until `stop` is called or the script ends. Until then, most other
- * functions of the `rfid` and `ibutton` modules, and the sending functions of
- * `infrared` and `subghz`, raise an error, because they need the same hardware.
+ * Emulation goes on until `stop` is called or the script ends. Until then, every
+ * function of `rfid` and `ibutton` except `stop` throws an error, and so does sending
+ * with `infrared` and `subghz`: they need the same hardware.
  */
 export declare function emulate(): void;
 
@@ -79,9 +86,10 @@ export declare function load(path: string): Key | undefined;
 export declare function save(path: string): boolean;
 
 /**
- * @brief Sets the held key. Raises an error if the protocol is unknown or the data
+ * @brief Sets the held key. Throws an error if the protocol is unknown or the data
  *        has the wrong length
  * @param protocol The same name as `Key type` in a saved `.rfid` file
  * @param data The same bytes as `Data` in a saved `.rfid` file
+ * @returns The key
  */
 export declare function setKey(protocol: string, data: number[] | ArrayBuffer): Key;

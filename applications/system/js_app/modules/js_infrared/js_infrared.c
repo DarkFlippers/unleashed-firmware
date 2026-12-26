@@ -1,4 +1,4 @@
-#include "../js_key.h"
+#include "../../js_modules.h"
 #include <infrared_worker.h>
 #include <lib/infrared/signal/infrared_signal.h>
 #include <lib/infrared/worker/infrared_transmit.h>
@@ -49,7 +49,7 @@ void js_send_protocol_signal(struct mjs* mjs) {
     message.protocol = infrared_get_protocol_by_name(mjs_get_cstring(mjs, &protocol_arg));
     message.address = mjs_get_int(mjs, mjs_arg(mjs, 1));
     message.command = mjs_get_int(mjs, mjs_arg(mjs, 2));
-    if(!js_key_check_idle(mjs, JS_GET_CONTEXT(mjs))) return;
+    if(!js_hardware_check(mjs, JsHardwareTim1 | JsHardwareDma2Ch1)) return;
     infrared_send(&message, times);
 }
 
@@ -75,7 +75,7 @@ void js_send_raw_signal(struct mjs* mjs) {
         timings[i] = mjs_get_int(mjs, elem);
     }
 
-    if(!js_key_check_idle(mjs, JS_GET_CONTEXT(mjs))) return;
+    if(!js_hardware_check(mjs, JsHardwareTim1 | JsHardwareDma2Ch1)) return;
 
     bool start_from_mark = true;
     if(num_args > 1) {
@@ -106,8 +106,8 @@ void js_send_raw_signal(struct mjs* mjs) {
 }
 
 static void* js_infrared_create(struct mjs* mjs, mjs_val_t* object, JsModules* modules) {
+    UNUSED(modules);
     mjs_val_t infrared_object = mjs_mk_object(mjs);
-    mjs_set(mjs, infrared_object, INST_PROP_NAME, ~0, mjs_mk_foreign(mjs, modules));
     mjs_set(mjs, infrared_object, "sendSignal", ~0, MJS_MK_FN(js_send_protocol_signal));
     mjs_set(mjs, infrared_object, "sendRawSignal", ~0, MJS_MK_FN(js_send_raw_signal));
     *object = infrared_object;

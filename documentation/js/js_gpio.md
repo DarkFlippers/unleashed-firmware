@@ -103,6 +103,8 @@ Sets PWM parameters and starts the PWM.
 Configures the pin with `{ direction: "out", outMode: "push_pull" }`.
 Throws an error if PWM is not supported on this pin.
 
+PWM on pin PA7 uses the same timer as the `infrared`, `rfid` and `ibutton` modules. Stop it before using them.
+
 **Parameters**
   - `freq`: Frequency in Hz
   - `duty`: Duty cycle in %

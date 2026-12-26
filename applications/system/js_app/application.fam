@@ -301,7 +301,7 @@ App(
     apptype=FlipperAppType.PLUGIN,
     entry_point="js_subghz_ep",
     requires=["js_app"],
-    sources=["modules/js_subghz/*.c", "modules/js_key.c"],
+    sources=["modules/js_subghz/*.c"],
     fap_exclude_libs=["gcc"],
 )
 
@@ -310,7 +310,7 @@ App(
     apptype=FlipperAppType.PLUGIN,
     entry_point="js_infrared_ep",
     requires=["js_app"],
-    sources=["modules/js_infrared/*.c", "modules/js_key.c"],
+    sources=["modules/js_infrared/*.c"],
     fap_exclude_libs=["gcc"],
 )
 

@@ -2,11 +2,16 @@
 #include <ibutton/ibutton_settings.h>
 #include <ibutton/ibutton_worker.h>
 
+// Reading and writing switch the 5 V pin on, and off when they are done
+#define JS_IBUTTON_READ_HARDWARE    (JsHardwareRfid | JsHardware5V)
+#define JS_IBUTTON_EMULATE_HARDWARE (JsHardwareTim1 | JsHardwareRfid)
+
 typedef struct {
-    JsKey base;
     iButtonProtocols* protocols;
     iButtonWorker* worker;
     iButtonKey* key;
+    volatile uint32_t events;
+    bool emulating;
 } JsIbutton;
 
 // Reading has one result only, and writing never runs at the same time
@@ -37,7 +42,7 @@ static mjs_val_t js_ibutton_make_key(struct mjs* mjs, JsIbutton* ibutton) {
 
 static void js_ibutton_read_callback(void* context) {
     JsIbutton* ibutton = context;
-    furi_event_flag_set(ibutton->base.events, JS_IBUTTON_READ_DONE);
+    ibutton->events |= JS_IBUTTON_READ_DONE;
 }
 
 static const JsValueDeclaration js_ibutton_timeout_arg_list[] = {JS_KEY_TIMEOUT_ARG};
@@ -48,13 +53,13 @@ static void js_ibutton_read(struct mjs* mjs) {
     JS_VALUE_PARSE_ARGS_OR_RETURN(mjs, &js_ibutton_timeout_args, &timeout);
 
     JsIbutton* ibutton = JS_GET_CONTEXT(mjs);
-    if(!js_key_check_idle(mjs, ibutton->base.modules)) return;
+    if(!js_hardware_check(mjs, JS_IBUTTON_READ_HARDWARE)) return;
 
     ibutton_key_reset(ibutton->key);
-    furi_event_flag_clear(ibutton->base.events, JS_KEY_ALL_EVENTS);
+    ibutton->events = 0;
     ibutton_worker_read_set_callback(ibutton->worker, js_ibutton_read_callback, ibutton);
     ibutton_worker_read_start(ibutton->worker, ibutton->key);
-    js_key_wait(mjs, &ibutton->base, JS_IBUTTON_READ_DONE, timeout);
+    js_key_wait(mjs, &ibutton->events, JS_IBUTTON_READ_DONE, timeout);
     ibutton_worker_stop(ibutton->worker);
 
     mjs_return(mjs, js_ibutton_make_key(mjs, ibutton));
@@ -62,7 +67,7 @@ static void js_ibutton_read(struct mjs* mjs) {
 
 static void js_ibutton_write_callback(void* context, iButtonWorkerWriteResult result) {
     JsIbutton* ibutton = context;
-    furi_event_flag_set(ibutton->base.events, JS_KEY_EVENT(result));
+    ibutton->events |= JS_KEY_EVENT(result);
 }
 
 static void js_ibutton_write_common(struct mjs* mjs, bool copy) {
@@ -70,12 +75,10 @@ static void js_ibutton_write_common(struct mjs* mjs, bool copy) {
     JS_VALUE_PARSE_ARGS_OR_RETURN(mjs, &js_ibutton_timeout_args, &timeout);
 
     JsIbutton* ibutton = JS_GET_CONTEXT(mjs);
-    if(!js_key_check_idle(mjs, ibutton->base.modules)) return;
-    if(!js_ibutton_has_key(ibutton)) {
-        JS_ERROR_AND_RETURN(mjs, MJS_INTERNAL_ERROR, JS_KEY_NONE_ERROR);
-    }
+    if(!js_hardware_check(mjs, JS_IBUTTON_READ_HARDWARE)) return;
+    if(!js_key_check(mjs, js_ibutton_has_key(ibutton))) return;
 
-    furi_event_flag_clear(ibutton->base.events, JS_KEY_ALL_EVENTS);
+    ibutton->events = 0;
     ibutton_worker_write_set_callback(ibutton->worker, js_ibutton_write_callback, ibutton);
     if(copy) {
         // The worker does not check this itself
@@ -84,33 +87,40 @@ static void js_ibutton_write_common(struct mjs* mjs, bool copy) {
         if(!(features & iButtonProtocolFeatureWriteCopy)) {
             JS_ERROR_AND_RETURN(mjs, MJS_INTERNAL_ERROR, "This key cannot be copied, use write()");
         }
+        // Reading stops at a wrong checksum, so the memory is all zeros
+        if(!ibutton_protocols_is_valid(ibutton->protocols, ibutton->key)) {
+            JS_ERROR_AND_RETURN(mjs, MJS_INTERNAL_ERROR, "The checksum of this key is wrong");
+        }
         ibutton_worker_write_copy_start(ibutton->worker, ibutton->key);
     } else {
         ibutton_worker_set_write_targets(ibutton->worker, ibutton_settings_get_write_targets());
         ibutton_worker_write_id_start(ibutton->worker, ibutton->key);
     }
 
-    const uint32_t written = JS_KEY_EVENT(iButtonWorkerWriteOK) |
-                             JS_KEY_EVENT(iButtonWorkerWriteSameKey);
     js_key_wait(
         mjs,
-        &ibutton->base,
-        written | JS_KEY_EVENT(iButtonWorkerWriteCannotWrite) |
+        &ibutton->events,
+        JS_KEY_EVENT(iButtonWorkerWriteOK) | JS_KEY_EVENT(iButtonWorkerWriteCannotWrite) |
             JS_KEY_EVENT(iButtonWorkerWriteNoEnabledTarget),
         timeout);
     ibutton_worker_stop(ibutton->worker);
 
-    const uint32_t events = furi_event_flag_get(ibutton->base.events);
-    if(events & JS_KEY_EVENT(iButtonWorkerWriteCannotWrite)) {
-        JS_ERROR_AND_RETURN(mjs, MJS_INTERNAL_ERROR, "This key cannot be written to a blank");
+    if(ibutton->events & JS_KEY_EVENT(iButtonWorkerWriteCannotWrite)) {
+        FuriString* reason = furi_string_alloc();
+        ibutton_protocols_render_error(ibutton->protocols, ibutton->key, reason);
+        mjs_prepend_errorf(
+            mjs, MJS_INTERNAL_ERROR, "Cannot be written. %s", furi_string_get_cstr(reason));
+        furi_string_free(reason);
+        mjs_return(mjs, MJS_UNDEFINED);
+        return;
     }
-    if(events & JS_KEY_EVENT(iButtonWorkerWriteNoEnabledTarget)) {
+    if(ibutton->events & JS_KEY_EVENT(iButtonWorkerWriteNoEnabledTarget)) {
         JS_ERROR_AND_RETURN(
             mjs,
             MJS_INTERNAL_ERROR,
-            "Every blank that can hold this key is disabled in iButton > Settings > Write Blanks");
+            "Enable a blank for this key in iButton > Settings > Write Blanks");
     }
-    mjs_return(mjs, mjs_mk_boolean(mjs, events & written));
+    mjs_return(mjs, mjs_mk_boolean(mjs, ibutton->events & JS_KEY_EVENT(iButtonWorkerWriteOK)));
 }
 
 static void js_ibutton_write(struct mjs* mjs) {
@@ -123,27 +133,25 @@ static void js_ibutton_write_copy(struct mjs* mjs) {
 
 static void js_ibutton_emulate(struct mjs* mjs) {
     JsIbutton* ibutton = JS_GET_CONTEXT(mjs);
-    if(!js_key_check_idle(mjs, ibutton->base.modules)) return;
-    if(!js_ibutton_has_key(ibutton)) {
-        JS_ERROR_AND_RETURN(mjs, MJS_INTERNAL_ERROR, JS_KEY_NONE_ERROR);
-    }
+    if(!js_hardware_check(mjs, JS_IBUTTON_EMULATE_HARDWARE)) return;
+    if(!js_key_check(mjs, js_ibutton_has_key(ibutton))) return;
 
     ibutton_worker_emulate_start(ibutton->worker, ibutton->key);
-    ibutton->base.emulating = true;
+    ibutton->emulating = true;
+    js_hardware_set(mjs, JS_IBUTTON_EMULATE_HARDWARE, "ibutton.stop()");
 
     mjs_return(mjs, MJS_UNDEFINED);
-}
-
-static void js_ibutton_emulate_stop(JsIbutton* ibutton) {
-    if(!ibutton->base.emulating) return;
-
-    ibutton_worker_stop(ibutton->worker);
-    ibutton->base.emulating = false;
 }
 
 static void js_ibutton_stop(struct mjs* mjs) {
-    js_ibutton_emulate_stop(JS_GET_CONTEXT(mjs));
     mjs_return(mjs, MJS_UNDEFINED);
+
+    JsIbutton* ibutton = JS_GET_CONTEXT(mjs);
+    if(!ibutton->emulating) return;
+
+    ibutton_worker_stop(ibutton->worker);
+    ibutton->emulating = false;
+    js_hardware_set(mjs, JS_IBUTTON_EMULATE_HARDWARE, NULL);
 }
 
 static const JsValueDeclaration js_ibutton_path_arg_list[] = {JS_VALUE_SIMPLE(JsValueTypeString)};
@@ -154,11 +162,10 @@ static void js_ibutton_load(struct mjs* mjs) {
     JS_VALUE_PARSE_ARGS_OR_RETURN(mjs, &js_ibutton_path_args, &path);
 
     JsIbutton* ibutton = JS_GET_CONTEXT(mjs);
-    if(!js_key_check_idle(mjs, ibutton->base.modules)) return;
+    if(!js_hardware_check(mjs, JsHardwareRfid)) return;
 
-    // A file that fails halfway leaves its protocol without the data
-    ibutton_key_reset(ibutton->key);
     if(!ibutton_protocols_load(ibutton->protocols, ibutton->key, path)) {
+        // A file that fails halfway leaves its protocol without the data
         ibutton_key_reset(ibutton->key);
     }
     mjs_return(mjs, js_ibutton_make_key(mjs, ibutton));
@@ -169,10 +176,8 @@ static void js_ibutton_save(struct mjs* mjs) {
     JS_VALUE_PARSE_ARGS_OR_RETURN(mjs, &js_ibutton_path_args, &path);
 
     JsIbutton* ibutton = JS_GET_CONTEXT(mjs);
-    if(!js_key_check_idle(mjs, ibutton->base.modules)) return;
-    if(!js_ibutton_has_key(ibutton)) {
-        JS_ERROR_AND_RETURN(mjs, MJS_INTERNAL_ERROR, JS_KEY_NONE_ERROR);
-    }
+    if(!js_hardware_check(mjs, JsHardwareRfid)) return;
+    if(!js_key_check(mjs, js_ibutton_has_key(ibutton))) return;
 
     const bool saved = ibutton_protocols_save(ibutton->protocols, ibutton->key, path);
     mjs_return(mjs, mjs_mk_boolean(mjs, saved));
@@ -191,7 +196,7 @@ static void js_ibutton_set_key(struct mjs* mjs) {
     JS_VALUE_PARSE_ARGS_OR_RETURN(mjs, &js_ibutton_set_key_args, &name, &value);
 
     JsIbutton* ibutton = JS_GET_CONTEXT(mjs);
-    if(!js_key_check_idle(mjs, ibutton->base.modules)) return;
+    if(!js_hardware_check(mjs, JsHardwareRfid)) return;
 
     const iButtonProtocolId id = ibutton_protocols_get_id_by_name(ibutton->protocols, name);
     if(id == iButtonProtocolIdInvalid) {
@@ -212,8 +217,8 @@ static void js_ibutton_set_key(struct mjs* mjs) {
 }
 
 static void* js_ibutton_create(struct mjs* mjs, mjs_val_t* object, JsModules* modules) {
+    UNUSED(modules);
     JsIbutton* ibutton = malloc(sizeof(JsIbutton));
-    js_key_init(&ibutton->base, modules);
     ibutton->protocols = ibutton_protocols_alloc();
     ibutton->worker = ibutton_worker_alloc(ibutton->protocols);
     ibutton->key = ibutton_key_alloc(ibutton_protocols_get_max_data_size(ibutton->protocols));
@@ -237,12 +242,10 @@ static void* js_ibutton_create(struct mjs* mjs, mjs_val_t* object, JsModules* mo
 
 static void js_ibutton_destroy(void* inst) {
     JsIbutton* ibutton = inst;
-    js_ibutton_emulate_stop(ibutton);
     ibutton_worker_stop_thread(ibutton->worker);
     ibutton_worker_free(ibutton->worker);
     ibutton_key_free(ibutton->key);
     ibutton_protocols_free(ibutton->protocols);
-    js_key_deinit(&ibutton->base);
     free(ibutton);
 }
 

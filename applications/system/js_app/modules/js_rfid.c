@@ -3,11 +3,15 @@
 #include <lfrfid/lfrfid_settings.h>
 #include <lfrfid/lfrfid_worker.h>
 
+#define JS_RFID_READ_HARDWARE    (JsHardwareTim1 | JsHardwareTim2 | JsHardwareRfid)
+#define JS_RFID_EMULATE_HARDWARE (JsHardwareTim2 | JsHardwareDma2Ch1 | JsHardwareRfid)
+
 typedef struct {
-    JsKey base;
     ProtocolDict* dict;
     LFRFIDWorker* worker;
     ProtocolId protocol; //<! Protocol of the held key, its data is in `dict`
+    volatile uint32_t events;
+    bool emulating;
 } JsRfid;
 
 /** `undefined` if no key is held */
@@ -45,7 +49,7 @@ static void
     js_rfid_read_callback(LFRFIDWorkerReadResult result, ProtocolId protocol, void* context) {
     JsRfid* rfid = context;
     if(result == LFRFIDWorkerReadDone) rfid->protocol = protocol;
-    furi_event_flag_set(rfid->base.events, JS_KEY_EVENT(result));
+    rfid->events |= JS_KEY_EVENT(result);
 }
 
 static void js_rfid_read(struct mjs* mjs) {
@@ -67,15 +71,15 @@ static void js_rfid_read(struct mjs* mjs) {
     JS_VALUE_PARSE_ARGS_OR_RETURN(mjs, &js_rfid_read_args, &timeout, &mode);
 
     JsRfid* rfid = JS_GET_CONTEXT(mjs);
-    if(!js_key_check_idle(mjs, rfid->base.modules)) return;
+    if(!js_hardware_check(mjs, JS_RFID_READ_HARDWARE)) return;
 
     // The decoders work in the same memory as the held key
     rfid->protocol = PROTOCOL_NO;
 
-    furi_event_flag_clear(rfid->base.events, JS_KEY_ALL_EVENTS);
+    rfid->events = 0;
     lfrfid_worker_start_thread(rfid->worker);
     lfrfid_worker_read_start(rfid->worker, mode, js_rfid_read_callback, rfid);
-    js_key_wait(mjs, &rfid->base, JS_KEY_EVENT(LFRFIDWorkerReadDone), timeout);
+    js_key_wait(mjs, &rfid->events, JS_KEY_EVENT(LFRFIDWorkerReadDone), timeout);
     js_rfid_worker_stop(rfid);
 
     mjs_return(mjs, js_rfid_make_key(mjs, rfid));
@@ -83,7 +87,7 @@ static void js_rfid_read(struct mjs* mjs) {
 
 static void js_rfid_write_callback(LFRFIDWorkerWriteResult result, void* context) {
     JsRfid* rfid = context;
-    furi_event_flag_set(rfid->base.events, JS_KEY_EVENT(result));
+    rfid->events |= JS_KEY_EVENT(result);
 }
 
 static void js_rfid_write(struct mjs* mjs) {
@@ -94,24 +98,22 @@ static void js_rfid_write(struct mjs* mjs) {
     JS_VALUE_PARSE_ARGS_OR_RETURN(mjs, &js_rfid_write_args, &timeout);
 
     JsRfid* rfid = JS_GET_CONTEXT(mjs);
-    if(!js_key_check_idle(mjs, rfid->base.modules)) return;
-    if(rfid->protocol == PROTOCOL_NO) {
-        JS_ERROR_AND_RETURN(mjs, MJS_INTERNAL_ERROR, JS_KEY_NONE_ERROR);
-    }
+    if(!js_hardware_check(mjs, JS_RFID_READ_HARDWARE)) return;
+    if(!js_key_check(mjs, rfid->protocol != PROTOCOL_NO)) return;
 
     // The worker reads each tag back over the held key
     const size_t size = protocol_dict_get_data_size(rfid->dict, rfid->protocol);
     uint8_t* data = malloc(size);
     protocol_dict_get_data(rfid->dict, rfid->protocol, data, size);
 
-    furi_event_flag_clear(rfid->base.events, JS_KEY_ALL_EVENTS);
+    rfid->events = 0;
     lfrfid_worker_set_write_targets(rfid->worker, lfrfid_settings_get_write_targets());
     lfrfid_worker_start_thread(rfid->worker);
     lfrfid_worker_write_start(
         rfid->worker, (LFRFIDProtocol)rfid->protocol, js_rfid_write_callback, rfid);
     js_key_wait(
         mjs,
-        &rfid->base,
+        &rfid->events,
         JS_KEY_EVENT(LFRFIDWorkerWriteOK) |
             JS_KEY_EVENT(LFRFIDWorkerWriteProtocolCannotBeWritten) |
             JS_KEY_EVENT(LFRFIDWorkerWriteNoEnabledTarget),
@@ -121,43 +123,40 @@ static void js_rfid_write(struct mjs* mjs) {
     protocol_dict_set_data(rfid->dict, rfid->protocol, data, size);
     free(data);
 
-    const uint32_t events = furi_event_flag_get(rfid->base.events);
-    if(events & JS_KEY_EVENT(LFRFIDWorkerWriteProtocolCannotBeWritten)) {
+    if(rfid->events & JS_KEY_EVENT(LFRFIDWorkerWriteProtocolCannotBeWritten)) {
         JS_ERROR_AND_RETURN(mjs, MJS_INTERNAL_ERROR, "This protocol cannot be written");
     }
-    if(events & JS_KEY_EVENT(LFRFIDWorkerWriteNoEnabledTarget)) {
+    if(rfid->events & JS_KEY_EVENT(LFRFIDWorkerWriteNoEnabledTarget)) {
         JS_ERROR_AND_RETURN(
             mjs,
             MJS_INTERNAL_ERROR,
-            "Every chip that can hold this key is disabled in RFID > Settings > Write Chips");
+            "Enable a chip for this key in RFID > Settings > Write Chips");
     }
-    mjs_return(mjs, mjs_mk_boolean(mjs, events & JS_KEY_EVENT(LFRFIDWorkerWriteOK)));
+    mjs_return(mjs, mjs_mk_boolean(mjs, rfid->events & JS_KEY_EVENT(LFRFIDWorkerWriteOK)));
 }
 
 static void js_rfid_emulate(struct mjs* mjs) {
     JsRfid* rfid = JS_GET_CONTEXT(mjs);
-    if(!js_key_check_idle(mjs, rfid->base.modules)) return;
-    if(rfid->protocol == PROTOCOL_NO) {
-        JS_ERROR_AND_RETURN(mjs, MJS_INTERNAL_ERROR, JS_KEY_NONE_ERROR);
-    }
+    if(!js_hardware_check(mjs, JS_RFID_EMULATE_HARDWARE)) return;
+    if(!js_key_check(mjs, rfid->protocol != PROTOCOL_NO)) return;
 
     lfrfid_worker_start_thread(rfid->worker);
     lfrfid_worker_emulate_start(rfid->worker, (LFRFIDProtocol)rfid->protocol);
-    rfid->base.emulating = true;
+    rfid->emulating = true;
+    js_hardware_set(mjs, JS_RFID_EMULATE_HARDWARE, "rfid.stop()");
 
     mjs_return(mjs, MJS_UNDEFINED);
-}
-
-static void js_rfid_emulate_stop(JsRfid* rfid) {
-    if(!rfid->base.emulating) return;
-
-    js_rfid_worker_stop(rfid);
-    rfid->base.emulating = false;
 }
 
 static void js_rfid_stop(struct mjs* mjs) {
-    js_rfid_emulate_stop(JS_GET_CONTEXT(mjs));
     mjs_return(mjs, MJS_UNDEFINED);
+
+    JsRfid* rfid = JS_GET_CONTEXT(mjs);
+    if(!rfid->emulating) return;
+
+    js_rfid_worker_stop(rfid);
+    rfid->emulating = false;
+    js_hardware_set(mjs, JS_RFID_EMULATE_HARDWARE, NULL);
 }
 
 static const JsValueDeclaration js_rfid_path_arg_list[] = {JS_VALUE_SIMPLE(JsValueTypeString)};
@@ -168,7 +167,7 @@ static void js_rfid_load(struct mjs* mjs) {
     JS_VALUE_PARSE_ARGS_OR_RETURN(mjs, &js_rfid_path_args, &path);
 
     JsRfid* rfid = JS_GET_CONTEXT(mjs);
-    if(!js_key_check_idle(mjs, rfid->base.modules)) return;
+    if(!js_hardware_check(mjs, JsHardwareRfid)) return;
 
     rfid->protocol = lfrfid_dict_file_load(rfid->dict, path);
     mjs_return(mjs, js_rfid_make_key(mjs, rfid));
@@ -179,10 +178,8 @@ static void js_rfid_save(struct mjs* mjs) {
     JS_VALUE_PARSE_ARGS_OR_RETURN(mjs, &js_rfid_path_args, &path);
 
     JsRfid* rfid = JS_GET_CONTEXT(mjs);
-    if(!js_key_check_idle(mjs, rfid->base.modules)) return;
-    if(rfid->protocol == PROTOCOL_NO) {
-        JS_ERROR_AND_RETURN(mjs, MJS_INTERNAL_ERROR, JS_KEY_NONE_ERROR);
-    }
+    if(!js_hardware_check(mjs, JsHardwareRfid)) return;
+    if(!js_key_check(mjs, rfid->protocol != PROTOCOL_NO)) return;
 
     const bool saved = lfrfid_dict_file_save(rfid->dict, rfid->protocol, path);
     mjs_return(mjs, mjs_mk_boolean(mjs, saved));
@@ -200,7 +197,7 @@ static void js_rfid_set_key(struct mjs* mjs) {
     JS_VALUE_PARSE_ARGS_OR_RETURN(mjs, &js_rfid_set_key_args, &name, &value);
 
     JsRfid* rfid = JS_GET_CONTEXT(mjs);
-    if(!js_key_check_idle(mjs, rfid->base.modules)) return;
+    if(!js_hardware_check(mjs, JsHardwareRfid)) return;
 
     const ProtocolId protocol = protocol_dict_get_protocol_by_name(rfid->dict, name);
     if(protocol == PROTOCOL_NO) {
@@ -209,20 +206,17 @@ static void js_rfid_set_key(struct mjs* mjs) {
 
     const size_t size = protocol_dict_get_data_size(rfid->dict, protocol);
     uint8_t* data = malloc(size);
-    const bool parsed = js_key_parse_data(mjs, value, data, size);
-    if(parsed) {
+    if(js_key_parse_data(mjs, value, data, size)) {
         protocol_dict_set_data(rfid->dict, protocol, data, size);
         rfid->protocol = protocol;
+        mjs_return(mjs, js_rfid_make_key(mjs, rfid));
     }
     free(data);
-    if(!parsed) return;
-
-    mjs_return(mjs, js_rfid_make_key(mjs, rfid));
 }
 
 static void* js_rfid_create(struct mjs* mjs, mjs_val_t* object, JsModules* modules) {
+    UNUSED(modules);
     JsRfid* rfid = malloc(sizeof(JsRfid));
-    js_key_init(&rfid->base, modules);
     rfid->dict = protocol_dict_alloc(lfrfid_protocols, LFRFIDProtocolMax);
     rfid->worker = lfrfid_worker_alloc(rfid->dict);
     rfid->protocol = PROTOCOL_NO;
@@ -244,10 +238,9 @@ static void* js_rfid_create(struct mjs* mjs, mjs_val_t* object, JsModules* modul
 
 static void js_rfid_destroy(void* inst) {
     JsRfid* rfid = inst;
-    js_rfid_emulate_stop(rfid);
+    if(rfid->emulating) js_rfid_worker_stop(rfid);
     lfrfid_worker_free(rfid->worker);
     protocol_dict_free(rfid->dict);
-    js_key_deinit(&rfid->base);
     free(rfid);
 }
 
