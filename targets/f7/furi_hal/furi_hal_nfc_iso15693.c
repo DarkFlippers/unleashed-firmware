@@ -311,6 +311,8 @@ static FuriHalNfcError furi_hal_nfc_iso15693_listener_init(const FuriHalSpiBusHa
 
     FuriHalNfcError error = furi_hal_nfc_iso15693_common_init(handle);
 
+    // Started in a field: the first look at it must not report a loss
+    st25r3916_direct_cmd(handle, ST25R3916_CMD_GOTO_SLEEP);
     furi_hal_nfc_transparent_mode_enter(handle);
 
     return error;
@@ -349,35 +351,68 @@ static void furi_hal_nfc_iso15693_parser_callback(Iso15693ParserEvent event, voi
     }
 }
 
+// Tells if the field was off since the last call. The chip has no interrupts in transparent mode,
+// but its target logic stays in HALT only as long as the field is on. HALT needs a field, so one
+// loss is reported twice: when the field goes off and when it is back.
+// With the start of the parser the receiver is deaf for ~0.25 ms. The parser must be stopped.
+static bool furi_hal_nfc_iso15693_listener_was_field_off(void) {
+    const FuriHalSpiBusHandle* handle = &furi_hal_spi_bus_handle_nfc;
+
+    furi_hal_nfc_transparent_mode_exit(handle);
+    const bool was_off = !st25r3916_check_reg(
+        handle,
+        ST25R3916_REG_PASSIVE_TARGET_STATUS,
+        ST25R3916_REG_PASSIVE_TARGET_STATUS_pta_state_mask,
+        ST25R3916_REG_PASSIVE_TARGET_STATUS_pta_st_halt);
+    st25r3916_direct_cmd(handle, ST25R3916_CMD_GOTO_SLEEP);
+    // In a field the receiver starts with 55 us of pulses, but the parser takes 140 us to start
+    furi_hal_nfc_transparent_mode_enter(handle);
+
+    return was_off;
+}
+
 static FuriHalNfcEvent furi_hal_nfc_iso15693_wait_event(uint32_t timeout_ms) {
     FuriHalNfcEvent event = 0;
 
     // Still running after a request without a reply, starting it again would crash
+    const bool is_unanswered = furi_hal_nfc_timer_block_tx_is_running();
     furi_hal_nfc_timer_block_tx_stop();
 
+    // The reader waits, so there is time. A quiet card that was slowly moved out of the field and
+    // back is found only here, as that may give no pulses
+    if(is_unanswered && furi_hal_nfc_iso15693_listener_was_field_off()) {
+        return FuriHalNfcEventFieldOff;
+    }
+
+    Iso15693Parser* parser = furi_hal_nfc_iso15693_listener->parser;
     FuriThreadId thread_id = furi_thread_get_current_id();
-    iso15693_parser_start(
-        furi_hal_nfc_iso15693_listener->parser, furi_hal_nfc_iso15693_parser_callback, thread_id);
+    bool check_field = false;
 
     while(true) {
+        iso15693_parser_start(parser, furi_hal_nfc_iso15693_parser_callback, thread_id);
         uint32_t flag = furi_thread_flags_wait(
             FuriHalNfcEventInternalTypeAbort | FuriHalNfcEventInternalTypeTransparentDataReceived,
             FuriFlagWaitAny,
             timeout_ms);
         furi_thread_flags_clear(flag);
+        iso15693_parser_stop(parser);
 
         if(flag & FuriHalNfcEventInternalTypeAbort) {
             event = FuriHalNfcEventAbortRequest;
             break;
         }
-        if(flag & FuriHalNfcEventInternalTypeTransparentDataReceived) {
-            if(iso15693_parser_run(furi_hal_nfc_iso15693_listener->parser)) {
-                event = FuriHalNfcEventRxEnd;
-                break;
-            }
+        if(iso15693_parser_is_frame_received(parser)) {
+            event = FuriHalNfcEventRxEnd;
+            break;
+        }
+        // Broken, can be the pulses of the field going off or on. Not twice in a row, in case the
+        // check itself was the cause
+        check_field = !check_field;
+        if(check_field && furi_hal_nfc_iso15693_listener_was_field_off()) {
+            event = FuriHalNfcEventFieldOff;
+            break;
         }
     }
-    iso15693_parser_stop(furi_hal_nfc_iso15693_listener->parser);
 
     return event;
 }

@@ -27,7 +27,8 @@ void iso15693_parser_start(
 
 void iso15693_parser_stop(Iso15693Parser* instance);
 
-bool iso15693_parser_run(Iso15693Parser* instance);
+/** False after the callback: the frame was broken. */
+bool iso15693_parser_is_frame_received(Iso15693Parser* instance);
 
 size_t iso15693_parser_get_data_size_bytes(Iso15693Parser* instance);
 

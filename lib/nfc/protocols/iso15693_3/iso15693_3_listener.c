@@ -94,6 +94,14 @@ NfcCommand iso15693_3_listener_run(NfcGenericEvent event, void* context) {
             FURI_LOG_D(
                 TAG, "Wrong CRC, buffer size: %zu", bit_buffer_get_size(nfc_event->data.buffer));
         }
+
+    } else if(nfc_event->type == NfcEventTypeFieldOff) {
+        iso15693_3_listener_ready(instance);
+        instance->session_state = (Iso15693_3ListenerSessionState){};
+        if(instance->callback) {
+            instance->iso15693_3_event.type = Iso15693_3ListenerEventTypeFieldOff;
+            instance->callback(instance->generic_event, instance->context);
+        }
     }
 
     return command;
