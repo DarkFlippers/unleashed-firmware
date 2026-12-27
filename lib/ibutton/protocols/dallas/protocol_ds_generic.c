@@ -30,7 +30,8 @@ static void ds_generic_apply_edits(iButtonProtocolData*);
 
 const iButtonProtocolDallasBase ibutton_protocol_ds_generic = {
     .family_code = DALLAS_GENERIC_FAMILY_CODE,
-    .write_targets = IBUTTON_WRITE_TARGET_BIT(iButtonWriteTargetTM2004),
+    .write_targets = IBUTTON_WRITE_TARGET_BIT(iButtonWriteTargetTM2004) |
+                     IBUTTON_WRITE_TARGET_BIT(iButtonWriteTargetTM01x),
     .data_size = sizeof(DallasGenericProtocolData),
     .manufacturer = DALLAS_COMMON_MANUFACTURER_NAME,
     .name = DALLAS_GENERIC_FAMILY_NAME,
@@ -51,7 +52,7 @@ const iButtonProtocolDallasBase ibutton_protocol_ds_generic = {
 
 bool ds_generic_read(OneWireHost* host, iButtonProtocolData* protocol_data) {
     DallasGenericProtocolData* data = protocol_data;
-    return onewire_host_reset(host) && dallas_common_read_rom(host, &data->rom_data);
+    return dallas_common_reset_and_read_rom(host, &data->rom_data);
 }
 
 static bool ds_generic_reset_callback(bool is_short, void* context) {

@@ -1,22 +1,21 @@
 #include "loader.h"
 #include "loader_applications.h"
-#include "loader_recent.h"
+#include <storage/storage.h>
 #include <applications.h>
 #include <flipper_application/flipper_application.h>
 #include <assets_icons.h>
 #include <gui/gui.h>
 #include <gui/view_holder.h>
 #include <gui/modules/file_browser_i.h>
-#include <gui/modules/submenu.h>
 #ifdef APP_ARCHIVE
 #include <archive/archive.h>
 #endif
 #include <dolphin/dolphin.h>
-#include <lib/toolbox/path.h>
 
 #define TAG "LoaderApplications"
 
 #define APPS_PATH       EXT_PATH("apps")
+#define LOADER_JS_RUNNER EXT_PATH("apps/assets/js_app.fap")
 #define PATH_QUEUE_SIZE 4
 
 struct LoaderApplications {
@@ -64,8 +63,6 @@ typedef struct {
 
     ViewHolder* view_holder;
     FileBrowser* browser;
-    Submenu* recent;
-    LoaderRecent* history;
 } LoaderApplicationsApp;
 
 static bool loader_applications_item_callback(
@@ -101,44 +98,6 @@ static void loader_applications_back_callback(void* context) {
     loader_applications_queue_path(app, NULL);
 }
 
-static void loader_applications_recent_callback(void* context, uint32_t index) {
-    LoaderApplicationsApp* app = context;
-    loader_applications_queue_path(app, furi_string_alloc_set(app->history->entries + index));
-}
-
-static const char* loader_applications_recent_name(
-    LoaderApplicationsApp* app,
-    const char* key,
-    FuriString* title) {
-    if(key[0] == '/') {
-        if(!storage_file_exists(app->storage, key)) return NULL;
-        path_extract_filename_no_ext(strrchr(key, '/') + 1, title);
-        return furi_string_get_cstr(title);
-    }
-    for(size_t i = 0; i < FLIPPER_APPS_COUNT; ++i) {
-        if(strcmp(key, FLIPPER_APPS[i].appid) == 0) return FLIPPER_APPS[i].name;
-    }
-    return NULL;
-}
-
-static void loader_applications_recent_refresh(LoaderApplicationsApp* app) {
-    free(app->history);
-    app->history = loader_recent_load(app->storage);
-    submenu_reset(app->recent);
-    submenu_set_header(app->recent, "Recent");
-    FuriString* title = furi_string_alloc();
-    bool any = false;
-    for(size_t i = 0; i < app->history->size; i += strlen(app->history->entries + i) + 1) {
-        const char* name = loader_applications_recent_name(app, app->history->entries + i, title);
-        if(name) {
-            submenu_add_item(app->recent, name, i, loader_applications_recent_callback, app);
-            any = true;
-        }
-    }
-    if(!any) submenu_add_item(app->recent, "No recent apps", 0, NULL, NULL);
-    furi_string_free(title);
-}
-
 static LoaderApplicationsApp* loader_applications_app_alloc(const char* mode) {
     LoaderApplicationsApp* app = calloc(1, sizeof(LoaderApplicationsApp));
     app->storage = furi_record_open(RECORD_STORAGE);
@@ -149,27 +108,19 @@ static LoaderApplicationsApp* loader_applications_app_alloc(const char* mode) {
     view_holder_attach_to_gui(app->view_holder, gui);
     view_holder_set_back_callback(app->view_holder, loader_applications_back_callback, app);
 
-    View* view;
-    if(mode && strcmp(mode, LOADER_RECENT_NAME) == 0) {
-        app->recent = submenu_alloc();
-        loader_applications_recent_refresh(app);
-        view = submenu_get_view(app->recent);
-    } else {
-        app->selected_path = furi_string_alloc_set(APPS_PATH);
-        FuriString* root = furi_string_alloc_set(APPS_PATH);
-        if(mode) furi_string_cat_printf(root, "/%s", mode);
-        app->browser = file_browser_alloc(app->selected_path);
-        file_browser_configure(
-            app->browser, ".fap|.js", APPS_PATH, true, false, &I_unknown_10px, true);
-        file_browser_set_app_mode(
-            app->browser, mode != NULL, mode && strcmp(mode, "Sub-GHz") == 0 ? "Sub-GHz" : NULL);
-        file_browser_set_callback(app->browser, loader_applications_browser_callback, app);
-        file_browser_set_item_callback(app->browser, loader_applications_item_callback, app);
-        file_browser_start(app->browser, root);
-        furi_string_free(root);
-        view = file_browser_get_view(app->browser);
-    }
-    view_holder_set_view(app->view_holder, view);
+    app->selected_path = furi_string_alloc_set(APPS_PATH);
+    FuriString* root = furi_string_alloc_set(APPS_PATH);
+    if(mode) furi_string_cat_printf(root, "/%s", mode);
+    app->browser = file_browser_alloc(app->selected_path);
+    file_browser_configure(
+        app->browser, ".fap|.js", APPS_PATH, true, false, &I_unknown_10px, true);
+    file_browser_set_app_mode(
+        app->browser, mode != NULL, mode && strcmp(mode, "Sub-GHz") == 0 ? "Sub-GHz" : NULL);
+    file_browser_set_callback(app->browser, loader_applications_browser_callback, app);
+    file_browser_set_item_callback(app->browser, loader_applications_item_callback, app);
+    file_browser_start(app->browser, root);
+    furi_string_free(root);
+    view_holder_set_view(app->view_holder, file_browser_get_view(app->browser));
     return app;
 }
 
@@ -177,14 +128,9 @@ static void loader_applications_app_free(LoaderApplicationsApp* app) {
     furi_assert(app);
 
     view_holder_set_view(app->view_holder, NULL);
-    if(app->browser) {
-        file_browser_stop(app->browser);
-        file_browser_free(app->browser);
-        furi_string_free(app->selected_path);
-    } else {
-        submenu_free(app->recent);
-        free(app->history);
-    }
+    file_browser_stop(app->browser);
+    file_browser_free(app->browser);
+    furi_string_free(app->selected_path);
     view_holder_free(app->view_holder);
     furi_record_close(RECORD_GUI);
 
@@ -250,11 +196,7 @@ static int32_t loader_applications_thread(void* p) {
                 loader_applications_start_app(app, furi_string_get_cstr(path), NULL);
             }
             furi_string_free(path);
-            if(app->recent) {
-                view_holder_set_view(app->view_holder, NULL);
-                loader_applications_recent_refresh(app);
-                view_holder_set_view(app->view_holder, submenu_get_view(app->recent));
-            }
+
         }
 
         loader_applications_app_free(app);

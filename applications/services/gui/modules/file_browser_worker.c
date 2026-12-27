@@ -1,6 +1,5 @@
 #include "file_browser_worker.h"
 #include "file_browser_worker_i.h"
-#include "file_breadcrumb_i.h"
 
 #include <storage/filesystem_api_defines.h>
 #include <storage/storage.h>
@@ -44,7 +43,6 @@ struct BrowserWorker {
     FuriString* path_current;
     FuriString* path_next;
     int32_t item_sel_idx;
-    size_t parent_levels;
     uint32_t load_offset;
     uint32_t load_count;
     bool skip_assets;
@@ -515,29 +513,11 @@ static int32_t browser_worker(void* context) {
         }
 
         if(flags & WorkerEvtFolderExit) {
-            size_t levels = browser->parent_levels;
-            const bool archive_jump = levels != 0;
-            size_t target_len = 0;
-            if(archive_jump) {
-                target_len = file_breadcrumb_parent_offset(furi_string_get_cstr(path), NULL, &levels);
-                furi_string_left(path, target_len);
-            } else {
-                // The standard file picker keeps its original single-step navigation.
-                browser_path_trim(path);
-            }
+            browser_path_trim(path);
             bool is_root = browser_folder_check_and_switch(browser, path);
             int32_t file_idx = 0;
             bool opened = browser_folder_init(browser, path, filename, &items_cnt, &file_idx);
-            if(archive_jump) {
-                if(furi_string_size(path) == target_len) {
-                    while(levels-- && IdxLastArray_size(browser->idx_last)) {
-                        IdxLastArray_pop_back(&file_idx, browser->idx_last);
-                    }
-                    if(file_idx < 0 || (uint32_t)file_idx >= items_cnt) file_idx = 0;
-                } else {
-                    IdxLastArray_reset(browser->idx_last);
-                }
-            } else if(IdxLastArray_size(browser->idx_last)) {
+            if(IdxLastArray_size(browser->idx_last)) {
                 IdxLastArray_pop_back(&file_idx, browser->idx_last);
             }
             furi_string_set(browser->path_current, path);
@@ -728,13 +708,6 @@ bool file_browser_worker_is_in_start_folder(BrowserWorker* browser) {
 
 void file_browser_worker_folder_exit(BrowserWorker* browser) {
     furi_check(browser);
-    browser->parent_levels = 0;
-    furi_thread_flags_set(furi_thread_get_id(browser->thread), WorkerEvtFolderExit);
-}
-
-void file_browser_worker_folder_up(BrowserWorker* browser, size_t levels) {
-    furi_check(browser && levels);
-    browser->parent_levels = levels;
     furi_thread_flags_set(furi_thread_get_id(browser->thread), WorkerEvtFolderExit);
 }
 

@@ -30,7 +30,7 @@ const NfcDeviceBase nfc_device_emv = {
 EmvData* emv_alloc(void) {
     EmvData* data = malloc(sizeof(EmvData));
     data->iso14443_4a_data = iso14443_4a_alloc();
-    data->emv_application.pin_try_counter = 0xff;
+    emv_reset(data);
 
     return data;
 }
@@ -49,6 +49,7 @@ void emv_reset(EmvData* data) {
     iso14443_4a_reset(data->iso14443_4a_data);
 
     memset(&data->emv_application, 0, sizeof(EmvApplication));
+    data->emv_application.pin_try_counter = 0xff;
 }
 
 void emv_copy(EmvData* destination, const EmvData* source) {

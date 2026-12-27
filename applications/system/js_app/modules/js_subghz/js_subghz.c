@@ -43,16 +43,20 @@ static FuriHalSubGhzPreset js_subghz_get_preset_name(const char* preset_name) {
     return preset;
 }
 
+/** @returns `false` with the JS error set if the radio is not set up or its bus is held */
+static bool js_subghz_check_radio(struct mjs* mjs, const JsSubghzInst* js_subghz) {
+    if(!js_subghz->radio_device) {
+        JS_ERROR_AND_RETURN_VAL(mjs, MJS_INTERNAL_ERROR, false, "Radio is not setup");
+    }
+    return js_hardware_check(mjs, JsHardwareSpi);
+}
+
 static void js_subghz_set_rx(struct mjs* mjs) {
     mjs_val_t obj_inst = mjs_get(mjs, mjs_get_this(mjs), INST_PROP_NAME, ~0);
     JsSubghzInst* js_subghz = mjs_get_ptr(mjs, obj_inst);
     furi_assert(js_subghz);
 
-    if(!js_subghz->radio_device) {
-        mjs_prepend_errorf(mjs, MJS_INTERNAL_ERROR, "Radio is not setup");
-        mjs_return(mjs, MJS_UNDEFINED);
-        return;
-    }
+    if(!js_subghz_check_radio(mjs, js_subghz)) return;
 
     if(js_subghz->state != JsSubghzRadioStateRX) {
         subghz_devices_set_rx(js_subghz->radio_device);
@@ -67,11 +71,7 @@ static void js_subghz_set_idle(struct mjs* mjs) {
     JsSubghzInst* js_subghz = mjs_get_ptr(mjs, obj_inst);
     furi_assert(js_subghz);
 
-    if(!js_subghz->radio_device) {
-        mjs_prepend_errorf(mjs, MJS_INTERNAL_ERROR, "Radio is not setup");
-        mjs_return(mjs, MJS_UNDEFINED);
-        return;
-    }
+    if(!js_subghz_check_radio(mjs, js_subghz)) return;
 
     if(js_subghz->state != JsSubghzRadioStateIDLE) {
         subghz_devices_idle(js_subghz->radio_device);
@@ -86,11 +86,7 @@ static void js_subghz_get_rssi(struct mjs* mjs) {
     JsSubghzInst* js_subghz = mjs_get_ptr(mjs, obj_inst);
     furi_assert(js_subghz);
 
-    if(!js_subghz->radio_device) {
-        mjs_prepend_errorf(mjs, MJS_INTERNAL_ERROR, "Radio is not setup");
-        mjs_return(mjs, MJS_UNDEFINED);
-        return;
-    }
+    if(!js_subghz_check_radio(mjs, js_subghz)) return;
 
     if(js_subghz->state != JsSubghzRadioStateRX) {
         mjs_return(mjs, MJS_UNDEFINED);
@@ -150,11 +146,7 @@ static void js_subghz_set_frequency(struct mjs* mjs) {
     JsSubghzInst* js_subghz = mjs_get_ptr(mjs, obj_inst);
     furi_assert(js_subghz);
 
-    if(!js_subghz->radio_device) {
-        mjs_prepend_errorf(mjs, MJS_INTERNAL_ERROR, "Radio is not setup");
-        mjs_return(mjs, MJS_UNDEFINED);
-        return;
-    }
+    if(!js_subghz_check_radio(mjs, js_subghz)) return;
 
     if(js_subghz->state != JsSubghzRadioStateIDLE) {
         mjs_prepend_errorf(mjs, MJS_INTERNAL_ERROR, "Radio is not in IDLE state");
@@ -200,11 +192,8 @@ static void js_subghz_transmit_file(struct mjs* mjs) {
     JsSubghzInst* js_subghz = mjs_get_ptr(mjs, obj_inst);
     furi_assert(js_subghz);
 
-    if(!js_subghz->radio_device) {
-        mjs_prepend_errorf(mjs, MJS_INTERNAL_ERROR, "Radio is not setup");
-        mjs_return(mjs, MJS_UNDEFINED);
-        return;
-    }
+    if(!js_subghz_check_radio(mjs, js_subghz)) return;
+    if(!js_hardware_check(mjs, JsHardwareTim2 | JsHardwareDma2Ch1)) return;
 
     mjs_val_t file = mjs_arg(mjs, 0);
     if(!mjs_is_string(file)) {
@@ -446,6 +435,7 @@ static void js_subghz_setup(struct mjs* mjs) {
         mjs_return(mjs, MJS_UNDEFINED);
         return;
     }
+    if(!js_hardware_check(mjs, JsHardwareSpi)) return;
 
     js_subghz->radio_device =
         radio_device_loader_set(js_subghz->radio_device, SubGhzRadioDeviceTypeExternalCC1101);
@@ -456,6 +446,8 @@ static void js_subghz_setup(struct mjs* mjs) {
     // module attached. Compare the device the loader actually handed back.
     js_subghz->is_external =
         (js_subghz->radio_device != subghz_devices_get_by_name(SUBGHZ_DEVICE_CC1101_INT_NAME));
+    if(js_subghz->is_external) js_hardware_set(mjs, JsHardware5V, "call subghz.end() first");
+    js_hardware_set(mjs, JsHardwareRadio, "call subghz.end() first");
 
     js_subghz->state = JsSubghzRadioStateIDLE;
     js_subghz->frequency = 433920000;
@@ -471,16 +463,14 @@ static void js_subghz_end(struct mjs* mjs) {
     JsSubghzInst* js_subghz = mjs_get_ptr(mjs, obj_inst);
     furi_assert(js_subghz);
 
-    if(!js_subghz->radio_device) {
-        mjs_prepend_errorf(mjs, MJS_INTERNAL_ERROR, "Radio is not setup");
-        mjs_return(mjs, MJS_UNDEFINED);
-        return;
-    }
+    if(!js_subghz_check_radio(mjs, js_subghz)) return;
 
     subghz_devices_sleep(js_subghz->radio_device);
     radio_device_loader_end(js_subghz->radio_device);
     js_subghz->radio_device = NULL;
 
+    if(js_subghz->is_external) js_hardware_set(mjs, JsHardware5V, NULL);
+    js_hardware_set(mjs, JsHardwareRadio, NULL);
     js_subghz->is_external = false;
     js_subghz->state = -1;
     js_subghz->frequency = 0;

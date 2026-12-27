@@ -66,7 +66,8 @@ bool hid_usb_mouse_move(void* inst, int8_t dx, int8_t dy) {
 
 bool hid_usb_mouse_release_all(void* inst) {
     UNUSED(inst);
-    return furi_hal_hid_mouse_release(0);
+    return furi_hal_hid_mouse_release(
+        HID_MOUSE_BTN_LEFT | HID_MOUSE_BTN_RIGHT | HID_MOUSE_BTN_WHEEL);
 }
 
 bool hid_usb_consumer_press(void* inst, uint16_t button) {

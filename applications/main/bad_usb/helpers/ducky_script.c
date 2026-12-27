@@ -709,6 +709,8 @@ static int32_t bad_usb_worker(void* context) {
         }
     }
 
+    // The USB report outlives the session: a key still held would be pressed in the next one
+    bad_usb->hid->release_all(bad_usb->hid_inst);
     bad_usb->hid->set_state_callback(bad_usb->hid_inst, NULL, NULL);
     bad_usb->hid->deinit(bad_usb->hid_inst);
 

@@ -4,7 +4,8 @@ App(
     apptype=FlipperAppType.MENUEXTERNAL,
     targets=["f7"],
     entry_point="ibutton_app",
-    # Settings pages ship as a separate .fal - keep their sources out of the app image.
+    # Settings pages and extra actions ship as separate .fal files - keep their sources out of
+    # the app image.
     sources=["*.c*", "!plugins"],
     icon="A_iButton_14",
     stack_size=2 * 1024,
@@ -21,6 +22,16 @@ App(
     entry_point="ibutton_settings_plugin_ep",
     requires=["ibutton"],
     sources=["plugins/settings/*.c"],
+    fal_embedded=True,
+)
+
+App(
+    appid="ibutton_extra",
+    targets=["f7"],
+    apptype=FlipperAppType.PLUGIN,
+    entry_point="ibutton_extra_plugin_ep",
+    requires=["ibutton"],
+    sources=["plugins/extra/*.c"],
     fal_embedded=True,
 )
 

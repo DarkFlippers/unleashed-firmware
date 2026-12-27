@@ -252,6 +252,42 @@ App(
 )
 
 App(
+    appid="js_rtc",
+    apptype=FlipperAppType.PLUGIN,
+    entry_point="js_rtc_ep",
+    requires=["js_app"],
+    sources=["modules/js_rtc.c"],
+    fap_exclude_libs=["gcc"],
+)
+
+App(
+    appid="js_rfid",
+    apptype=FlipperAppType.PLUGIN,
+    entry_point="js_rfid_ep",
+    requires=["js_app"],
+    sources=["modules/js_rfid.c", "modules/js_key.c"],
+    fap_exclude_libs=["gcc"],
+)
+
+App(
+    appid="js_ibutton",
+    apptype=FlipperAppType.PLUGIN,
+    entry_point="js_ibutton_ep",
+    requires=["js_app"],
+    sources=["modules/js_ibutton.c", "modules/js_key.c"],
+    fap_exclude_libs=["gcc"],
+)
+
+App(
+    appid="js_nfc",
+    apptype=FlipperAppType.PLUGIN,
+    entry_point="js_nfc_ep",
+    requires=["js_app"],
+    sources=["modules/js_nfc.c", "modules/js_key.c"],
+    fap_exclude_libs=["gcc"],
+)
+
+App(
     appid="js_storage",
     apptype=FlipperAppType.PLUGIN,
     entry_point="js_storage_ep",

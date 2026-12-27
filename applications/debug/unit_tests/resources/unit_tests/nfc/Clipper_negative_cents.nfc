@@ -1,0 +1,48 @@
+Filetype: Flipper NFC device
+Version: 4
+# Synthetic, not a dump of a real card
+# A balance of -50 cents, and rides of -175 and 250 cents
+Device type: Mifare DESFire
+UID: 04 11 22 33 44 55 66
+ATQA: 03 44
+SAK: 20
+ATS: 06 75 77 81 02 80
+PICC Version: 04 01 01 12 00 1A 05 04 01 01 02 01 1A 05 04 11 22 33 44 55 66 CE ED D4 51 80 31 19
+PICC Free Memory: 7520
+PICC Change Key ID: 00
+PICC Config Changeable: true
+PICC Free Create Delete: true
+PICC Free Directory List: true
+PICC Key Changeable: true
+PICC Max Keys: 01
+PICC Key 0 Version: 00
+Application Count: 1
+Application IDs: 90 11 F2
+Application 9011f2 Change Key ID: 00
+Application 9011f2 Config Changeable: true
+Application 9011f2 Free Create Delete: true
+Application 9011f2 Free Directory List: true
+Application 9011f2 Key Changeable: true
+Application 9011f2 Max Keys: 01
+Application 9011f2 Key 0 Version: 00
+Application 9011f2 File IDs: 02 06 08 0E
+Application 9011f2 File 2 Type: 01
+Application 9011f2 File 2 Communication Settings: 00
+Application 9011f2 File 2 Access Rights: E0 E0
+Application 9011f2 File 2 Size: 32
+Application 9011f2 File 2: 00 00 00 07 ED 13 32 18 12 34 00 00 00 00 00 00 00 2A FF CE 00 00 00 00 00 00 00 00 00 00 00 00
+Application 9011f2 File 6 Type: 01
+Application 9011f2 File 6 Communication Settings: 00
+Application 9011f2 File 6 Access Rights: E0 E0
+Application 9011f2 File 6 Size: 16
+Application 9011f2 File 6: 00 01 FF FF FF FF FF FF FF FF FF FF FF FF FF FF
+Application 9011f2 File 8 Type: 00
+Application 9011f2 File 8 Communication Settings: 00
+Application 9011f2 File 8 Access Rights: E0 E0
+Application 9011f2 File 8 Size: 5
+Application 9011f2 File 8: 00 49 96 02 D2
+Application 9011f2 File 14 Type: 00
+Application 9011f2 File 14 Communication Settings: 00
+Application 9011f2 File 14 Access Rights: E0 E0
+Application 9011f2 File 14 Size: 512
+Application 9011f2 File 14: 10 00 00 12 00 00 FF 51 00 00 04 D2 ED 13 32 18 00 00 00 00 00 05 00 00 00 00 00 00 00 00 00 00 10 00 00 12 00 00 00 FA 00 00 09 29 ED 13 32 18 00 00 00 00 00 05 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00

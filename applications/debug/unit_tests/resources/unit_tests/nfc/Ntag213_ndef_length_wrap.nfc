@@ -1,0 +1,66 @@
+Filetype: Flipper NFC device
+Version: 4
+# Synthetic, not a dump of a real card
+# The payload length of the record wraps a 32 bit position back to the start of the record
+Device type: NTAG/Ultralight
+UID: 04 11 22 33 44 55 66
+ATQA: 00 44
+SAK: 00
+Data format version: 2
+NTAG/Ultralight type: NTAG213
+Signature: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+Mifare version: 00 04 04 02 01 00 0F 03
+Counter 0: 0
+Tearing 0: 00
+Counter 1: 0
+Tearing 1: 00
+Counter 2: 0
+Tearing 2: 00
+Pages total: 45
+Pages read: 45
+Page 0: 04 11 22 BF
+Page 1: 33 44 55 66
+Page 2: 44 48 00 00
+Page 3: E1 10 12 00
+Page 4: 03 30 02 17
+Page 5: FF FF FF E3
+Page 6: 61 70 70 6C
+Page 7: 69 63 61 74
+Page 8: 69 6F 6E 2F
+Page 9: 76 6E 64 2E
+Page 10: 77 66 61 2E
+Page 11: 77 73 63 00
+Page 12: 00 00 00 00
+Page 13: 00 00 00 00
+Page 14: 00 00 00 00
+Page 15: 00 00 00 00
+Page 16: 00 00 00 00
+Page 17: 00 00 00 00
+Page 18: 00 00 00 00
+Page 19: 00 00 00 00
+Page 20: 00 00 00 00
+Page 21: 00 00 00 00
+Page 22: 00 00 00 00
+Page 23: 00 00 00 00
+Page 24: 00 00 00 00
+Page 25: 00 00 00 00
+Page 26: 00 00 00 00
+Page 27: 00 00 00 00
+Page 28: 00 00 00 00
+Page 29: 00 00 00 00
+Page 30: 00 00 00 00
+Page 31: 00 00 00 00
+Page 32: 00 00 00 00
+Page 33: 00 00 00 00
+Page 34: 00 00 00 00
+Page 35: 00 00 00 00
+Page 36: 00 00 00 00
+Page 37: 00 00 00 00
+Page 38: 00 00 00 00
+Page 39: 00 00 00 00
+Page 40: 00 00 00 BD
+Page 41: 04 00 00 FF
+Page 42: 00 05 00 00
+Page 43: FF FF FF FF
+Page 44: 00 00 00 00
+Failed authentication attempts: 0

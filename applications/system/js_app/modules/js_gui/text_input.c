@@ -9,7 +9,6 @@ typedef struct {
     char* buffer;
     size_t buffer_size;
     size_t default_text_size;
-    FuriString* header;
     bool default_text_clear;
     FuriSemaphore* input_semaphore;
     JsEventLoopContract contract;
@@ -28,8 +27,8 @@ static void input_callback(JsKbdContext* context) {
 static bool
     header_assign(struct mjs* mjs, TextInput* input, JsViewPropValue value, JsKbdContext* context) {
     UNUSED(mjs);
-    furi_string_set(context->header, value.string);
-    text_input_set_header_text(input, furi_string_get_cstr(context->header));
+    UNUSED(context);
+    text_input_set_header_text(input, value.string);
     return true;
 }
 
@@ -120,7 +119,6 @@ static JsKbdContext* ctx_make(struct mjs* mjs, TextInput* input, mjs_val_t view_
     *context = (JsKbdContext){
         .buffer_size = DEFAULT_BUF_SZ,
         .buffer = malloc(DEFAULT_BUF_SZ),
-        .header = furi_string_alloc(),
         .default_text_clear = false,
         .input_semaphore = furi_semaphore_alloc(1, 0),
     };
@@ -150,7 +148,6 @@ static void ctx_destroy(TextInput* input, JsKbdContext* context, FuriEventLoop* 
     UNUSED(input);
     furi_event_loop_maybe_unsubscribe(loop, context->input_semaphore);
     furi_semaphore_free(context->input_semaphore);
-    furi_string_free(context->header);
     free(context->buffer);
     free(context);
 }

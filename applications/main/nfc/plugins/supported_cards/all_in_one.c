@@ -51,34 +51,29 @@ static bool all_in_one_parse(const NfcDevice* device, FuriString* parsed_data) {
             break;
         }
 
-        uint8_t ride_count = 0;
-        uint32_t serial = 0;
-
-        const AllInOneLayoutType layout_type = all_in_one_get_layout(data);
-
-        if(layout_type == AllInOneLayoutTypeA) {
-            // If the layout is A then the ride count is stored in the first byte of page 8
-            ride_count = data->page[8].data[0];
-        } else if(layout_type == AllInOneLayoutTypeD) {
-            // If the layout is D, the ride count is stored in the second byte of page 9
-            ride_count = data->page[9].data[1];
-        } else {
-            FURI_LOG_E(TAG, "Unknown layout: %d", layout_type);
-            ride_count = 137;
-        }
-
         // // The number starts at the second half of the third byte on page 4, and is 32 bits long
         // // So we get the second half of the third byte, then bytes 4-6, and then the first half of the 7th byte
         // // B8 17 A2 A4 BD becomes 81 7A 2A 4B
         const uint8_t* serial_data_lo = data->page[4].data;
         const uint8_t* serial_data_hi = data->page[5].data;
 
-        serial = (serial_data_lo[2] & 0x0F) << 28 | serial_data_lo[3] << 20 |
-                 serial_data_hi[0] << 12 | serial_data_hi[1] << 4 | serial_data_hi[2] >> 4;
+        uint32_t serial = (serial_data_lo[2] & 0x0F) << 28 | serial_data_lo[3] << 20 |
+                          serial_data_hi[0] << 12 | serial_data_hi[1] << 4 |
+                          serial_data_hi[2] >> 4;
 
-        // Format string for rides count
-        furi_string_printf(
-            parsed_data, "\e#All-In-One\nNumber: %lu\nRides left: %u", serial, ride_count);
+        furi_string_printf(parsed_data, "\e#All-In-One\nNumber: %lu", serial);
+
+        const AllInOneLayoutType layout_type = all_in_one_get_layout(data);
+
+        if(layout_type == AllInOneLayoutTypeA) {
+            // If the layout is A then the ride count is stored in the first byte of page 8
+            furi_string_cat_printf(parsed_data, "\nRides left: %u", data->page[8].data[0]);
+        } else if(layout_type == AllInOneLayoutTypeD) {
+            // If the layout is D, the ride count is stored in the second byte of page 9
+            furi_string_cat_printf(parsed_data, "\nRides left: %u", data->page[9].data[1]);
+        } else {
+            FURI_LOG_E(TAG, "Unknown layout: %d", layout_type);
+        }
 
         parsed = true;
     } while(false);

@@ -55,7 +55,7 @@ const iButtonProtocolDallasBase ibutton_protocol_ds1420 = {
 
 bool dallas_ds1420_read(OneWireHost* host, iButtonProtocolData* protocol_data) {
     DS1420ProtocolData* data = protocol_data;
-    return onewire_host_reset(host) && dallas_common_read_rom(host, &data->rom_data);
+    return dallas_common_reset_and_read_rom(host, &data->rom_data);
 }
 
 static bool dallas_ds1420_reset_callback(bool is_short, void* context) {

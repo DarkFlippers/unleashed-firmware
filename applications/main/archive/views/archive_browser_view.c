@@ -1,5 +1,4 @@
 #include "assets_icons.h"
-#include <gui/modules/file_breadcrumb_i.h>
 #include <gui/modules/file_browser_i.h>
 #include "toolbox/path.h"
 #include <furi.h>
@@ -332,20 +331,6 @@ static void archive_render_status_bar(Canvas* canvas, ArchiveBrowserViewModel* m
     const char* tab_name = ArchiveTabNames[model->tab_idx];
     bool clip = model->clipboard_mode != CLIPBOARD_MODE_OFF;
 
-    const char* scope = archive_get_default_path(model->tab_idx);
-    if(!furi_string_start_with_str(model->breadcrumb_path, "/app:")) {
-        const char* path = furi_string_get_cstr(model->breadcrumb_path);
-        const char* label = model->tab_idx == ArchiveTabBrowser ? NULL : tab_name;
-        file_breadcrumb_draw(canvas, path, scope, label, clip ? 82 : 108);
-        if(clip) {
-            canvas_draw_str(canvas, 83, 10,
-                            model->clipboard_mode == CLIPBOARD_MODE_COPY ? "Copy" : "Cut");
-        }
-        canvas_draw_icon(canvas, 111, 2, &I_ButtonLeft_4x7);
-        canvas_draw_icon(canvas, 119, 2, &I_ButtonRight_4x7);
-        return;
-    }
-
     canvas_draw_icon(canvas, 0, 0, &I_Background_128x11);
 
     canvas_set_color(canvas, ColorWhite);
@@ -399,13 +384,6 @@ static void archive_render_status_bar(Canvas* canvas, ArchiveBrowserViewModel* m
 
 static void archive_view_render(Canvas* canvas, void* mdl) {
     ArchiveBrowserViewModel* model = mdl;
-    if(model->breadcrumb_selected) {
-        const char* label = model->tab_idx == ArchiveTabBrowser ? NULL : ArchiveTabNames[model->tab_idx];
-        file_breadcrumb_draw_chooser(canvas, furi_string_get_cstr(model->breadcrumb_path),
-                                    archive_get_default_path(model->tab_idx), label,
-                                    model->breadcrumb_selected);
-        return;
-    }
 
     archive_render_status_bar(canvas, mdl);
 
@@ -512,8 +490,6 @@ static bool archive_view_input(InputEvent* event, void* context) {
     bool in_menu;
     bool move_fav_mode;
     bool is_loading;
-    bool handled = false;
-    size_t jump = 0;
     with_view_model(
         browser->view,
         ArchiveBrowserViewModel * model,
@@ -521,21 +497,10 @@ static bool archive_view_input(InputEvent* event, void* context) {
             in_menu = model->menu;
             move_fav_mode = model->move_fav;
             is_loading = model->folder_loading || model->list_loading;
-            if(!is_loading && !in_menu && !move_fav_mode &&
-               (model->breadcrumb_selected ||
-                (event->key == InputKeyLeft && event->type == InputTypeLong))) {
-                const char* relative = file_breadcrumb_relative(
-                    furi_string_get_cstr(model->breadcrumb_path), archive_get_default_path(model->tab_idx));
-                handled = file_breadcrumb_input(
-                    event, file_breadcrumb_depth(relative), &model->breadcrumb_selected, &jump);
-            }
         },
-        handled);
+        false);
     if(is_loading) return false;
-    if(handled) {
-        if(jump) archive_leave_levels(browser, jump);
-        return true;
-    }
+
     if(in_menu) {
         if(event->type != InputTypeShort) {
             return true; // RETURN
@@ -708,7 +673,6 @@ ArchiveBrowserView* browser_alloc(void) {
             files_array_init(model->files);
             model->menu_count = 0;
             model->tab_idx = TAB_DEFAULT;
-            model->breadcrumb_path = furi_string_alloc_set(browser->path);
             model->clipboard_mode = CLIPBOARD_MODE_OFF;
         },
         true);
@@ -730,7 +694,6 @@ void browser_free(ArchiveBrowserView* browser) {
         ArchiveBrowserViewModel * model,
         {
             files_array_clear(model->files);
-            furi_string_free(model->breadcrumb_path);
         },
         false);
 

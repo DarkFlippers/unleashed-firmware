@@ -3,7 +3,6 @@
 #include <applications.h>
 #include <assets_icons.h>
 #include <loader/loader.h>
-#include <loader/loader_menu_config.h>
 
 #include "../desktop_i.h"
 #include "../views/desktop_events.h"
@@ -78,13 +77,6 @@ static void desktop_scene_main_open_app_or_profile(Desktop* desktop, FavoriteApp
     if(!load_ok) {
         loader_start_detached_with_gui_error(desktop->loader, "Passport", NULL);
     }
-}
-
-static bool desktop_scene_main_categories(void) {
-    Storage* storage = furi_record_open(RECORD_STORAGE);
-    bool categories = loader_menu_config_categories(storage);
-    furi_record_close(RECORD_STORAGE);
-    return categories;
 }
 
 static void desktop_scene_main_start_favorite(Desktop* desktop, FavoriteApp* application) {
@@ -172,21 +164,13 @@ bool desktop_scene_main_on_event(void* context, SceneManagerEvent event) {
             consumed = true;
             break;
         case DesktopMainEventOpenFavoriteRightShort:
-            if(desktop_scene_main_categories()) {
-                loader_start_detached_with_gui_error(desktop->loader, LOADER_RECENT_NAME, NULL);
-            } else {
-                desktop_scene_main_start_favorite(
-                    desktop, &desktop->settings.favorite_apps[FavoriteAppRightShort]);
-            }
+            desktop_scene_main_start_favorite(
+                desktop, &desktop->settings.favorite_apps[FavoriteAppRightShort]);
             consumed = true;
             break;
         case DesktopMainEventOpenFavoriteRightLong:
-            if(desktop_scene_main_categories()) {
-                loader_start_detached_with_gui_error(desktop->loader, "Passport", NULL);
-            } else {
-                desktop_scene_main_start_favorite(
-                    desktop, &desktop->settings.favorite_apps[FavoriteAppRightLong]);
-            }
+            desktop_scene_main_start_favorite(
+                desktop, &desktop->settings.favorite_apps[FavoriteAppRightLong]);
             consumed = true;
             break;
         case DesktopMainEventOpenFavoriteOkLong:
@@ -206,13 +190,8 @@ bool desktop_scene_main_on_event(void* context, SceneManagerEvent event) {
         case DesktopAnimationEventInteractAnimation:
             if(!animation_manager_interact_process(desktop->animation_manager)) {
                 if(!desktop->settings.dummy_mode) {
-                    if(desktop_scene_main_categories()) {
-                        loader_start_detached_with_gui_error(
-                            desktop->loader, LOADER_RECENT_NAME, NULL);
-                    } else {
-                        desktop_scene_main_open_app_or_profile(
-                            desktop, &desktop->settings.favorite_apps[FavoriteAppRightShort]);
-                    }
+                    desktop_scene_main_open_app_or_profile(
+                        desktop, &desktop->settings.favorite_apps[FavoriteAppRightShort]);
                 } else {
                     desktop_scene_main_open_app_or_profile(
                         desktop, &desktop->settings.dummy_apps[DummyAppRightShort]);

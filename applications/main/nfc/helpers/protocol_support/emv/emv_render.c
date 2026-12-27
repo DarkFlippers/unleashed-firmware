@@ -104,8 +104,9 @@ void nfc_render_emv_transactions(const EmvApplication* apl, FuriString* str) {
         if(apl->trans[i].currency) {
             furi_string_set_str(tmp, "UNK");
             nfc_emv_parser_get_currency_name(storage, apl->trans[i].currency, tmp);
-            furi_string_cat_printf(str, " %s\n", furi_string_get_cstr(tmp));
+            furi_string_cat_printf(str, " %s", furi_string_get_cstr(tmp));
         }
+        furi_string_cat_printf(str, "\n");
 
         if(apl->trans[i].country) {
             furi_string_set_str(tmp, "UNK");

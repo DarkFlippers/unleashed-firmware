@@ -20,8 +20,11 @@ extern "C" {
 
 /** @brief Common frame delay time compensation for pollers. */
 #define FURI_HAL_NFC_POLLER_FDT_COMP_FC (-500)
-/** @brief Common frame wait time compensation for pollers. */
-#define FURI_HAL_NFC_POLLER_FWT_COMP_FC (FURI_HAL_NFC_POLLER_FDT_COMP_FC)
+/** @brief Common frame wait time compensation for pollers.
+ *
+ * The timer starts after the TXE IRQ is read, so a faster read shortens the wait for the card.
+ */
+#define FURI_HAL_NFC_POLLER_FWT_COMP_FC (-676)
 
 /**
  * @brief Enumeration containing bitmask values for NFC HAL internal events.

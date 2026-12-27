@@ -4,7 +4,7 @@
  * rather than by raw hex.
  *
  * The entries on offer are every protocol of the dictionary, the HID Proximity formats
- * of lfrfid_hid_format.h (saved as Generic HIDProx) and the Casi-Rusco badge of
+ * of lfrfid_hid_format.h (saved as Generic HIDProx or HIDExt) and the Casi-Rusco badge of
  * lfrfid_casi_format.h (saved as EM4100 at RF/32). One "manual format" id covers them all: the
  * protocol id itself, LFRFID_MANUAL_FORMAT_HID plus the HID format index, or
  * LFRFID_MANUAL_FORMAT_CASI.
@@ -67,7 +67,7 @@ bool lfrfid_manual_format_encode(
     size_t data_size);
 
 /** Append what the app reads out of a protocol's data to the firmware's text: the HID
- * Proximity format lines for Generic HIDProx, the Casi-Rusco badge line for EM4100. */
+ * Proximity formats for Generic HIDProx and HIDExt, the Casi-Rusco badge line for EM4100. */
 void lfrfid_manual_format_render(ProtocolId protocol_id, const uint8_t* data, FuriString* result);
 
 #ifdef __cplusplus

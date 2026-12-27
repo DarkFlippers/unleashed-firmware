@@ -97,8 +97,6 @@ struct ArchiveBrowserView {
 
 typedef struct {
     ArchiveTabEnum tab_idx;
-    FuriString* breadcrumb_path;
-    size_t breadcrumb_selected;
     files_array_t files;
 
     uint8_t menu_idx;

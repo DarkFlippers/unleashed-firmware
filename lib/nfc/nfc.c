@@ -24,8 +24,8 @@
 #define NFC_TRACE_SHORT_FRAME_MIN_CYCLES (40U * 64U)
 #define NFC_TRACE_SHORT_FRAME_MAX_CYCLES (66U * 64U)
 
-// Known 7-bit frames, for when the timing is lost (REQA's RXS and end share one IRQ edge 3 times
-// in 4): REQA, WUPA and the magic-card wake-ups
+// Known 7-bit frames, for when the timing is lost (REQA's RXS and end can share one IRQ edge):
+// REQA, WUPA and the magic-card wake-ups
 #define NFC_TRACE_REQA        (0x26U)
 #define NFC_TRACE_WUPA        (0x52U)
 #define NFC_TRACE_MAGIC_WUPC1 (0x40U)

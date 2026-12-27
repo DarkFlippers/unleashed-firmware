@@ -85,6 +85,8 @@ Voltage on pin in millivolts.
 Attaches an interrupt to a pin configured with `direction: "in"` and
 `inMode: "interrupt"` or `"event"`.
 
+Pin PB2 uses the same interrupt line as `nfc` and `vgm`. Once it is configured this way, `nfc` cannot read or emulate and `vgm` cannot be loaded until the script ends.
+
 **Returns**
 
 An event loop `Contract` object that identifies the interrupt event source. The
@@ -102,6 +104,8 @@ Boolean value.
 Sets PWM parameters and starts the PWM.
 Configures the pin with `{ direction: "out", outMode: "push_pull" }`.
 Throws an error if PWM is not supported on this pin.
+
+PWM on pin PA7 uses the same timer as the `infrared`, `rfid`, `ibutton` and `nfc` modules. Stop it before using them.
 
 **Parameters**
   - `freq`: Frequency in Hz

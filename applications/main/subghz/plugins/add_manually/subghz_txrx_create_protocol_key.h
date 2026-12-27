@@ -191,6 +191,15 @@ bool subghz_txrx_gen_ppa_protocol(
     uint8_t btn,
     uint16_t cnt);
 
+bool subghz_txrx_gen_aerf_protocol(
+    void* context,
+    const char* preset_name,
+    uint32_t frequency,
+    uint32_t serial,
+    uint8_t btn,
+    uint16_t cnt,
+    uint8_t installer_byte);
+
 bool subghz_txrx_gen_nero_radio_protocol(
     void* context,
     const char* preset_name,
@@ -198,6 +207,13 @@ bool subghz_txrx_gen_nero_radio_protocol(
     uint32_t serial,
     uint8_t btn,
     uint8_t flags);
+
+bool subghz_txrx_gen_honeywell_protocol(
+    void* context,
+    const char* preset_name,
+    uint32_t frequency,
+    uint32_t serial,
+    uint8_t btn);
 
 /**
  * Generate data SecPlus v2 protocol

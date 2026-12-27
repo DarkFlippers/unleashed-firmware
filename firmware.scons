@@ -223,8 +223,6 @@ if fwenv["IS_BASE_FIRMWARE"]:
         "applications/services/loader/loader.c",
         "applications/services/loader/loader_menu.c",
         "applications/services/loader/loader_applications.c",
-        "applications/services/loader/loader_recent.c",
-        "applications/services/gui/modules/file_breadcrumb.c",
         "applications/services/gui/modules/file_browser.c",
         "applications/services/gui/modules/file_browser_worker.c",
         "applications/services/gui/modules/menu.c",

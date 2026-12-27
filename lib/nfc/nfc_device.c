@@ -200,6 +200,9 @@ bool nfc_device_save(NfcDevice* instance, const char* path) {
         // Write protocol-dependent data
         if(!nfc_devices[instance->protocol]->save(instance->protocol_data, ff)) break;
 
+        // flipper_format_free() would write the rest too, but drop the error
+        if(!flipper_format_buffered_file_close(ff)) break;
+
         saved = true;
     } while(false);
 

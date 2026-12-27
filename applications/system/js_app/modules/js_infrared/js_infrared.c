@@ -49,6 +49,7 @@ void js_send_protocol_signal(struct mjs* mjs) {
     message.protocol = infrared_get_protocol_by_name(mjs_get_cstring(mjs, &protocol_arg));
     message.address = mjs_get_int(mjs, mjs_arg(mjs, 1));
     message.command = mjs_get_int(mjs, mjs_arg(mjs, 2));
+    if(!js_hardware_check(mjs, JsHardwareTim1 | JsHardwareDma2Ch1)) return;
     infrared_send(&message, times);
 }
 
@@ -73,6 +74,8 @@ void js_send_raw_signal(struct mjs* mjs) {
         }
         timings[i] = mjs_get_int(mjs, elem);
     }
+
+    if(!js_hardware_check(mjs, JsHardwareTim1 | JsHardwareDma2Ch1)) return;
 
     bool start_from_mark = true;
     if(num_args > 1) {

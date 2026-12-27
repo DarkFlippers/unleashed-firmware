@@ -22,4 +22,3 @@ BrowserWorker* file_browser_worker_alloc_paused(
     bool hide_dot_files,
     bool confined);
 void file_browser_worker_start(BrowserWorker* browser);
-void file_browser_worker_folder_up(BrowserWorker* browser, size_t levels);

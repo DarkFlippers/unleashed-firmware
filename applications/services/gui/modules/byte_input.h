@@ -60,7 +60,7 @@ void byte_input_set_result_callback(
 /** Set byte input header text
  *
  * @param      byte_input  byte input instance
- * @param      text        text to be shown
+ * @param      text        text to be shown, copied. NULL clears it
  */
 void byte_input_set_header_text(ByteInput* byte_input, const char* text);
 

@@ -28,3 +28,18 @@ Max butthurt: 14
 Min level: 1
 Max level: 3
 Weight: 4
+
+# Lunar New Year 2027 is February 6: enable in late January
+Name: L1_Chinese_new_year_128x64
+Min butthurt: 0
+Max butthurt: 14
+Min level: 1
+Max level: 3
+Weight: 3
+
+Name: L1_Lion_dance_128x64
+Min butthurt: 0
+Max butthurt: 14
+Min level: 1
+Max level: 3
+Weight: 3

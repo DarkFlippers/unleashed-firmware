@@ -280,6 +280,10 @@ static const char* extra_features[] = {
     "usbdisk",
     "usbdisk-createimage",
     "vgm",
+    "rtc",
+    "rfid",
+    "ibutton",
+    "nfc",
 };
 
 /**

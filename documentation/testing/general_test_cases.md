@@ -125,7 +125,7 @@ Steps:
 
 4. Benchmark SD Card.
 
-   **Expected result:** test passed successfully.
+   **Expected result:** six rows with write and read speeds, the last one (`16384b`) ends with `OK`.
 
 5. Format SD Card (It's better to use another SD)
 

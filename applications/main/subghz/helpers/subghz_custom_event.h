@@ -5,8 +5,8 @@ typedef enum {
     SubGhzCustomEventManagerSet,
     SubGhzCustomEventManagerSetRAW,
 
-    //SubGhzCustomEvent
-    SubGhzCustomEventSceneDeleteSuccess = 100,
+    //SubGhzCustomEvent, above every SetType: the type menu sends those as events
+    SubGhzCustomEventSceneDeleteSuccess = 128,
     SubGhzCustomEventSceneDelete,
     SubGhzCustomEventSceneDeleteBack,
     SubGhzCustomEventSceneDeleteRAW,
@@ -73,6 +73,7 @@ typedef enum {
 /* One entry per system, with no band in the name: Add Manually asks for the frequency and
    modulation in a scene of its own, where every system can pick out of one shared list. */
 typedef enum {
+    SetTypeAERF,
     SetTypeAllmatic,
     SetTypeAlutechAT4L,
     SetTypeAlutechAT4N,
@@ -119,6 +120,7 @@ typedef enum {
     SetTypeHollarm,
     SetTypeHoltekHT6P20B,
     SetTypeHomeGate,
+    SetTypeHoneywell5834,
     SetTypeHormannEcoStar,
     SetTypeIronLogic,
     SetTypeIronLogicSmart,
@@ -176,3 +178,7 @@ typedef enum {
 
     SetTypeMAX,
 } SetType;
+
+_Static_assert(
+    (int)SetTypeMAX <= (int)SubGhzCustomEventSceneDeleteSuccess,
+    "A SetType has the value of a SubGhzCustomEvent");

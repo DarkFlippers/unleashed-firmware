@@ -5,7 +5,6 @@
 
 #include <core/common_defines.h>
 #include <core/log.h>
-#include <gui/modules/file_breadcrumb_i.h>
 #include <gui/modules/file_browser_worker.h>
 #include <gui/modules/file_browser_worker_i.h>
 #include <flipper_application/flipper_application.h>
@@ -27,9 +26,10 @@ static void
             ArchiveBrowserViewModel * model,
             {
                 const char* actual = file_browser_worker_get_path_current(browser->worker);
-                furi_string_set_str(model->breadcrumb_path, actual);
-                model->breadcrumb_selected = 0;
-                if(file_breadcrumb_relative(actual, archive_get_default_path(tab))) {
+                const char* root = archive_get_default_path(tab);
+                const size_t root_len = strlen(root);
+                if(strncmp(actual, root, root_len) == 0 &&
+                   (actual[root_len] == '/' || actual[root_len] == '\0')) {
                     furi_string_set_str(browser->path, actual);
                 }
                 files_array_reset(model->files);
@@ -500,22 +500,10 @@ void archive_switch_tab(ArchiveBrowserView* browser, InputKey key) {
     archive_open_tab(browser, tab);
 }
 
-static void archive_breadcrumb_update(ArchiveBrowserView* browser) {
-    with_view_model(
-        browser->view,
-        ArchiveBrowserViewModel * model,
-        {
-            furi_string_set(model->breadcrumb_path, browser->path);
-            model->breadcrumb_selected = 0;
-        },
-        true);
-}
-
 void archive_open_tab(ArchiveBrowserView* browser, ArchiveTabEnum tab) {
     browser->is_root = true;
     archive_set_tab(browser, tab);
     furi_string_set(browser->path, archive_get_default_path(tab));
-    archive_breadcrumb_update(browser);
     bool tab_empty = true;
     if(tab == ArchiveTabFavorites) {
         if(archive_favorites_count(browser) > 0) {
@@ -580,27 +568,15 @@ void archive_enter_dir(ArchiveBrowserView* browser, FuriString* path) {
         true);
 
     furi_string_set(browser->path, path);
-    archive_breadcrumb_update(browser);
     file_browser_worker_folder_enter(browser->worker, browser->path, idx_temp);
 }
 
 void archive_leave_dir(ArchiveBrowserView* browser) {
     furi_assert(browser);
-
-    archive_leave_levels(browser, 1);
-}
-
-void archive_leave_levels(ArchiveBrowserView* browser, size_t levels) {
-    const char* scope = archive_get_default_path(archive_get_tab(browser));
-    const char* path = furi_string_get_cstr(browser->path);
-    size_t walked = levels;
-    size_t offset = file_breadcrumb_parent_offset(path, scope, &walked);
-    if(!browser->worker_running || !walked || walked != levels) return;
-
-    furi_string_left(browser->path, offset);
+    if(!browser->worker_running || archive_is_home(browser)) return;
     with_view_model(
         browser->view, ArchiveBrowserViewModel * model, { model->folder_loading = true; }, true);
-    file_browser_worker_folder_up(browser->worker, levels);
+    file_browser_worker_folder_exit(browser->worker);
 }
 
 void archive_refresh_dir(ArchiveBrowserView* browser) {

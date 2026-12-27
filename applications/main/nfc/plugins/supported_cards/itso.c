@@ -3,7 +3,6 @@
 #include <flipper_application.h>
 
 #include <lib/nfc/protocols/mf_desfire/mf_desfire.h>
-#include <lib/toolbox/strint.h>
 
 #include <applications/services/locale/locale.h>
 #include <datetime.h>
@@ -57,11 +56,10 @@ static bool itso_parse(const NfcDevice* device, FuriString* parsed_data) {
         uint64_t x1 = swap_uint64(itso_file->part1);
         uint64_t x2 = swap_uint64(itso_file->part2);
 
-        char cardBuff[32];
-        char dateBuff[18];
+        // With the leading zeros, as the digits are taken by their position
+        char cardBuff[33];
 
-        snprintf(cardBuff, sizeof(cardBuff), "%llx%llx", x1, x2);
-        snprintf(dateBuff, sizeof(dateBuff), "%llx", x2);
+        snprintf(cardBuff, sizeof(cardBuff), "%016llx%016llx", x1, x2);
 
         char* cardp = cardBuff + 4;
         cardp[18] = '\0';
@@ -69,14 +67,8 @@ static bool itso_parse(const NfcDevice* device, FuriString* parsed_data) {
         // All itso card numbers are prefixed with "633597"
         if(strncmp(cardp, "633597", 6) != 0) break;
 
-        char* datep = dateBuff + 12;
-        dateBuff[17] = '\0';
-
         // DateStamp is defined in BS EN 1545 - Days passed since 01/01/1997
-        uint32_t dateStamp;
-        if(strint_to_uint32(datep, NULL, &dateStamp, 16) != StrintParseNoError) {
-            return false;
-        }
+        uint32_t dateStamp = x2 & 0xFFFF;
         uint32_t unixTimestamp = dateStamp * 24 * 60 * 60 + 852076800U;
 
         furi_string_set(parsed_data, "\e#ITSO Card\n");

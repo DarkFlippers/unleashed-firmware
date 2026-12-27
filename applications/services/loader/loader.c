@@ -1,6 +1,5 @@
 #include "loader.h"
 #include "loader_i.h"
-#include "loader_recent.h"
 #include <applications.h>
 #include <storage/storage.h>
 #include <furi_hal.h>
@@ -402,8 +401,7 @@ static FlipperInternalApplication const* loader_find_application_by_name_in_list
     return NULL;
 }
 
-static const FlipperInternalApplication*
-    loader_find_application_by_name(const char* name, bool* is_main_app) {
+static const FlipperInternalApplication* loader_find_application_by_name(const char* name) {
     const struct {
         const FlipperInternalApplication* list;
         const uint32_t count;
@@ -418,7 +416,6 @@ static const FlipperInternalApplication*
         const FlipperInternalApplication* application =
             loader_find_application_by_name_in_list(name, lists[i].list, lists[i].count);
         if(application) {
-            *is_main_app = i == 0;
             return application;
         }
     }
@@ -650,19 +647,6 @@ static LoaderMessageLoaderStatusResult loader_start_external_app(
             __asm volatile("bkpt 0");
         }
 
-        if(!loader->app.rpc &&
-           strncmp(path, STORAGE_EXT_PATH_PREFIX "/", sizeof(STORAGE_EXT_PATH_PREFIX)) == 0) {
-            if(strcmp(path, LOADER_JS_RUNNER) == 0) {
-                if(args &&
-                   strncmp(args, STORAGE_EXT_PATH_PREFIX "/", sizeof(STORAGE_EXT_PATH_PREFIX)) ==
-                       0)
-                    loader_recent_record(storage, args);
-            } else if(
-                strncmp(path, EXT_PATH("apps/assets/"), sizeof(EXT_PATH("apps/assets/")) - 1) !=
-                0) {
-                loader_recent_record(storage, path);
-            }
-        }
         loader_start_app_thread(loader, FlipperInternalApplicationFlagDefault);
     } while(0);
 
@@ -888,11 +872,7 @@ static LoaderMessageLoaderStatusResult loader_do_start_by_name(
 
         // A browser is a launcher, not the Loader-owned application. It has no
         // AppClosed event to release app.launch_path; leave app metadata untouched.
-        if(strcmp(name, LOADER_RECENT_NAME) == 0) {
-            loader_do_applications_show(loader, LOADER_RECENT_NAME);
-            status.value = loader_make_success_status(error_message);
-            return status;
-        }
+
         if(strcmp(name, LOADER_APPLICATIONS_NAME) == 0) {
             loader_do_applications_show(loader, loader_menu_resolve_category(args));
             status.value = loader_make_success_status(error_message);
@@ -909,17 +889,11 @@ static LoaderMessageLoaderStatusResult loader_do_start_by_name(
 
         // check internal apps
         {
-            bool is_main_app;
-            const FlipperInternalApplication* app =
-                loader_find_application_by_name(name, &is_main_app);
+            const FlipperInternalApplication* app = loader_find_application_by_name(name);
             if(app) {
                 // Nothing to read, but an internal app pays its own startup in full (SubGHz)
                 loader_do_show_loading(loader);
-                if(is_main_app && !loader->app.rpc) {
-                    Storage* storage = furi_record_open(RECORD_STORAGE);
-                    loader_recent_record(storage, app->appid);
-                    furi_record_close(RECORD_STORAGE);
-                }
+
                 loader_start_internal_app(loader, app, args);
                 loader_do_hide_loading(loader);
                 status.value = loader_make_success_status(error_message);

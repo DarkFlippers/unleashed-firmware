@@ -38,6 +38,7 @@ The file stores a single RFID key of the type defined by the `Key type` paramete
 | AWID        | AWID              |
 | FDX-A       | FECAVA FDX-A      |
 | FDX-B       | ISO FDX-B         |
+| AVID        | AVID encrypted    |
 | HIDProx     | Generic HIDProx   |
 | HIDExt      | Generic HIDExt    |
 | Pyramid     | Farpointe Pyramid |

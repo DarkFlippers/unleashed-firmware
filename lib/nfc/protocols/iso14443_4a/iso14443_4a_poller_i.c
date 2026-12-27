@@ -154,6 +154,8 @@ Iso14443_4aError iso14443_4a_poller_send_block_pwt_ext(
     furi_assert(instance);
 
     uint8_t attempts_left = ISO14443_4A_SEND_BLOCK_MAX_ATTEMPTS;
+    const uint32_t fwt = iso14443_4a_get_fwt_fc_max(instance->data);
+    uint32_t wait = fwt;
     bit_buffer_reset(instance->tx_buffer);
     iso14443_4_layer_encode_command(instance->iso14443_4_layer, tx_buffer, instance->tx_buffer);
 
@@ -162,10 +164,7 @@ Iso14443_4aError iso14443_4a_poller_send_block_pwt_ext(
     do {
         bit_buffer_reset(instance->rx_buffer);
         Iso14443_3aError iso14443_3a_error = iso14443_3a_poller_send_standard_frame(
-            instance->iso14443_3a_poller,
-            instance->tx_buffer,
-            instance->rx_buffer,
-            iso14443_4a_get_fwt_fc_max(instance->data));
+            instance->iso14443_3a_poller, instance->tx_buffer, instance->rx_buffer, wait);
 
         if(iso14443_3a_error != Iso14443_3aErrorNone) {
             FURI_LOG_T(
@@ -185,8 +184,12 @@ Iso14443_4aError iso14443_4a_poller_send_block_pwt_ext(
             if(error == Iso14443_4aErrorSendExtra) {
                 if(--attempts_left == 0) break;
                 // Send response for Control message
-                if(bit_buffer_get_size_bytes(rx_buffer))
+                if(bit_buffer_get_size_bytes(rx_buffer)) {
                     bit_buffer_copy(instance->tx_buffer, rx_buffer);
+                    // S(WTX): the card asked for WTXM times the normal wait
+                    const uint8_t wtxm = bit_buffer_get_byte(rx_buffer, 1);
+                    wait = CLAMP(fwt * wtxm, ISO14443_4A_FWT_MAX, fwt);
+                }
                 continue;
             }
             break;

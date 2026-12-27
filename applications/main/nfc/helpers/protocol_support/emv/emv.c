@@ -40,6 +40,9 @@ static NfcCommand nfc_scene_read_poller_callback_emv(NfcGenericEvent event, void
             instance->nfc_device, NfcProtocolEmv, nfc_poller_get_data(instance->poller));
         view_dispatcher_send_custom_event(instance->view_dispatcher, NfcCustomEventPollerSuccess);
         return NfcCommandStop;
+    } else if(emv_event->type == EmvPollerEventTypeReadFailed) {
+        // No DESELECT is sent, so a card in ISO14443-4 state ignores WUPA until the field drops
+        return NfcCommandReset;
     }
 
     return NfcCommandContinue;

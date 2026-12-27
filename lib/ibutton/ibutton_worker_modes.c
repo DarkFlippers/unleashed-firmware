@@ -9,6 +9,9 @@
 
 #include "ibutton_protocols.h"
 
+// For the 5 V supply, which a write switches on as it starts; a read gives it as long
+#define IBUTTON_WORKER_WRITE_FIRST_WAIT_MS 100
+
 static void ibutton_worker_mode_idle_start(iButtonWorker* worker);
 static void ibutton_worker_mode_idle_tick(iButtonWorker* worker);
 static void ibutton_worker_mode_idle_stop(iButtonWorker* worker);
@@ -133,6 +136,7 @@ void ibutton_worker_write_report(iButtonWorker* worker, iButtonWorkerWriteResult
 void ibutton_worker_mode_write_common_start(iButtonWorker* worker) {
     // Not carried over from the previous write, which was a different blank.
     worker->write_target = iButtonWriteTargetMax;
+    worker->wait = IBUTTON_WORKER_WRITE_FIRST_WAIT_MS;
 
     Power* power = furi_record_open(RECORD_POWER);
     power_enable_otg(power, true);
@@ -148,7 +152,7 @@ static void ibutton_worker_write_set_target(iButtonWriteTarget target, void* con
     if(!worker->write_cb) return;
 
     ibutton_worker_write_report(worker, iButtonWorkerWriteStartTarget);
-    // The next attempt masks the scheduler for most of a second, so the app and GUI threads
+    // The next attempt may mask the scheduler for most of a second, so the app and GUI threads
     // have to be scheduled and the frame drawn before it starts, or the screen stays on the
     // previous blank type for the whole attempt. Empirical.
     furi_delay_ms(50);

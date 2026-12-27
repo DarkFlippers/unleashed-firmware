@@ -422,7 +422,7 @@ static void hid_ptt_start_ptt_linux_teams(HidPushToTalk* hid_ptt) {
     hid_hal_keyboard_press(hid_ptt->hid, KEY_MOD_LEFT_CTRL | HID_KEYBOARD_SPACEBAR);
 }
 static void hid_ptt_stop_ptt_macos_teams(HidPushToTalk* hid_ptt) {
-    hid_hal_keyboard_release(hid_ptt->hid, KEY_MOD_LEFT_GUI | HID_KEYBOARD_SPACEBAR);
+    hid_hal_keyboard_release(hid_ptt->hid, KEY_MOD_LEFT_ALT | HID_KEYBOARD_SPACEBAR);
 }
 static void hid_ptt_stop_ptt_linux_teams(HidPushToTalk* hid_ptt) {
     hid_hal_keyboard_release(hid_ptt->hid, KEY_MOD_LEFT_CTRL | HID_KEYBOARD_SPACEBAR);
@@ -789,6 +789,8 @@ static void hid_ptt_menu_callback(
         },
         true);
     hid_ptt_populate_help(hid_ptt, appIndex);
+    // As in hid_scene_main_on_enter(), which only sees the Push To Talk menu open.
+    atomic_store(&hid_ptt->hid->report_failed, false);
     view_dispatcher_switch_to_view(hid_ptt->hid->view_dispatcher, HidViewPushToTalk);
 }
 
@@ -1066,9 +1068,9 @@ static void hid_ptt_process(HidPushToTalk* hid_ptt, InputEvent* event) {
                     }
                 } else if(event->key == InputKeyRight) {
                     model->right_pressed = true;
-                } else if(event->key == InputKeyOk) {
+                } else if(event->key == InputKeyOk && !model->mic_pressed) {
                     model->ptt_pressed = true;
-                    if(!model->mic_pressed && model->muted) {
+                    if(model->muted) {
                         model->callback_start_ptt ? model->callback_start_ptt(hid_ptt) : 0;
                     }
                 } else if(event->key == InputKeyBack) {
@@ -1077,14 +1079,10 @@ static void hid_ptt_process(HidPushToTalk* hid_ptt, InputEvent* event) {
             } else if(event->type == InputTypeRelease) {
                 if(event->key == InputKeyUp) {
                     model->up_pressed = false;
-                    if(!model->ptt_pressed) {
-                        hid_hal_consumer_key_release(hid_ptt->hid, HID_CONSUMER_VOLUME_INCREMENT);
-                    }
+                    hid_hal_consumer_key_release(hid_ptt->hid, HID_CONSUMER_VOLUME_INCREMENT);
                 } else if(event->key == InputKeyDown) {
                     model->down_pressed = false;
-                    if(!model->ptt_pressed) {
-                        hid_hal_consumer_key_release(hid_ptt->hid, HID_CONSUMER_VOLUME_DECREMENT);
-                    }
+                    hid_hal_consumer_key_release(hid_ptt->hid, HID_CONSUMER_VOLUME_DECREMENT);
                 } else if(event->key == InputKeyLeft) {
                     model->left_pressed = false;
                     model->left_hold_progress = 0;
@@ -1092,16 +1090,13 @@ static void hid_ptt_process(HidPushToTalk* hid_ptt, InputEvent* event) {
                 } else if(event->key == InputKeyRight) {
                     model->right_pressed = false;
 
-                } else if(event->key == InputKeyOk) {
+                } else if(event->key == InputKeyOk && model->ptt_pressed) {
                     model->ptt_pressed = false;
-                    if(!model->mic_pressed) {
-                        if(model->muted) {
-                            model->callback_stop_ptt ? model->callback_stop_ptt(hid_ptt) : 0;
-                        } else {
-                            model->callback_trigger_mute ? model->callback_trigger_mute(hid_ptt) :
-                                                           0;
-                            model->muted = true;
-                        }
+                    if(model->muted) {
+                        model->callback_stop_ptt ? model->callback_stop_ptt(hid_ptt) : 0;
+                    } else {
+                        model->callback_trigger_mute ? model->callback_trigger_mute(hid_ptt) : 0;
+                        model->muted = true;
                     }
                 } else if(event->key == InputKeyBack) {
                     model->mic_pressed = false;
@@ -1115,7 +1110,9 @@ static void hid_ptt_process(HidPushToTalk* hid_ptt, InputEvent* event) {
                 } else if(event->key == InputKeyLeft) {
                     model->callback_trigger_hand ? model->callback_trigger_hand(hid_ptt) : 0;
                 }
-            } else if(event->type == InputTypeLong && event->key == InputKeyRight) {
+            } else if(
+                event->type == InputTypeLong && event->key == InputKeyRight &&
+                !model->ptt_pressed) {
                 model->muted = !model->muted;
                 notification_message(hid_ptt->hid->notifications, &sequence_single_vibro);
             } else if(event->type == InputTypeLong && event->key == InputKeyLeft) {
@@ -1145,6 +1142,7 @@ static bool hid_ptt_input_callback(InputEvent* event, void* context) {
     if(event->type == InputTypeLong && event->key == InputKeyBack) {
         furi_timer_stop(hid_ptt->left_hold_timer);
         hid_hal_keyboard_release_all(hid_ptt->hid);
+        hid_hal_consumer_key_release_all(hid_ptt->hid);
         notification_message(hid_ptt->hid->notifications, &sequence_double_vibro);
         widget_reset(hid_ptt->help);
     } else {

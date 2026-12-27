@@ -1,4 +1,4 @@
-#include "ibutton_protocols.h"
+#include "ibutton_protocols_i.h"
 
 #include <storage/storage.h>
 
@@ -31,26 +31,28 @@ typedef struct {
     iButtonProtocolLocalId id;
 } iButtonProtocolGroupInfo;
 
+// Turns a protocol id into the id local to the group it returns
+static iButtonProtocolGroupId ibutton_protocols_get_group_id(iButtonProtocolLocalId* id) {
+    furi_check(*id >= 0);
+
+    for(iButtonProtocolGroupId i = 0; i < iButtonProtocolGroupMax; ++i) {
+        const iButtonProtocolLocalId count = ibutton_protocol_groups[i]->protocol_count;
+        if(*id < count) return i;
+
+        *id -= count;
+    }
+    furi_crash();
+}
+
 static void ibutton_protocols_get_group_by_id(
     iButtonProtocols* protocols,
     iButtonProtocolId id,
     iButtonProtocolGroupInfo* info) {
-    iButtonProtocolLocalId local_id = id;
+    info->id = id;
+    const iButtonProtocolGroupId group_id = ibutton_protocols_get_group_id(&info->id);
 
-    furi_check(local_id >= 0);
-
-    for(iButtonProtocolGroupId i = 0; i < iButtonProtocolGroupMax; ++i) {
-        if(local_id < (signed)ibutton_protocol_groups[i]->protocol_count) {
-            info->base = ibutton_protocol_groups[i];
-            info->group = protocols->group_datas[i];
-            info->id = local_id;
-            return;
-
-        } else {
-            local_id -= ibutton_protocol_groups[i]->protocol_count;
-        }
-    }
-    furi_crash();
+    info->base = ibutton_protocol_groups[group_id];
+    info->group = protocols->group_datas[group_id];
 }
 
 iButtonProtocols* ibutton_protocols_alloc(void) {
@@ -110,17 +112,20 @@ uint32_t ibutton_protocols_get_features(iButtonProtocols* protocols, iButtonProt
     return GROUP_BASE->get_features(GROUP_DATA, PROTOCOL_ID);
 }
 
+size_t ibutton_protocols_get_data_size(iButtonProtocolId id) {
+    iButtonProtocolLocalId local_id = id;
+    const iButtonProtocolGroupId group_id = ibutton_protocols_get_group_id(&local_id);
+
+    return ibutton_protocol_groups[group_id]->get_data_size(local_id);
+}
+
 size_t ibutton_protocols_get_max_data_size(iButtonProtocols* protocols) {
     furi_check(protocols);
 
     size_t max_size = 0;
 
-    for(iButtonProtocolGroupId i = 0; i < iButtonProtocolGroupMax; ++i) {
-        const size_t current_max_size =
-            ibutton_protocol_groups[i]->get_max_data_size(protocols->group_datas[i]);
-        if(current_max_size > max_size) {
-            max_size = current_max_size;
-        }
+    for(uint32_t id = 0; id < ibutton_protocols_get_protocol_count(); ++id) {
+        max_size = MAX(max_size, ibutton_protocols_get_data_size(id));
     }
 
     return max_size;
@@ -146,20 +151,24 @@ bool ibutton_protocols_read(iButtonProtocols* protocols, iButtonKey* key) {
     furi_check(protocols);
     furi_check(key);
 
-    iButtonProtocolLocalId id = iButtonProtocolIdInvalid;
-    iButtonProtocolData* data = ibutton_key_get_protocol_data(key);
-
     iButtonProtocolLocalId offset = 0;
     for(iButtonProtocolGroupId i = 0; i < iButtonProtocolGroupMax; ++i) {
-        if(ibutton_protocol_groups[i]->read(protocols->group_datas[i], data, &id)) {
-            id += offset;
+        const iButtonProtocolGroupBase* base = ibutton_protocol_groups[i];
+        iButtonProtocolGroupData* group = protocols->group_datas[i];
+
+        iButtonProtocolLocalId id;
+        if(base->detect(group, &id)) {
+            // Reset first, so nothing of the key held before can pass for the one on the reader
+            ibutton_key_reset(key);
+            ibutton_key_set_protocol_id(key, id + offset);
+            if(base->read(group, ibutton_key_get_protocol_data(key), id)) return true;
             break;
         }
-        offset += ibutton_protocol_groups[i]->protocol_count;
+        offset += base->protocol_count;
     }
 
-    ibutton_key_set_protocol_id(key, id);
-    return id != iButtonProtocolIdInvalid;
+    ibutton_key_set_protocol_id(key, iButtonProtocolIdInvalid);
+    return false;
 }
 
 iButtonWriteTargetMask
@@ -168,19 +177,11 @@ iButtonWriteTargetMask
     furi_check(key);
 
     const iButtonProtocolId id = ibutton_key_get_protocol_id(key);
+    const iButtonProtocolData* data = ibutton_key_get_protocol_data(key);
 
     GET_PROTOCOL_GROUP(id);
-
-    if(!GROUP_BASE->get_write_targets) return 0;
-
-    return GROUP_BASE->get_write_targets(GROUP_DATA, PROTOCOL_ID);
+    return GROUP_BASE->get_write_targets(GROUP_DATA, data, PROTOCOL_ID);
 }
-
-// Every blank type the protocol supports, which is what a write did before write targets
-// existed, and the documented meaning of a NULL context.
-static const iButtonWriteTargetContext ibutton_protocols_every_target = {
-    .mask = IBUTTON_WRITE_TARGET_MASK_ALL,
-};
 
 bool ibutton_protocols_write_id(iButtonProtocols* protocols, iButtonKey* key) {
     return ibutton_protocols_write_id_targets(protocols, key, NULL);
@@ -192,7 +193,9 @@ bool ibutton_protocols_write_id_targets(
     const iButtonWriteTargetContext* write_ctx) {
     furi_check(protocols);
     furi_check(key);
-    if(!write_ctx) write_ctx = &ibutton_protocols_every_target;
+
+    const iButtonWriteTargetContext default_ctx = {.mask = ibutton_write_targets_default()};
+    if(!write_ctx) write_ctx = &default_ctx;
 
     const iButtonProtocolId id = ibutton_key_get_protocol_id(key);
     iButtonProtocolData* data = ibutton_key_get_protocol_data(key);
@@ -262,7 +265,8 @@ bool ibutton_protocols_save(
         GET_PROTOCOL_GROUP(id);
         if(!GROUP_BASE->save(GROUP_DATA, data, PROTOCOL_ID, ff)) break;
 
-        success = true;
+        // Writes what is still in the buffer, flipper_format_free() would hide a failure
+        success = flipper_format_buffered_file_close(ff);
     } while(false);
 
     flipper_format_free(ff);
@@ -275,8 +279,6 @@ bool ibutton_protocols_load(iButtonProtocols* protocols, iButtonKey* key, const 
     furi_check(protocols);
     furi_check(key);
     furi_check(file_name);
-
-    iButtonProtocolData* data = ibutton_key_get_protocol_data(key);
 
     bool success = false;
     Storage* storage = furi_record_open(RECORD_STORAGE);
@@ -307,6 +309,7 @@ bool ibutton_protocols_load(iButtonProtocols* protocols, iButtonKey* key, const 
         ibutton_key_set_protocol_id(key, id);
 
         GET_PROTOCOL_GROUP(id);
+        iButtonProtocolData* data = ibutton_key_get_protocol_data(key);
         if(!GROUP_BASE->load(GROUP_DATA, data, PROTOCOL_ID, version, ff)) break;
 
         success = true;
@@ -394,7 +397,7 @@ bool ibutton_protocols_is_writable(iButtonProtocols* protocols, const iButtonKey
     const iButtonProtocolData* data = ibutton_key_get_protocol_data(key);
 
     GET_PROTOCOL_GROUP(id);
-    return GROUP_BASE->is_writable(GROUP_DATA, data, PROTOCOL_ID);
+    return GROUP_BASE->get_write_targets(GROUP_DATA, data, PROTOCOL_ID) != 0;
 }
 
 void ibutton_protocols_get_editable_data(

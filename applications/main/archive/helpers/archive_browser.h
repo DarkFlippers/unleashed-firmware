@@ -103,5 +103,4 @@ void archive_open_tab(ArchiveBrowserView* browser, ArchiveTabEnum tab);
 void archive_switch_tab(ArchiveBrowserView* browser, InputKey key);
 void archive_enter_dir(ArchiveBrowserView* browser, FuriString* name);
 void archive_leave_dir(ArchiveBrowserView* browser);
-void archive_leave_levels(ArchiveBrowserView* browser, size_t levels);
 void archive_refresh_dir(ArchiveBrowserView* browser);

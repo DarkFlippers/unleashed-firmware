@@ -804,7 +804,7 @@ void subghz_cli_command_tx_from_file(PipeSide* pipe, FuriString* args, void* con
         } else {
             subghz_devices_sleep(device);
             subghz_devices_end(device);
-            subghz_transmitter_free(transmitter);
+            if(transmitter) subghz_transmitter_free(transmitter);
         }
 
     } while(false);
@@ -849,7 +849,6 @@ void subghz_cli_command_tx_from_file(PipeSide* pipe, FuriString* args, void* con
 
         subghz_devices_sleep(device);
         subghz_devices_end(device);
-        subghz_cli_radio_device_power_off();
 
         furi_hal_power_suppress_charge_exit();
 
@@ -859,6 +858,8 @@ void subghz_cli_command_tx_from_file(PipeSide* pipe, FuriString* args, void* con
     furi_string_free(file_name);
     furi_string_free(temp_str);
     subghz_devices_deinit();
+    // On errors too. The index is 1 only if the external module, and so 5V, was in use
+    if(device_ind == 1) subghz_cli_radio_device_power_off();
     // Reset custom settings
     subghz_environment_reset_keeloq(environment);
     subghz_custom_btns_reset();

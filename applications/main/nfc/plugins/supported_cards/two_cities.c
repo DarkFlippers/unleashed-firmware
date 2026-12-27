@@ -5,9 +5,13 @@
 
 #include <bit_lib.h>
 
+#include "../../api/mosgortrans/mosgortrans_util.h"
 #include "mf_classic_parser_util.h"
+#include "plantain_parser_util.h"
 
 #define TAG "TwoCities"
+
+#define TWO_CITIES_TROIKA_SECTOR 8
 
 typedef struct {
     uint64_t a;
@@ -37,29 +41,11 @@ static const MfClassicKeyPair two_cities_4k_keys[] = {
     {.a = 0xb27addfb64b0, .b = 0x152fd0c420a7}, {.a = 0x7259fa0197c6, .b = 0x5583698df085},
 };
 
-bool two_cities_verify(Nfc* nfc) {
-    bool verified = false;
-
-    do {
-        const uint8_t verify_sector = 9;
-        uint8_t block_num = mf_classic_get_first_block_num_of_sector(verify_sector);
-        FURI_LOG_D(TAG, "Verifying sector %u", verify_sector);
-
-        MfClassicKey key = {};
-        bit_lib_num_to_bytes_be(two_cities_4k_keys[verify_sector].a, COUNT_OF(key.data), key.data);
-
-        MfClassicAuthContext auth_ctx = {};
-        MfClassicError error =
-            mf_classic_poller_sync_auth(nfc, block_num, &key, MfClassicKeyTypeA, &auth_ctx);
-        if(error != MfClassicErrorNone) {
-            FURI_LOG_D(TAG, "Failed to read block %u: %d", block_num, error);
-            break;
-        }
-
-        verified = true;
-    } while(false);
-
-    return verified;
+static bool two_cities_verify(Nfc* nfc) {
+    // A common Plantain opens with the first key, a common Troika with the second one
+    return mf_classic_parser_key_a_auth(nfc, PLANTAIN_PURSE_SECTOR, PLANTAIN_PURSE_KEY_A) &&
+           mf_classic_parser_key_a_auth(
+               nfc, TWO_CITIES_TROIKA_SECTOR, two_cities_4k_keys[TWO_CITIES_TROIKA_SECTOR].a);
 }
 
 static bool two_cities_read(Nfc* nfc, NfcDevice* device) {
@@ -95,10 +81,12 @@ static bool two_cities_read(Nfc* nfc, NfcDevice* device) {
 
         nfc_device_set_data(device, NfcProtocolMfClassic, data);
 
-        // Accept a partial read only if the data sector the parser needs was actually read;
+        // Accept a partial read only if the data sectors the parser needs were actually read;
         // otherwise report "not handled" so the app runs the nested/dict-attack tail for the rest.
         is_read = (error == MfClassicErrorNone) ||
-                  (error == MfClassicErrorPartialRead && mf_classic_is_sector_read(data, 4));
+                  (error == MfClassicErrorPartialRead &&
+                   mf_classic_is_sector_read(data, PLANTAIN_PURSE_SECTOR) &&
+                   mf_classic_is_sector_read(data, TWO_CITIES_TROIKA_SECTOR));
     } while(false);
 
     mf_classic_free(data);
@@ -114,66 +102,32 @@ static bool two_cities_parse(const NfcDevice* device, FuriString* parsed_data) {
     bool parsed = false;
 
     do {
-        // Verify key
-        MfClassicSectorTrailer* sec_tr = mf_classic_get_sector_trailer_by_sector(data, 4);
-        uint64_t key = bit_lib_bytes_to_num_be(sec_tr->key_a.data, 6);
-        if(key != two_cities_4k_keys[4].a) break;
+        // Verify both keys, as in two_cities_verify()
+        if(!mf_classic_parser_has_key_a(data, PLANTAIN_PURSE_SECTOR, PLANTAIN_PURSE_KEY_A) ||
+           !mf_classic_parser_has_key_a(
+               data, TWO_CITIES_TROIKA_SECTOR, two_cities_4k_keys[TWO_CITIES_TROIKA_SECTOR].a))
+            break;
 
-        // =====
-        // PLANTAIN
-        // =====
-
-        // the Plantain balance is little-endian kopeks at the start of block 16
-        const uint32_t balance = bit_lib_bytes_to_num_le(data->block[16].data, 4) / 100;
-
-        // the card number is the UID, so it survives an unread manufacturer block. a card
-        // with a shorter UID is not one we can number, but its purses still read fine
-        size_t uid_len = 0;
-        const uint8_t* uid = mf_classic_get_uid(data, &uid_len);
-        const bool uid_is_card_number = (uid_len == 7);
-        const uint64_t card_number = uid_is_card_number ? bit_lib_bytes_to_num_le(uid, uid_len) :
-                                                          0;
-        if(!uid_is_card_number) FURI_LOG_D(TAG, "UID is %u bytes, expected 7", uid_len);
-
-        // =====
-        // --PLANTAIN--
-        // =====
-        // TROIKA
-        // =====
-
-        const uint8_t* troika_temp_ptr = &data->block[33].data[5];
-        uint16_t troika_balance = ((troika_temp_ptr[0] << 8) | troika_temp_ptr[1]) / 25;
-        troika_temp_ptr = &data->block[32].data[2];
-        uint32_t troika_number = 0;
-        for(size_t i = 0; i < 4; i++) {
-            troika_number <<= 8;
-            troika_number |= troika_temp_ptr[i];
-        }
-        troika_number >>= 4;
-
-        furi_string_printf(parsed_data, "\e#Troika+Plantain\n");
-        if(uid_is_card_number) {
-            furi_string_cat_printf(parsed_data, "PN: %lluX\n", card_number);
-        } else {
-            furi_string_cat(parsed_data, "PN: Unknown\n");
-        }
-        // block 16 is in the sector verified above, but a known key does not mean it was read
-        if(mf_classic_parser_block_has_data(data, 16)) {
-            furi_string_cat_printf(parsed_data, "PB: %lu rur.\n", balance);
-        } else {
-            furi_string_cat(parsed_data, "PB: Unknown\n");
-        }
-        // the Troika half is in sector 8, which is never verified here, and its number and
-        // balance sit in different blocks that can go missing on their own
-        if(mf_classic_parser_block_has_data(data, 32)) {
-            furi_string_cat_printf(parsed_data, "TN: %lu\n", troika_number);
-        } else {
-            furi_string_cat(parsed_data, "TN: Unknown\n");
-        }
+        // The ticket is in blocks 32 and 33. The result is ignored: it is also false for a card
+        // without a ticket, which still has a text
+        FuriString* troika = furi_string_alloc();
         if(mf_classic_parser_block_has_data(data, 33)) {
-            furi_string_cat_printf(parsed_data, "TB: %u rur.\n", troika_balance);
+            mosgortrans_parse_transport_block(&data->block[32], troika);
+        }
+        if(furi_string_empty(troika)) furi_string_set(troika, "Unknown");
+
+        furi_string_printf(
+            parsed_data, "\e#Troika\n%s\n\e#Plantain\nNumber: ", furi_string_get_cstr(troika));
+        furi_string_free(troika);
+        plantain_cat_card_number(parsed_data, data);
+
+        // A known key does not mean that the block was read
+        if(mf_classic_parser_block_has_data(data, 16)) {
+            // Little-endian kopeks
+            const uint32_t balance = bit_lib_bytes_to_num_le(data->block[16].data, 4) / 100;
+            furi_string_cat_printf(parsed_data, "\nBalance: %lu RUB", balance);
         } else {
-            furi_string_cat(parsed_data, "TB: Unknown\n");
+            furi_string_cat(parsed_data, "\nBalance: Unknown");
         }
 
         parsed = true;

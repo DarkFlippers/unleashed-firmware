@@ -407,7 +407,8 @@ bool saflok_parse(const NfcDevice* device, FuriString* parsed_data) {
 
         // Handle day rollover
         static const uint8_t days_in_month[] = {31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};
-        while(true) {
+        // The card can hold month 0, which has no entry in the table
+        while(expire_month > 0) {
             uint8_t max_days = days_in_month[expire_month - 1];
             // Adjust for leap years
             if(expire_month == 2 &&

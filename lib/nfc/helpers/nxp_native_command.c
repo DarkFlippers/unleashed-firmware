@@ -89,10 +89,10 @@ Iso14443_4aError nxp_native_command_iso14443_4a_poller(
             if(command_mode == NxpNativeCommandModePlain) {
                 *status_code = rx_size >= 1 ? bit_buffer_get_byte(rx_buffer, 0) :
                                               NXP_NATIVE_COMMAND_STATUS_LENGTH_ERROR;
-                if(rx_size <= rx_capacity_remaining + 1) {
-                    bit_buffer_append_right(result_buffer, rx_buffer, sizeof(uint8_t));
-                } else {
+                if(rx_size > rx_capacity_remaining + 1) {
                     FURI_LOG_W(TAG, "RX buffer overflow: ignoring %zu bytes", rx_size - 1);
+                } else if(rx_size > 1) {
+                    bit_buffer_append_right(result_buffer, rx_buffer, sizeof(uint8_t));
                 }
             } else if(command_mode == NxpNativeCommandModeIsoWrapped) {
                 if(rx_size >= 2 &&
@@ -101,11 +101,11 @@ Iso14443_4aError nxp_native_command_iso14443_4a_poller(
                 } else {
                     *status_code = NXP_NATIVE_COMMAND_STATUS_LENGTH_ERROR;
                 }
-                if(rx_size <= rx_capacity_remaining + 2) {
+                if(rx_size > rx_capacity_remaining + 2) {
+                    FURI_LOG_W(TAG, "RX buffer overflow: ignoring %zu bytes", rx_size - 2);
+                } else if(rx_size > 2) {
                     bit_buffer_set_size_bytes(rx_buffer, rx_size - 2);
                     bit_buffer_append(result_buffer, rx_buffer);
-                } else {
-                    FURI_LOG_W(TAG, "RX buffer overflow: ignoring %zu bytes", rx_size - 2);
                 }
             }
         }

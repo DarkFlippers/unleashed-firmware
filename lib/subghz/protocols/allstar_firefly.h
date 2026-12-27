@@ -7,8 +7,8 @@
  * supporting decode from air, save/load of .sub files, and retransmit.
  *
  * Protocol summary (measured from captured remotes):
- *   Carrier   : 318 MHz OOK  (FuriHalSubGhzPresetOok650Async)
- *   Code type : Static 9-bit trinary  (Supertex ED-9 encoder IC)
+ *   Carrier   : 318 MHz (ED-9) or ~311 MHz (HT6026) OOK  (FuriHalSubGhzPresetOok650Async)
+ *   Code type : Static 9-bit trinary  (Supertex ED-9 or Holtek HT6026 encoder IC)
  *   Frame     : 18 symbols (2 per bit), no separate sync pulse
  *   Repeats   : 20 frames per keypress
  *   Inter-frame gap: ~30 440 us
@@ -24,11 +24,8 @@
  *   Frequency: 318000000
  *   Preset: FuriHalSubGhzPresetOok650Async
  *   Protocol: Allstar Firefly
- *   Key: +--000++-
- *
- * To register with the SubGHz app, in protocol_list.c add:
- *   #include "allstar_firefly.h"
- *   &subghz_protocol_allstar_firefly,   (in the protocol array)
+ *   Bit: 18
+ *   Key: 00 00 00 00 00 03 0A BC   (+--000++-)
  */
 
 #include "base.h"

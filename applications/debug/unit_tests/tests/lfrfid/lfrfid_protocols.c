@@ -959,6 +959,26 @@ MU_TEST(test_lfrfid_t5577_read_clock_from_config) {
             LFRFID_T5577_PWD | LFRFID_T5577_ST_TERMINATOR));
 }
 
+MU_TEST(test_lfrfid_t5577_config_rate) {
+    static const uint8_t basic[] = {8, 16, 32, 40, 50, 64, 100, 128};
+    for(uint32_t field = 0; field < COUNT_OF(basic); field++) {
+        mu_assert_int_eq(basic[field], t5577_config_rate(field << LFRFID_T5577_BITRATE_SHIFT));
+    }
+
+    // Keri, the one protocol written in extended mode
+    mu_assert_int_eq(32, t5577_config_rate(0x603E1040));
+    mu_assert_int_eq(32, t5577_config_rate(0x903E1040));
+
+    const uint32_t extended = LFRFID_T5577_TESTMODE_DISABLED | LFRFID_T5577_X_MODE;
+    for(uint32_t rate = 2; rate <= 128; rate += 2) {
+        mu_assert_int_eq(rate, t5577_config_rate(extended | LFRFID_T5577_X_BITRATE(rate)));
+    }
+
+    // The X bit alone, or the master key alone, is basic mode
+    mu_assert_int_eq(128, t5577_config_rate(0x003E1040));
+    mu_assert_int_eq(128, t5577_config_rate(0x603C1040));
+}
+
 #define T5577_TEST_DIR  EXT_PATH(".tmp/unit_tests/t5577")
 #define T5577_TEST_FILE T5577_TEST_DIR "/dump" T5577_FILE_EXTENSION
 
@@ -1437,6 +1457,7 @@ MU_TEST_SUITE(test_lfrfid_protocols_suite) {
     MU_RUN_TEST(test_lfrfid_protocol_indala224_alternating_phase);
 
     MU_RUN_TEST(test_lfrfid_t5577_read_clock_from_config);
+    MU_RUN_TEST(test_lfrfid_t5577_config_rate);
     MU_RUN_TEST(test_lfrfid_t5577_file_roundtrip);
     MU_RUN_TEST(test_lfrfid_t5577_file_read_list);
     MU_RUN_TEST(test_lfrfid_t5577_file_rejected);

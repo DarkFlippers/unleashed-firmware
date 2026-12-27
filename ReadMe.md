@@ -271,6 +271,7 @@ Enhance your Flipper Zero with apps and plugins created by the community:
 - System: [How to change Flipper name](/documentation/CustomFlipperName.md)
 - BadUSB: [How to add new keyboard layouts](https://github.com/dummy-decoy/flipperzero_badusb_kl)
 - Infrared: [How to make captures to add them into Universal IR remotes](/documentation/InfraredCaptures.md)  
+- iButton: [Which key can be written to which blank](/documentation/iButtonBlanks.md)  
 
 ### ![SubGhz Icon Badge] Sub-GHz
 

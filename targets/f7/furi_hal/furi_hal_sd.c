@@ -18,9 +18,14 @@
 #define SD_TIMEOUT_MS         (1000)
 #define SD_BLOCK_SIZE         (512)
 
+// SanDisk SR32G: 4 sectors write 1.7-2x faster than with CMD24, 2 sectors only ~10 %
+#define SD_MULTI_WRITE_MIN_BLOCKS (4)
+
 #define FLAG_SET(x, y) (((x) & (y)) == (y))
 
 static bool sd_high_capacity = false;
+// Only furi_hal_sd_init() sets it, retries do not: a card that failed CMD25 stays on CMD24
+static bool sd_multi_write_enabled = false;
 
 typedef enum {
     SdSpiDataResponceOK = 0x05,
@@ -739,6 +744,55 @@ static FuriStatus
     return FuriStatusOk;
 }
 
+static FuriStatus sd_spi_get_card_state(void);
+
+static FuriStatus sd_spi_cmd_write_multi_blocks(
+    const uint32_t* data,
+    uint32_t block_address,
+    uint32_t blocks,
+    uint32_t timeout_ms) {
+    // ACMD23 (SET_WR_BLK_ERASE_COUNT) is only a hint, so its answers are ignored
+    sd_spi_send_cmd(SD_CMD55_APP_CMD, 0, 0xFF, SdSpiCmdAnswerTypeR1);
+    sd_spi_deselect_card_and_purge();
+    sd_spi_send_cmd(SD_CMD23_SET_BLOCK_COUNT, blocks, 0xFF, SdSpiCmdAnswerTypeR1);
+    sd_spi_deselect_card_and_purge();
+
+    // CMD25 (WRITE_MULT_BLOCK): R1 response (0x00: no errors)
+    SdSpiCmdAnswer response =
+        sd_spi_send_cmd(SD_CMD25_WRITE_MULT_BLOCK, block_address, 0xFF, SdSpiCmdAnswerTypeR1);
+    if(response.r1 != SdSpi_R1_NO_ERROR) {
+        sd_spi_deselect_card_and_purge();
+        return FuriStatusError;
+    }
+
+    bool success = true;
+    uint8_t* block = (uint8_t*)data;
+
+    // NWR: at least one byte between the response and the first token
+    sd_spi_write_byte(SD_DUMMY_BYTE);
+
+    while(blocks-- && success) {
+        sd_spi_write_byte(SD_TOKEN_START_DATA_MULTIPLE_BLOCK_WRITE);
+        sd_spi_write_bytes_dma(block, SD_BLOCK_SIZE);
+        sd_spi_purge_crc();
+        block += SD_BLOCK_SIZE;
+
+        // Not sd_spi_get_data_response(): its CS toggle costs 20 us per block
+        success = (sd_spi_read_byte() & 0x1F) == SdSpiDataResponceOK &&
+                  sd_spi_wait_for_data(0xFF, timeout_ms) == FuriStatusOk;
+    }
+
+    // The spec wants CMD12 after a rejected block, but the retry power cycles the card anyway
+    sd_spi_write_byte(SD_TOKEN_STOP_DATA_MULTIPLE_BLOCK_WRITE);
+    // Busy starts one byte later, a 0xFF here would read as ready
+    sd_spi_read_byte();
+    success = sd_spi_wait_for_data(0xFF, timeout_ms) == FuriStatusOk && success;
+    sd_spi_deselect_card_and_purge();
+
+    // CMD13 clears the errors it reports, so the poll in sd_device_write() would lose them
+    return success ? sd_spi_get_card_state() : FuriStatusError;
+}
+
 static FuriStatus sd_spi_cmd_write_blocks(
     const uint32_t* data,
     uint32_t address,
@@ -758,6 +812,12 @@ static FuriStatus sd_spi_cmd_write_blocks(
 
     if(!sd_high_capacity) {
         block_address = address * SD_BLOCK_SIZE;
+    }
+
+    if(sd_multi_write_enabled && blocks >= SD_MULTI_WRITE_MIN_BLOCKS) {
+        FuriStatus status = sd_spi_cmd_write_multi_blocks(data, block_address, blocks, timeout_ms);
+        sd_multi_write_enabled = status == FuriStatusOk;
+        return status;
     }
 
     while(blocks--) {
@@ -911,7 +971,7 @@ uint8_t furi_hal_sd_max_mount_retry_count(void) {
     return 10;
 }
 
-FuriStatus furi_hal_sd_init(bool power_reset) {
+static FuriStatus sd_card_init(bool power_reset) {
     // Slow speed init
     furi_hal_spi_acquire(&furi_hal_spi_bus_handle_sd_slow);
     furi_hal_sd_spi_handle = &furi_hal_spi_bus_handle_sd_slow;
@@ -956,7 +1016,21 @@ FuriStatus furi_hal_sd_init(bool power_reset) {
     // Init sector cache
     sector_cache_init();
 
+    // SanDisk SR32G confirms the first write after power-up but often drops it.
+    // Only a read before it helps, a 1 s delay or CMD13 polling does not
+    if(status == FuriStatusOk) {
+        uint32_t* block = malloc(SD_BLOCK_SIZE);
+        status = sd_device_read(block, 0, 1);
+        free(block);
+    }
+
     return status;
+}
+
+FuriStatus furi_hal_sd_init(bool power_reset) {
+    sd_multi_write_enabled = true;
+
+    return sd_card_init(power_reset);
 }
 
 FuriStatus furi_hal_sd_get_card_state(void) {
@@ -991,9 +1065,9 @@ FuriStatus furi_hal_sd_read_blocks(uint32_t* buff, uint32_t sector, uint32_t cou
         while(status != FuriStatusOk && counter > 0 && furi_hal_sd_is_present()) {
             if((counter % 2) == 0) {
                 // power reset sd card
-                status = furi_hal_sd_init(true);
+                status = sd_card_init(true);
             } else {
-                status = furi_hal_sd_init(false);
+                status = sd_card_init(false);
             }
 
             if(status == FuriStatusOk) {
@@ -1020,14 +1094,15 @@ FuriStatus furi_hal_sd_write_blocks(const uint32_t* buff, uint32_t sector, uint3
     status = sd_device_write(buff, sector, count);
 
     if(status != FuriStatusOk) {
+        FURI_LOG_W(TAG, "Write failed: sector %lu, count %lu", sector, count);
         uint8_t counter = furi_hal_sd_max_mount_retry_count();
 
         while(status != FuriStatusOk && counter > 0 && furi_hal_sd_is_present()) {
             if((counter % 2) == 0) {
                 // power reset sd card
-                status = furi_hal_sd_init(true);
+                status = sd_card_init(true);
             } else {
-                status = furi_hal_sd_init(false);
+                status = sd_card_init(false);
             }
 
             if(status == FuriStatusOk) {
@@ -1098,4 +1173,8 @@ FuriStatus furi_hal_sd_info(FuriHalSdInfo* info) {
     furi_hal_spi_release(&furi_hal_spi_bus_handle_sd_fast);
 
     return status;
+}
+
+bool furi_hal_sd_is_multi_write_enabled(void) {
+    return sd_multi_write_enabled;
 }

@@ -67,6 +67,25 @@ void subghz_scene_transmitter_on_enter(void* context) {
     view_dispatcher_switch_to_view(subghz->view_dispatcher, SubGhzViewIdTransmitter);
 }
 
+static void subghz_scene_transmitter_stop(SubGhz* subghz) {
+    subghz->state_notifications = SubGhzNotificationStateIDLE;
+    subghz_block_generic_global.endless_tx = false;
+    subghz_txrx_stop(subghz->txrx);
+    if(subghz_custom_btn_get() != SUBGHZ_CUSTOM_BTN_OK) {
+        subghz_custom_btn_set(SUBGHZ_CUSTOM_BTN_OK);
+        int32_t tmp_counter = furi_hal_subghz_get_rolling_counter_mult();
+        furi_hal_subghz_set_rolling_counter_mult(0);
+        // Calling restore!
+        subghz_tx_start(subghz, subghz_txrx_get_fff_data(subghz->txrx));
+        subghz_txrx_stop(subghz->txrx);
+        // Calling restore 2nd time special for FAAC SLH!
+        // TODO: Find better way to restore after custom button is used!!!
+        subghz_tx_start(subghz, subghz_txrx_get_fff_data(subghz->txrx));
+        subghz_txrx_stop(subghz->txrx);
+        furi_hal_subghz_set_rolling_counter_mult(tmp_counter);
+    }
+}
+
 bool subghz_scene_transmitter_on_event(void* context, SceneManagerEvent event) {
     // key concept: we start endless TX until user release OK button, and after this we send last
     // protocols repeats - this guarantee that one press OK will
@@ -107,21 +126,7 @@ bool subghz_scene_transmitter_on_event(void* context, SceneManagerEvent event) {
                 return true;
                 // if hardware TX was stoped so we stop TX correctly
             } else {
-                subghz->state_notifications = SubGhzNotificationStateIDLE;
-                subghz_txrx_stop(subghz->txrx);
-                if(subghz_custom_btn_get() != SUBGHZ_CUSTOM_BTN_OK) {
-                    subghz_custom_btn_set(SUBGHZ_CUSTOM_BTN_OK);
-                    int32_t tmp_counter = furi_hal_subghz_get_rolling_counter_mult();
-                    furi_hal_subghz_set_rolling_counter_mult(0);
-                    // Calling restore!
-                    subghz_tx_start(subghz, subghz_txrx_get_fff_data(subghz->txrx));
-                    subghz_txrx_stop(subghz->txrx);
-                    // Calling restore 2nd time special for FAAC SLH!
-                    // TODO: Find better way to restore after custom button is used!!!
-                    subghz_tx_start(subghz, subghz_txrx_get_fff_data(subghz->txrx));
-                    subghz_txrx_stop(subghz->txrx);
-                    furi_hal_subghz_set_rolling_counter_mult(tmp_counter);
-                }
+                subghz_scene_transmitter_stop(subghz);
             }
         }
         return true;
@@ -131,7 +136,10 @@ bool subghz_scene_transmitter_on_event(void* context, SceneManagerEvent event) {
 
 void subghz_scene_transmitter_on_exit(void* context) {
     SubGhz* subghz = context;
-    subghz->state_notifications = SubGhzNotificationStateIDLE;
+    // Left while sending: no release or tick follows, and the reset below drops the button and counter to restore
+    if(subghz->state_notifications == SubGhzNotificationStateTx) {
+        subghz_scene_transmitter_stop(subghz);
+    }
 
     subghz_txrx_reset_dynamic_and_custom_btns(subghz->txrx);
 }

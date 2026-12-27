@@ -21,8 +21,8 @@
 #define FRAME_HEIGHT     12
 #define VISIBLE_ITEMS    4U
 #define MOVE_OFFSET      5U
-#define ADD_ROW_IDX      4U // Style, Ext Icon and Reset come first, then Add, then the apps
-#define FIRST_APP_IDX    5U
+#define ADD_ROW_IDX      3U // Style, Ext Icon and Reset come first, then Add, then the apps
+#define FIRST_APP_IDX    4U
 #define SCROLL_INTERVAL  333 // MENU_SCROLL_INTERVAL_MS in gui/modules/menu.c, which is private
 #define SCROLL_DELAY     2 // Extra steps a long name stays still before it moves
 #define HOLD_DELAY_MS    180U // No progress bar for a short press
@@ -59,7 +59,6 @@ typedef enum {
 } MainMenuSettingsView;
 
 typedef enum {
-    MainMenuEntryLayout,
     MainMenuEntryMenuStyle,
     MainMenuEntryIconMode,
     MainMenuEntryReset,
@@ -101,7 +100,6 @@ typedef struct {
     uint8_t hold_progress; // 0 whenever holding_ok is clear
     MainMenuIconMode icon_mode;
     bool layout_changed;
-    bool categories;
     MainMenuStyleEntry* styles;
     size_t styles_count;
     bool styles_loaded; // The scan got to the end, so a style not in the list really is missing
@@ -119,7 +117,6 @@ typedef struct {
     Compress* compress;
     LoaderMenuConfigRead layout_read; // What main() asks about before the list opens
     char loaded_style[MENU_STYLE_SIZE];
-    bool switch_layout;
 } MainMenuSettingsApp;
 
 typedef struct {
@@ -137,18 +134,18 @@ static void main_menu_entry_clear(MainMenuEntry* entry) {
     memset(entry, 0, sizeof(MainMenuEntry));
 }
 
-static size_t main_menu_settings_capacity(bool categories) {
-    return FIRST_APP_IDX + loader_menu_config_slot_count(categories) +
+static size_t main_menu_settings_capacity(void) {
+    return FIRST_APP_IDX + loader_menu_config_slot_count() +
            LOADER_MENU_CONFIG_MAX_PINNED;
 }
 
 // Every built-in is listed, hidden ones too
 static size_t main_menu_settings_pinned_count(const MainMenuSettingsModel* model) {
-    return model->count - FIRST_APP_IDX - loader_menu_config_slot_count(model->categories);
+    return model->count - FIRST_APP_IDX - loader_menu_config_slot_count();
 }
 
 static MainMenuEntry* main_menu_settings_append(MainMenuSettingsModel* model) {
-    furi_check(model->count < main_menu_settings_capacity(model->categories));
+    furi_check(model->count < main_menu_settings_capacity());
     return &model->items[model->count++];
 }
 
@@ -354,9 +351,7 @@ static void main_menu_settings_add_config_item(const LoaderMenuConfigItem* item,
 static LoaderMenuConfigRead
     main_menu_settings_load(MainMenuSettingsApp* app, MainMenuSettingsModel* model) {
     Storage* storage = furi_record_open(RECORD_STORAGE);
-    model->categories = loader_menu_config_categories(storage);
-    model->items = malloc(main_menu_settings_capacity(model->categories) * sizeof(MainMenuEntry));
-    model->items[model->count++] = (MainMenuEntry){.kind = MainMenuEntryLayout, .name = "Layout"};
+    model->items = malloc(main_menu_settings_capacity() * sizeof(MainMenuEntry));
     model->items[model->count++] =
         (MainMenuEntry){.kind = MainMenuEntryMenuStyle, .name = "Style"};
     model->items[model->count++] =
@@ -371,8 +366,8 @@ static LoaderMenuConfigRead
 
     MainMenuSettingsLoad load = {.app = app, .model = model, .storage = storage};
     const LoaderMenuConfigRead read = loader_menu_config_load(
-        storage, main_menu_settings_add_config_item, &load, &load.icon_mode, model->categories);
-    if(model->categories && !storage_file_exists(storage, LOADER_MENU_CATEGORY_PATH))
+        storage, main_menu_settings_add_config_item, &load, &load.icon_mode);
+    if(!storage_file_exists(storage, LOADER_MENU_CATEGORY_PATH))
         model->layout_changed = true;
     furi_record_close(RECORD_STORAGE);
 
@@ -437,36 +432,10 @@ static DialogMessageButton main_menu_settings_dialog(
     return button;
 }
 
-// Preserve the pre-upgrade profile before the first Default edit or activation.
-// This also initializes an empty category profile on a clean installation.
-static bool main_menu_settings_snapshot_categories(Storage* storage) {
-    if(storage_file_exists(storage, LOADER_MENU_CATEGORY_PATH)) return true;
-    Stream* stream = buffered_file_stream_alloc(storage);
-    bool copy;
-    bool exists = loader_menu_config_open_layout(stream, &copy, false);
-    FuriString* layout = furi_string_alloc();
-    FuriString* line = furi_string_alloc();
-    if(exists) {
-        stream_rewind(stream);
-        while(stream_read_line(stream, line))
-            furi_string_cat(layout, line);
-    } else {
-        loader_menu_config_begin(layout, 0);
-        loader_menu_config_finish(layout);
-    }
-    buffered_file_stream_close(stream);
-    stream_free(stream);
-    bool ok = loader_menu_config_save(storage, layout, true);
-    furi_string_free(line);
-    furi_string_free(layout);
-    return ok;
-}
-
 // Once, on the way out: the menu reads the layout only when it is shown again
 static void main_menu_settings_save(MainMenuSettingsApp* app) {
     FuriString* layout = NULL;
     char style[MENU_STYLE_SIZE];
-    bool categories;
     with_view_model(
         app->view,
         MainMenuSettingsModel * model,
@@ -476,42 +445,22 @@ static void main_menu_settings_save(MainMenuSettingsApp* app) {
                 main_menu_settings_write_layout(model, layout);
             }
             strlcpy(style, model->menu_style, sizeof(style));
-            categories = model->categories;
         },
         false);
 
     if(strcmp(style, app->loaded_style) != 0) {
         main_menu_settings_save_style(style);
     }
-    bool saved = true;
-    if(!categories && (layout || app->switch_layout)) {
-        Storage* storage = furi_record_open(RECORD_STORAGE);
-        saved = main_menu_settings_snapshot_categories(storage);
-        furi_record_close(RECORD_STORAGE);
-        if(!saved) {
-            main_menu_settings_dialog(
-                app, "Save Failed", "Cannot preserve\nMenu 2.0 layout.", NULL, "OK", NULL);
-            if(layout) furi_string_free(layout);
-            return;
-        }
-    }
     if(layout) {
         Storage* storage = furi_record_open(RECORD_STORAGE);
         // Not "Discard": a save that failed part way may already show in the menu. Back retries
-        while(!(saved = loader_menu_config_save(storage, layout, categories)) &&
+        while(!loader_menu_config_save(storage, layout) &&
               main_menu_settings_dialog(
                   app, "Save Failed", "Cannot save menu\nlayout.", "Exit", NULL, "Retry") !=
                   DialogMessageButtonLeft) {
         }
         furi_record_close(RECORD_STORAGE);
         furi_string_free(layout);
-    }
-    if(app->switch_layout && saved) {
-        Storage* storage = furi_record_open(RECORD_STORAGE);
-        bool switched = loader_menu_config_set_categories(storage, !categories);
-        furi_record_close(RECORD_STORAGE);
-        if(!switched)
-            main_menu_settings_dialog(app, "Layout", "Cannot switch layout.", NULL, "OK", NULL);
     }
 }
 
@@ -651,10 +600,10 @@ static void main_menu_settings_reset_default(MainMenuSettingsModel* model) {
     }
     model->count = FIRST_APP_IDX;
 
-    const size_t slots = loader_menu_config_slot_count(model->categories);
+    const size_t slots = loader_menu_config_slot_count();
     for(size_t slot = 0; slot < slots; slot++) {
         const Icon* app_icon;
-        const char* name = loader_menu_config_slot(slot, &app_icon, model->categories);
+        const char* name = loader_menu_config_slot(slot, &app_icon);
         *main_menu_settings_append(model) = (MainMenuEntry){
             .kind = MainMenuEntryBuiltin,
             .name = name,
@@ -760,9 +709,7 @@ static void main_menu_settings_draw_header(Canvas* canvas, const MainMenuSetting
         canvas_draw_icon(canvas, 119, 2, &I_ButtonRight_4x7);
     } else {
         const char* hint;
-        if(selected->kind == MainMenuEntryLayout) {
-            hint = "OK:Switch";
-        } else if(selected->kind == MainMenuEntryReset) {
+        if(selected->kind == MainMenuEntryReset) {
             hint = "Hold:Reset";
         } else if(selected->kind == MainMenuEntryAddExternal) {
             hint = "OK:Add";
@@ -839,7 +786,7 @@ static void main_menu_settings_draw_row(
         canvas_set_color(canvas, ColorBlack);
     }
 
-    if(item->kind == MainMenuEntryMenuStyle || item->kind == MainMenuEntryLayout) {
+    if(item->kind == MainMenuEntryMenuStyle) {
         main_menu_settings_draw_style_icon(canvas, x, icon_y);
     } else if(item->kind == MainMenuEntryIconMode) {
         main_menu_settings_draw_scale_icon(canvas, x, icon_y);
@@ -888,16 +835,6 @@ static void main_menu_settings_draw_row(
     case MainMenuEntryAddExternal:
         canvas_draw_str(canvas, label_x, text_y, item->name);
         canvas_draw_icon(canvas, right_edge - 5, icon_y + 1, &I_ButtonRight_4x7);
-        break;
-    case MainMenuEntryLayout:
-        canvas_draw_str(canvas, label_x, text_y, item->name);
-        canvas_draw_str_aligned(
-            canvas,
-            right_edge,
-            text_y,
-            AlignRight,
-            AlignBottom,
-            model->categories ? "Menu 2.0" : "Default");
         break;
     case MainMenuEntryMenuStyle:
         canvas_draw_str(canvas, label_x, text_y, item->name);
@@ -1090,7 +1027,6 @@ static bool main_menu_settings_input_callback(InputEvent* event, void* context) 
     bool start_hold = false;
     bool locked = false;
     bool add_external = false;
-    bool switch_layout = false;
 
     MainMenuSettingsModel* model = view_get_model(app->view);
     const MainMenuEntry* item = &model->items[model->item_idx];
@@ -1108,9 +1044,7 @@ static bool main_menu_settings_input_callback(InputEvent* event, void* context) 
     } else if(ok && event->type == InputTypeShort) {
         // Short arrives before Release
         main_menu_settings_clear_hold(model);
-        if(item->kind == MainMenuEntryLayout) {
-            switch_layout = true;
-        } else if(item->kind == MainMenuEntryReset) {
+        if(item->kind == MainMenuEntryReset) {
             // Reset requires holding OK
         } else if(item->kind == MainMenuEntryAddExternal) {
             add_external = true;
@@ -1167,10 +1101,6 @@ static bool main_menu_settings_input_callback(InputEvent* event, void* context) 
     }
     if(add_external) {
         main_menu_settings_add_external(app);
-    }
-    if(switch_layout) {
-        app->switch_layout = true;
-        view_dispatcher_stop(app->view_dispatcher);
     }
     return consumed;
 }
