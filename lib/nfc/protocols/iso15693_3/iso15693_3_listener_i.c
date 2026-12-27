@@ -76,7 +76,7 @@ static Iso15693_3Error iso15693_3_listener_inventory_handler(
         const uint8_t mask_len = *data++; // In bits
         const size_t mask_size = (mask_len + 7) / 8;
 
-        // The slot number takes the 4 bits after the mask
+        // With 16 slots, the 4 UID bits after the mask are the slot number
         if(mask_len > (slots_16 ? 60 : 64) || data_size != data_size_min + mask_size) {
             error = Iso15693_3ErrorFormat;
             break;
@@ -95,7 +95,7 @@ static Iso15693_3Error iso15693_3_listener_inventory_handler(
 
         const uint8_t slot = slots_16 ? (uid >> mask_len) & 0x0F : 0;
         if(slot != 0) {
-            // Every EOF opens the next slot
+            // The request opens slot 0, every EOF the next one
             instance->session_state.wait_for_eof = true;
             instance->session_state.eofs_to_skip = slot - 1;
         }
@@ -114,9 +114,10 @@ static Iso15693_3Error iso15693_3_listener_stay_quiet_handler(
     uint8_t flags) {
     UNUSED(data);
     UNUSED(data_size);
+    UNUSED(flags);
 
     // Only valid in addressed mode
-    if(flags & ISO15693_3_REQ_FLAG_T4_ADDRESSED) {
+    if(instance->session_state.addressed) {
         instance->state = Iso15693_3ListenerStateQuiet;
     }
     return Iso15693_3ErrorIgnore;
@@ -393,11 +394,12 @@ static Iso15693_3Error iso15693_3_listener_select_handler(
     uint8_t flags) {
     UNUSED(data);
     UNUSED(data_size);
+    UNUSED(flags);
 
     Iso15693_3Error error = Iso15693_3ErrorNone;
 
     do {
-        if(!(flags & ISO15693_3_REQ_FLAG_T4_ADDRESSED)) {
+        if(!instance->session_state.addressed) {
             error = Iso15693_3ErrorFormat;
             break;
         }
@@ -806,7 +808,7 @@ Iso15693_3Error
             (const Iso15693_3RequestLayout*)bit_buffer_get_data(rx_buffer);
 
         Iso15693_3ListenerSessionState* session_state = &instance->session_state;
-        // An EOF only gets the reply to the request right before it
+        // An EOF only gets the reply to the last request
         session_state->wait_for_eof = false;
         session_state->eofs_to_skip = 0;
 
