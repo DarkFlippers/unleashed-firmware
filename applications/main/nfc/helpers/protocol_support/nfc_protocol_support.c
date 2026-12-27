@@ -988,10 +988,11 @@ static void nfc_protocol_support_trace_start(NfcApp* instance) {
 }
 
 // Must run after the listener stopped
-static void nfc_protocol_support_trace_stop(NfcApp* instance) {
-    if(!instance->trace) return;
-    nfc_trace_stop(instance->trace);
+static uint32_t nfc_protocol_support_trace_stop(NfcApp* instance) {
+    if(!instance->trace) return 0;
+    const uint32_t lost = nfc_trace_stop(instance->trace);
     instance->trace = NULL;
+    return lost;
 }
 
 // SceneEmulate
@@ -1008,6 +1009,7 @@ enum {
     NfcSceneEmulateStateWidget, /**< Widget view is displayed. */
     NfcSceneEmulateStateWidgetLog, /**< Widget view with Log button is displayed */
     NfcSceneEmulateStateTextBox, /**< TextBox view is displayed. */
+    NfcSceneEmulateStateTraceLost, /**< Widget view tells that the trace lost frames. */
 };
 
 static void nfc_protocol_support_scene_emulate_on_enter(NfcApp* instance) {
@@ -1076,6 +1078,27 @@ static void nfc_protocol_support_scene_emulate_on_enter(NfcApp* instance) {
     nfc_blink_emulate_start(instance);
 }
 
+// Long enough for Back presses from the loading view, which come through only now
+#define NFC_TRACE_LOST_MIN_MS (500U)
+
+static uint32_t nfc_protocol_support_scene_emulate_stop_listener(NfcApp* instance);
+
+static void nfc_protocol_support_show_trace_lost(NfcApp* instance, uint32_t lost) {
+    widget_reset(instance->widget);
+    widget_add_icon_element(instance->widget, 83, 22, &I_WarningDolphinFlip_45x42);
+    widget_add_string_element(
+        instance->widget, 3, 4, AlignLeft, AlignTop, FontPrimary, "Trace Is Incomplete");
+    nfc_text_store_set(
+        instance, "Frames lost: %lu\nSD card too slow\nor full, or frames\ntoo long", lost);
+    widget_add_string_multiline_element(
+        instance->widget, 4, 17, AlignLeft, AlignTop, FontSecondary, instance->text_store);
+
+    scene_manager_set_scene_state(
+        instance->scene_manager, NfcSceneEmulate, NfcSceneEmulateStateTraceLost);
+    instance->trace_lost_tick = furi_get_tick();
+    view_dispatcher_switch_to_view(instance->view_dispatcher, NfcViewWidget);
+}
+
 static bool
     nfc_protocol_support_scene_emulate_on_event(NfcApp* instance, SceneManagerEvent event) {
     bool consumed = false;
@@ -1084,8 +1107,9 @@ static bool
 
     if(event.type == SceneManagerEventTypeCustom) {
         if(event.event == NfcCustomEventListenerUpdate) {
-            // Add data button to widget if data is received for the first time
-            if(furi_string_size(instance->text_box_store)) {
+            // Add data button to widget if data is received for the first time. An update can
+            // still be queued when Back has stopped the listener
+            if(instance->listener && furi_string_size(instance->text_box_store)) {
                 widget_add_button_element(
                     instance->widget,
                     GuiButtonTypeCenter,
@@ -1112,22 +1136,34 @@ static bool
             scene_manager_set_scene_state(
                 instance->scene_manager, NfcSceneEmulate, NfcSceneEmulateStateWidgetLog);
             consumed = true;
+        } else if(instance->trace) {
+            // Not in on_exit: `loader close` ends there too, with nobody to read the screen
+            nfc_show_loading_popup(instance, true);
+            const uint32_t lost = nfc_protocol_support_scene_emulate_stop_listener(instance);
+            nfc_show_loading_popup(instance, false);
+            if(lost) {
+                nfc_blink_stop(instance);
+                nfc_protocol_support_show_trace_lost(instance, lost);
+                consumed = true;
+            }
+        } else if(state == NfcSceneEmulateStateTraceLost) {
+            consumed = furi_get_tick() - instance->trace_lost_tick <
+                       furi_ms_to_ticks(NFC_TRACE_LOST_MIN_MS);
         }
     }
 
     return consumed;
 }
 
-static void nfc_protocol_support_scene_emulate_stop_listener(NfcApp* instance) {
+static uint32_t nfc_protocol_support_scene_emulate_stop_listener(NfcApp* instance) {
     // on_enter returns at the failure gate without allocating one, and nfc_listener_stop()
     // furi_checks its argument.
     if(!instance->listener) {
-        nfc_protocol_support_trace_stop(instance);
-        return;
+        return nfc_protocol_support_trace_stop(instance);
     }
 
     nfc_listener_stop(instance->listener);
-    nfc_protocol_support_trace_stop(instance);
+    const uint32_t trace_lost = nfc_protocol_support_trace_stop(instance);
 
     const NfcProtocol protocol = nfc_device_get_protocol(instance->nfc_device);
     const NfcProtocolSupportBase* base = nfc_protocol_support_get(protocol, instance);
@@ -1144,6 +1180,7 @@ static void nfc_protocol_support_scene_emulate_stop_listener(NfcApp* instance) {
 
     nfc_listener_free(instance->listener);
     instance->listener = NULL;
+    return trace_lost;
 }
 
 static void nfc_protocol_support_scene_emulate_on_exit(NfcApp* instance) {

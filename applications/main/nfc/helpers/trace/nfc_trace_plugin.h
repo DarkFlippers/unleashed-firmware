@@ -16,7 +16,7 @@ extern "C" {
 #define NFC_TRACE_PLUGIN_APP_ID "NfcTracePlugin"
 
 /** Bump when NfcTracePlugin's layout, or its functions' signatures or meaning, change. */
-#define NFC_TRACE_PLUGIN_API_VERSION 1
+#define NFC_TRACE_PLUGIN_API_VERSION 2
 
 typedef struct NfcTraceWriter NfcTraceWriter;
 
@@ -44,11 +44,14 @@ typedef struct {
     NfcTraceWriter* (*alloc)(Nfc* nfc, const NfcDevice* device, bool raw_rx_parity);
 
     /**
-     * Stops the writer and closes the file, removing it if nothing was captured. Nothing may
+     * Stops the writer and closes the file, removing it if nothing was saved. Nothing may
      * run plugin code afterwards: the trace callback is cleared and the thread joined, as the
      * app unloads the plugin right after.
+     *
+     * @return how many frames are missing from the file. Its name tells it too, unless the SD card
+     *         has no room to rename it
      */
-    void (*free)(NfcTraceWriter* instance);
+    uint32_t (*free)(NfcTraceWriter* instance);
 } NfcTracePlugin;
 
 #ifdef __cplusplus

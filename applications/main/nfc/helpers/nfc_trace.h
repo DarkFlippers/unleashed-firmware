@@ -3,7 +3,8 @@
  * @brief Emulation trace: frames exchanged with a reader, saved as Proxmark3 `.trace` files.
  *
  * Files go to /ext/nfc/.traces. On a PC: `trace load -f <file>` then `trace list -1 -t <type>`,
- * the type being the file name's suffix (mf, 14a, 15 or felica).
+ * the type being the file name's suffix (mf, 14a, 15 or felica). A file with frames missing has
+ * their number in its name, `-lost<n>` before the type, if the card had room for the rename.
  *
  * The app keeps only the setting and this loader: the writer is the nfc_trace plugin.
  */
@@ -46,10 +47,12 @@ typedef struct NfcTrace NfcTrace;
 NfcTrace* nfc_trace_start(Nfc* nfc, const NfcDevice* device, bool raw_rx_parity);
 
 /**
- * Stops tracing, closes the file (removed if nothing was captured) and unloads the plugin. Call
+ * Stops tracing, closes the file (removed if nothing was saved) and unloads the plugin. Call
  * after the listener stopped.
+ *
+ * @return how many frames are missing from the file
  */
-void nfc_trace_stop(NfcTrace* instance);
+uint32_t nfc_trace_stop(NfcTrace* instance);
 
 #ifdef __cplusplus
 }

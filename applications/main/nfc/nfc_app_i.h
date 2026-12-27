@@ -244,6 +244,7 @@ struct NfcApp {
     NfcScanner* scanner;
     NfcListener* listener;
     NfcTrace* trace;
+    uint32_t trace_lost_tick;
     NfcTraceMode trace_mode;
 
     FelicaAuthenticationContext* felica_auth;

@@ -12,8 +12,12 @@
 #define NFC_TRACE_FOLDER     EXT_PATH("nfc/.traces")
 #define NFC_TRACE_NAME_TRIES (10U)
 
-// ~150 frames (an MFC 1K dump is ~5 KB): covers an SD write stall while the writer drains it
-#define NFC_TRACE_STREAM_SIZE  (4096U)
+// Covers an SD write stall: ~600 frames, or ~150 when RAM is short. The larger one must leave a
+// block this big for the writer thread and the listener, allocated next: a failed malloc reboots
+#define NFC_TRACE_STREAM_SIZE       (16U * 1024U)
+#define NFC_TRACE_STREAM_SIZE_SMALL (4U * 1024U)
+#define NFC_TRACE_HEAP_RESERVE      (24U * 1024U)
+
 #define NFC_TRACE_MAX_RECORD   (sizeof(NfcTraceRecord) + NFC_TRACE_RECORD_MAX_PAYLOAD)
 #define NFC_TRACE_OUT_SIZE     (1024U)
 #define NFC_TRACE_POLL_MS      (100U)
@@ -36,6 +40,8 @@ struct NfcTraceWriter {
     volatile uint32_t no_parity;
     // Written by the writer thread only
     uint32_t unconverted;
+    uint32_t converted_frames;
+    uint32_t written_frames;
     size_t written;
     bool write_failed;
 
@@ -65,6 +71,8 @@ static void nfc_trace_writer_callback(const NfcTraceEvent* event, void* context)
     }
 
     const size_t bits = bit_buffer_get_size(event->frame);
+    // A lone ISO15693 EOF: the format has no record for it, so it is not a lost frame
+    if(!bits) return;
     const size_t len = (bits + 7U) / 8U;
     if(len > NFC_TRACE_RECORD_MAX_DATA) {
         instance->oversized++;
@@ -93,7 +101,7 @@ static void nfc_trace_writer_callback(const NfcTraceEvent* event, void* context)
     // Single producer: a record either fits whole or is counted as lost
     if(furi_stream_buffer_spaces_available(instance->stream) < size ||
        furi_stream_buffer_send(instance->stream, buffer, size, 0) != size) {
-        instance->dropped++;
+        instance->dropped += nfc_trace_record_frames(record);
     }
 }
 
@@ -102,14 +110,21 @@ static void nfc_trace_writer_flush(NfcTraceWriter* instance) {
     if(!instance->write_failed) {
         const size_t written =
             storage_file_write(instance->file, instance->out, instance->out_len);
-        instance->written += written;
-        if(written != instance->out_len) {
+        if(written == instance->out_len) {
+            instance->written += written;
+            instance->written_frames = instance->converted_frames;
+        } else {
             instance->write_failed = true;
             FURI_LOG_E(
                 TAG,
                 "Trace cut at %zu bytes: %s",
                 instance->written,
                 storage_file_get_error_desc(instance->file));
+            // End the file with a whole frame. Works on a full card, not after a disk error
+            if(!storage_file_seek(instance->file, instance->written, true) ||
+               !storage_file_truncate(instance->file)) {
+                FURI_LOG_E(TAG, "Truncate failed");
+            }
         }
     }
     instance->out_len = 0;
@@ -119,14 +134,19 @@ static void nfc_trace_writer_convert(NfcTraceWriter* instance) {
     if(instance->out_len + NFC_TRACE_PM3_MAX_OUTPUT > NFC_TRACE_OUT_SIZE) {
         nfc_trace_writer_flush(instance);
     }
+    const NfcTraceRecord* record = (const NfcTraceRecord*)instance->record;
     const size_t converted = nfc_trace_pm3_convert(
         &instance->pm3,
-        (const NfcTraceRecord*)instance->record,
+        record,
         &instance->record[sizeof(NfcTraceRecord)],
         &instance->out[instance->out_len],
         NFC_TRACE_OUT_SIZE - instance->out_len);
-    if(!converted) instance->unconverted++;
+    if(!converted) {
+        instance->unconverted += nfc_trace_record_frames(record);
+        return;
+    }
     instance->out_len += converted;
+    instance->converted_frames += nfc_trace_record_frames(record);
 }
 
 static int32_t nfc_trace_writer_thread(void* context) {
@@ -230,7 +250,10 @@ static NfcTraceWriter*
     nfc_trace_pm3_init(&instance->pm3, iso14443a);
     instance->raw_rx_parity = raw_rx_parity && iso14443a;
 
-    instance->stream = furi_stream_buffer_alloc(NFC_TRACE_STREAM_SIZE, sizeof(NfcTraceRecord));
+    const bool roomy = memmgr_heap_get_max_free_block() >=
+                       NFC_TRACE_STREAM_SIZE + NFC_TRACE_HEAP_RESERVE;
+    const size_t stream_size = roomy ? NFC_TRACE_STREAM_SIZE : NFC_TRACE_STREAM_SIZE_SMALL;
+    instance->stream = furi_stream_buffer_alloc(stream_size, sizeof(NfcTraceRecord));
     instance->running = true;
     instance->thread = furi_thread_alloc_ex(
         "NfcTraceWriter", NFC_TRACE_THREAD_STACK, nfc_trace_writer_thread, instance);
@@ -245,11 +268,36 @@ static NfcTraceWriter*
         nfc_trace_writer_callback,
         instance);
 
-    FURI_LOG_I(TAG, "Tracing to %s", furi_string_get_cstr(instance->path));
+    FURI_LOG_I(
+        TAG, "Tracing to %s, %zu B buffer", furi_string_get_cstr(instance->path), stream_size);
     return instance;
 }
 
-static void nfc_trace_writer_free(NfcTraceWriter* instance) {
+// 20261227-125512_DEADBEEF_mf.trace -> 20261227-125512_DEADBEEF-lost35_mf.trace
+// Not with storage_common_rename(): on a full card it deletes the trace and keeps a cut copy
+static void nfc_trace_writer_mark_lost(NfcTraceWriter* instance, uint32_t lost) {
+    const char* path = furi_string_get_cstr(instance->path);
+    const size_t type_pos = furi_string_search_rchar(instance->path, '_');
+    FuriString* marked_path =
+        furi_string_alloc_printf("%.*s-lost%lu%s", (int)type_pos, path, lost, &path[type_pos]);
+    const char* marked = furi_string_get_cstr(marked_path);
+
+    File* copy = storage_file_alloc(instance->storage);
+    bool copied = false;
+    if(storage_file_open(instance->file, path, FSAM_READ, FSOM_OPEN_EXISTING) &&
+       storage_file_open(copy, marked, FSAM_WRITE, FSOM_CREATE_NEW)) {
+        copied = storage_file_copy_to_file(instance->file, copy, instance->written);
+        copied = storage_file_close(copy) && copied;
+        storage_file_close(instance->file);
+        storage_simply_remove(instance->storage, copied ? path : marked);
+    }
+    storage_file_free(copy);
+
+    if(!copied) FURI_LOG_E(TAG, "Cannot rename to %s", marked);
+    furi_string_free(marked_path);
+}
+
+static uint32_t nfc_trace_writer_free(NfcTraceWriter* instance) {
     furi_check(instance);
 
     nfc_set_trace_callback(instance->nfc, NfcTraceFlagNone, NULL, NULL);
@@ -262,20 +310,28 @@ static void nfc_trace_writer_free(NfcTraceWriter* instance) {
 
     if(!storage_file_close(instance->file)) {
         FURI_LOG_E(TAG, "Close failed: %s", storage_file_get_error_desc(instance->file));
+        // The file gets its size on close: nothing in it can be relied on
+        instance->written_frames = 0;
     }
-    storage_file_free(instance->file);
+    const uint32_t unwritten = instance->converted_frames - instance->written_frames;
+    const uint32_t left_out = instance->oversized + instance->unconverted;
+    const uint32_t lost = instance->dropped + unwritten + left_out;
     if(!instance->written) {
         storage_simply_remove(instance->storage, furi_string_get_cstr(instance->path));
+    } else if(lost) {
+        nfc_trace_writer_mark_lost(instance, lost);
     }
+    storage_file_free(instance->file);
 
-    if(instance->dropped) {
-        FURI_LOG_W(TAG, "%lu frames lost: the SD card fell behind", instance->dropped);
-    }
-    if(instance->oversized + instance->unconverted) {
+    if(lost) {
         FURI_LOG_W(
             TAG,
-            "%lu frames left out: over %u bytes or not convertible",
-            instance->oversized + instance->unconverted,
+            "%lu frames lost: %lu as the SD card fell behind, %lu not written, "
+            "%lu over %u bytes or not convertible",
+            lost,
+            instance->dropped,
+            unwritten,
+            left_out,
             NFC_TRACE_RECORD_MAX_DATA);
     }
     if(instance->no_parity) {
@@ -289,6 +345,7 @@ static void nfc_trace_writer_free(NfcTraceWriter* instance) {
     furi_string_free(instance->path);
     furi_record_close(RECORD_STORAGE);
     free(instance);
+    return lost;
 }
 
 static const NfcTracePlugin nfc_trace_plugin = {

@@ -90,11 +90,12 @@ NfcTrace* nfc_trace_start(Nfc* nfc, const NfcDevice* device, bool raw_rx_parity)
     return instance;
 }
 
-void nfc_trace_stop(NfcTrace* instance) {
+uint32_t nfc_trace_stop(NfcTrace* instance) {
     furi_check(instance);
 
     // free() clears the callback and joins the writer thread, both plugin code, before the unload
-    instance->plugin->free(instance->writer);
+    const uint32_t lost = instance->plugin->free(instance->writer);
     plugin_manager_free(instance->plugin_manager);
     free(instance);
+    return lost;
 }

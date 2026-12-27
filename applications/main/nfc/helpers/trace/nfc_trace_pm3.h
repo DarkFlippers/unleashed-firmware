@@ -56,6 +56,9 @@ typedef struct {
     int64_t end; /**< Unwrapped cycles of the last record's end, from the first one's */
 } NfcTracePm3;
 
+/** @return how many PM3 frames the record stands for: an activation is the whole anticollision */
+size_t nfc_trace_record_frames(const NfcTraceRecord* record);
+
 size_t nfc_trace_record_payload_size(const NfcTraceRecord* record);
 
 void nfc_trace_pm3_init(NfcTracePm3* ctx, bool iso14443a);
