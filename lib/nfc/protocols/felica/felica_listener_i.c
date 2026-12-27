@@ -1,4 +1,5 @@
 #include "felica_listener_i.h"
+#include "felica_i.h"
 
 #include <nfc/helpers/felica_crc.h>
 
@@ -317,7 +318,10 @@ static bool felica_block_is_readonly(const FelicaListener* instance, uint8_t blo
         ((block_number == FELICA_BLOCK_INDEX_ID) || (block_number == FELICA_BLOCK_INDEX_SER_C)) ||
         (block_number >= FELICA_BLOCK_INDEX_CKV && block_number <= FELICA_BLOCK_INDEX_CK)) {
         const FelicaData* data = instance->data;
-        readonly = FELICA_SYSTEM_BLOCK_RO_ACCESS(data);
+        // A locked card can still allow CK and CKV to be written with MAC_A
+        readonly = FELICA_SYSTEM_BLOCK_RO_ACCESS(data) &&
+                   (block_number < FELICA_BLOCK_INDEX_CKV ||
+                    !felica_get_mc_bit(instance, FELICA_MC_CKCKV_W_MAC_A, 0));
     } else if(
         (block_number == FELICA_BLOCK_INDEX_MAC) || (block_number == FELICA_BLOCK_INDEX_WCNT) ||
         (block_number == FELICA_BLOCK_INDEX_D_ID) ||
@@ -543,11 +547,12 @@ static bool felica_validate_write_block_list(
             return false;
         } else if((i == 1) && (item->block_number == FELICA_BLOCK_INDEX_MAC_A)) {
             uint8_t calculated_mac[8];
-            felica_calculate_mac_write(
+            felica_calculate_mac_write_block(
                 &instance->auth.des_context,
                 instance->auth.session_key.data,
                 instance->data->data.fs.rc.data,
                 data->blocks[1].data + 8,
+                items[0]->block_number,
                 data->blocks[0].data,
                 calculated_mac);
 
