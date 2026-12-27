@@ -75,6 +75,7 @@
 - NFC: **Emulated ISO15693 cards answer requests in 1-out-of-256 mode, and no longer miss requests of 8, 16, 24... bytes or when the NFC thread is late** (by @mishamyte | PR #1427 | Fixes #1422 & #1425)
 - NFC: **Emulated ISO15693 cards reply 0.1 to 0.2 ms earlier, so replies of up to 20 bytes are on time, and a write with the option flag gets the right reply** (by @mishamyte | PR #1428 | Fixes #1418)
 - NFC: **Emulated ISO15693 and SLIX cards answer inventory with a mask and in the right slot, stay reachable by address in the Quiet state, and accept AFI and DSFID writes. ISO15693 cards also accept multiple block writes** (by @mishamyte | PR #1430 | Fixes #1429)
+- NFC: **Emulated ISO15693 and SLIX cards notice that the reader's field was off, as real ones do: a card in the Quiet state is found again, a selected one is no longer selected, and SLIX cards ask for their passwords again** (by @mishamyte | PR #1432 | Fixes #1431)
 - OFW: LFRFID: add `AVID` protocol for AVID encrypted pet tags (read, emulate, T5577 write)
 ## Other changes
 - System: **Expand random name generator with more words and themed pairs**

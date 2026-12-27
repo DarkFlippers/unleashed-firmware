@@ -175,11 +175,6 @@ static void signal_reader_callback(SignalReaderEvent event, void* context) {
     }
 }
 
-static void iso15693_parser_start_signal_reader(Iso15693Parser* instance) {
-    iso15693_parser_reset(instance);
-    signal_reader_start(instance->signal_reader, signal_reader_callback, instance);
-}
-
 void iso15693_parser_start(
     Iso15693Parser* instance,
     Iso15693ParserCallback callback,
@@ -189,7 +184,8 @@ void iso15693_parser_start(
 
     instance->callback = callback;
     instance->context = context;
-    iso15693_parser_start_signal_reader(instance);
+    iso15693_parser_reset(instance);
+    signal_reader_start(instance->signal_reader, signal_reader_callback, instance);
 }
 
 void iso15693_parser_stop(Iso15693Parser* instance) {
@@ -198,11 +194,8 @@ void iso15693_parser_stop(Iso15693Parser* instance) {
     signal_reader_stop(instance->signal_reader);
 }
 
-bool iso15693_parser_run(Iso15693Parser* instance) {
-    if(instance->state == Iso15693ParserStateFail) {
-        iso15693_parser_stop(instance);
-        iso15693_parser_start_signal_reader(instance);
-    }
+bool iso15693_parser_is_frame_received(Iso15693Parser* instance) {
+    furi_assert(instance);
 
     return instance->eof_received;
 }
