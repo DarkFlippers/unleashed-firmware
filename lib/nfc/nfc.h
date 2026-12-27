@@ -247,7 +247,7 @@ typedef enum {
  */
 typedef enum {
     NfcTraceFlagNone = 0,
-    /** ISO14443-3A listener: keep the reader's parity bits. Experimental, may become a no-op. */
+    /** ISO14443-3A listener: keep the reader's parity bits. Drops frames over 227 bytes. */
     NfcTraceFlagIso14443aRawRxParity = (1U << 0),
 } NfcTraceFlag;
 

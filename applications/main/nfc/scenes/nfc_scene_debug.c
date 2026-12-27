@@ -8,7 +8,6 @@ enum VarItemListDebugIndex {
 static const char* const nfc_scene_debug_trace_text[NfcTraceModeNum] = {
     [NfcTraceModeOff] = "OFF",
     [NfcTraceModeOn] = "ON",
-    [NfcTraceModeOnReaderParity] = "+Parity",
 };
 
 static void nfc_scene_debug_enter_callback(void* context, uint32_t index) {
