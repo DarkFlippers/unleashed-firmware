@@ -66,6 +66,7 @@
 - NFC: **Fix a reboot when a reader writes to an emulated FeliCa Lite card that has a reserved value in MC[2]** (by @mishamyte | PR #1404 | Fixes #1403)
 - NFC: **Fix reboots when a reader writes to the REG block of an emulated FeliCa Lite card with a 3-byte list element, or asks for the systems of an emulated card with 58 or more of them** (by @mishamyte | PR #1407 | Fixes #1405 & #1406)
 - NFC: **Fix emulated FeliCa Lite-S cards refusing correctly signed writes to all blocks except STATE** (by @mishamyte | PR #1409 | Fixes #1408)
+- NFC: **Calculate the MAC block (0x81) of emulated FeliCa Lite cards, so readers that log in with it accept them** (by @mishamyte | PR #1411 | Fixes #1410)
 - OFW: LFRFID: add `AVID` protocol for AVID encrypted pet tags (read, emulate, T5577 write)
 ## Other changes
 - System: **Expand random name generator with more words and themed pairs**

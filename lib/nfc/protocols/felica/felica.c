@@ -605,7 +605,7 @@ void felica_calculate_session_key(
     mbedtls_des3_crypt_cbc(ctx, MBEDTLS_DES_ENCRYPT, FELICA_DATA_BLOCK_SIZE, iv, rc_reversed, out);
 }
 
-static bool felica_calculate_mac(
+bool felica_calculate_mac(
     mbedtls_des3_context* ctx,
     const uint8_t* session_key,
     const uint8_t* rc,

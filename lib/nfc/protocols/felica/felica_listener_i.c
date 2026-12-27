@@ -354,6 +354,21 @@ static void felica_handler_read_block(
         &instance->data->data.dump[num * (FELICA_DATA_BLOCK_SIZE + 2) + 2],
         FELICA_DATA_BLOCK_SIZE);
     response->header.length += FELICA_DATA_BLOCK_SIZE;
+
+    // Not a handler of its own, because that costs more flash
+    if(block_number == FELICA_BLOCK_INDEX_MAC && instance->rc_written && resp_data_index &&
+       resp_data_index == response->block_count - 1) {
+        // Unlike MAC_A, the block numbers are not signed, so the data itself is the first block
+        const size_t size = resp_data_index * FELICA_DATA_BLOCK_SIZE;
+        felica_calculate_mac(
+            &instance->auth.des_context,
+            instance->auth.session_key.data,
+            instance->data->data.fs.rc.data,
+            response->data,
+            response->data + 8,
+            size - 8,
+            response->data + size);
+    }
 }
 
 static void felica_handler_read_all_zeros(
