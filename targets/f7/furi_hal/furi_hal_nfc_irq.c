@@ -16,6 +16,10 @@ uint32_t furi_hal_nfc_get_irq_timestamp(void) {
     return furi_hal_nfc_irq_timestamp;
 }
 
+void furi_hal_nfc_set_irq_timestamp(uint32_t timestamp) {
+    furi_hal_nfc_irq_timestamp = timestamp;
+}
+
 uint32_t furi_hal_nfc_get_irq(const FuriHalSpiBusHandle* handle) {
     uint32_t irq = 0;
     while(furi_hal_gpio_read_port_pin(gpio_nfc_irq_rfid_pull.port, gpio_nfc_irq_rfid_pull.pin)) {
