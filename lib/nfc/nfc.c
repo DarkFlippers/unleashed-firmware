@@ -12,9 +12,9 @@
 
 // How far ISO14443A tag frames land from the reader frames around them, in 64 MHz cycles,
 // measured against a Proxmark3 reader's own trace: 324 fc early after a FIFO TX (TXE IRQ),
-// 390 fc late after a transparent TX, which returns only once the bus is back to SPI
+// 70 fc late after a transparent TX, which returns only once the bus is back to SPI
 #define NFC_TRACE_FIFO_TX_LAG         (1529U)
-#define NFC_TRACE_TRANSPARENT_TX_LEAD (1841U)
+#define NFC_TRACE_TRANSPARENT_TX_LEAD (330U)
 
 // UID as the chip sends it (4 or 7 bytes), ATQA and SAK
 #define NFC_TRACE_COL_RES_MAX (10U)
