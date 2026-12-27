@@ -3,10 +3,20 @@
 #include <toolbox/bit_buffer.h>
 
 #include <furi/furi.h>
+#include <stm32wbxx.h>
 
 #define ISO15693_PARSER_SIGNAL_READER_BUFF_SIZE (2)
 #define ISO15693_PARSER_BITSTREAM_BUFF_SIZE     (32)
 #define ISO15693_PARSER_BITRATE_F64MHZ          (603U)
+
+// signal_reader samples mid-slot (9.44 us) and hands over 8 samples at once: 7.5 slots after a
+// SOF began, 3.5 after an EOF (4 slots) ended
+#define ISO15693_PARSER_SLOT_CYCLES        (ISO15693_PARSER_BITRATE_F64MHZ + 1U)
+#define ISO15693_PARSER_SOF_START_LAG      (ISO15693_PARSER_SLOT_CYCLES * 15U / 2U)
+#define ISO15693_PARSER_EOF_END_LAG        (ISO15693_PARSER_SLOT_CYCLES * 7U / 2U)
+// A lone EOF is sampled from its pulse on, 2 slots into it
+#define ISO15693_PARSER_LONE_EOF_START_LAG (ISO15693_PARSER_SLOT_CYCLES * 19U / 2U)
+#define ISO15693_PARSER_LONE_EOF_END_LAG   (ISO15693_PARSER_SLOT_CYCLES * 11U / 2U)
 
 #define TAG "Iso15693Parser"
 
@@ -47,6 +57,8 @@ struct Iso15693Parser {
     BitBuffer* parsed_frame;
     bool eof_received;
     bool frame_parsed;
+    uint32_t frame_start;
+    uint32_t frame_end;
 
     Iso15693ParserCallback callback;
     void* context;
@@ -114,6 +126,7 @@ static void signal_reader_callback(SignalReaderEvent event, void* context) {
     furi_assert(event.data->data);
     furi_assert(event.data->len == ISO15693_PARSER_SIGNAL_READER_BUFF_SIZE / 2);
 
+    const uint32_t now = DWT->CYCCNT;
     Iso15693Parser* instance = context;
     furi_assert(instance->callback);
 
@@ -123,6 +136,7 @@ static void signal_reader_callback(SignalReaderEvent event, void* context) {
     const uint8_t eof = 0x04;
 
     if(instance->state == Iso15693ParserStateParseSoF) {
+        instance->frame_start = now - ISO15693_PARSER_SOF_START_LAG;
         if(event.data->data[0] == sof_1_out_of_4) {
             if(instance->detect_mode) instance->mode = Iso15693ParserMode1OutOf4;
             instance->state = Iso15693ParserStateParseFrame;
@@ -130,6 +144,8 @@ static void signal_reader_callback(SignalReaderEvent event, void* context) {
             if(instance->detect_mode) instance->mode = Iso15693ParserMode1OutOf256;
             instance->state = Iso15693ParserStateParseFrame;
         } else if(event.data->data[0] == eof_single) {
+            instance->frame_start = now - ISO15693_PARSER_LONE_EOF_START_LAG;
+            instance->frame_end = now - ISO15693_PARSER_LONE_EOF_END_LAG;
             instance->eof_received = true;
             instance->callback(Iso15693ParserEventDataReceived, instance->context);
         } else {
@@ -137,6 +153,9 @@ static void signal_reader_callback(SignalReaderEvent event, void* context) {
             instance->callback(Iso15693ParserEventDataReceived, instance->context);
         }
     } else {
+        // Data pulses sit in odd slots, so within a frame only the EOF looks like this
+        if(event.data->data[0] == eof) instance->frame_end = now - ISO15693_PARSER_EOF_END_LAG;
+
         if(instance->mode == Iso15693ParserMode1OutOf4) {
             if(event.data->data[0] == eof) {
                 instance->eof_received = true;
@@ -309,6 +328,15 @@ void iso15693_parser_get_data(
 
     bit_buffer_write_bytes(instance->parsed_frame, buff, buff_size);
     *data_bits = bit_buffer_get_size(instance->parsed_frame);
+}
+
+void iso15693_parser_get_frame_time(Iso15693Parser* instance, uint32_t* start, uint32_t* end) {
+    furi_assert(instance);
+    furi_assert(start);
+    furi_assert(end);
+
+    *start = instance->frame_start;
+    *end = instance->frame_end;
 }
 
 void iso15693_parser_detect_mode(Iso15693Parser* instance) {

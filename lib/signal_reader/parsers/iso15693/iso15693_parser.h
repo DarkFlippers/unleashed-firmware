@@ -37,6 +37,9 @@ void iso15693_parser_get_data(
     size_t buff_size,
     size_t* data_bits);
 
+/** DWT cycle counter values when the parsed frame started and ended on air. */
+void iso15693_parser_get_frame_time(Iso15693Parser* instance, uint32_t* start, uint32_t* end);
+
 void iso15693_parser_detect_mode(Iso15693Parser* instance);
 void iso15693_parser_force_1outof4(Iso15693Parser* instance);
 void iso15693_parser_force_1outof256(Iso15693Parser* instance);

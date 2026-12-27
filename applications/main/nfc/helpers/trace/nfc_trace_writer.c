@@ -203,6 +203,12 @@ static bool
     return opened;
 }
 
+static NfcTracePm3Tech nfc_trace_writer_tech(NfcProtocol protocol) {
+    if(nfc_trace_protocol_is(protocol, NfcProtocolIso14443_3a)) return NfcTracePm3TechIso14443a;
+    if(nfc_trace_protocol_is(protocol, NfcProtocolIso15693_3)) return NfcTracePm3TechIso15693;
+    return NfcTracePm3TechFelica;
+}
+
 static NfcTraceWriter*
     nfc_trace_writer_alloc(Nfc* nfc, const NfcDevice* device, bool raw_rx_parity) {
     furi_check(nfc);
@@ -211,7 +217,7 @@ static NfcTraceWriter*
     const NfcProtocol protocol = nfc_device_get_protocol(device);
     const char* type = nfc_trace_pm3_type(protocol);
     if(!type) return NULL;
-    const bool iso14443a = nfc_trace_protocol_is(protocol, NfcProtocolIso14443_3a);
+    const NfcTracePm3Tech tech = nfc_trace_writer_tech(protocol);
 
     NfcTraceWriter* instance = malloc(sizeof(NfcTraceWriter));
     instance->nfc = nfc;
@@ -227,8 +233,8 @@ static NfcTraceWriter*
         return NULL;
     }
 
-    nfc_trace_pm3_init(&instance->pm3, iso14443a);
-    instance->raw_rx_parity = raw_rx_parity && iso14443a;
+    nfc_trace_pm3_init(&instance->pm3, tech);
+    instance->raw_rx_parity = raw_rx_parity && tech == NfcTracePm3TechIso14443a;
 
     instance->stream = furi_stream_buffer_alloc(NFC_TRACE_STREAM_SIZE, sizeof(NfcTraceRecord));
     instance->running = true;

@@ -1,5 +1,5 @@
 entry,status,name,type,params
-Version,+,88.42,,
+Version,+,88.43,,
 Header,+,applications/drivers/subghz/cc1101_ext/cc1101_ext_interconnect.h,,
 Header,+,applications/services/applications.h,,
 Header,+,applications/services/bt/bt_service/bt.h,,
@@ -1677,6 +1677,7 @@ Function,+,furi_hal_nfc_iso14443a_tx_sdd_frame,FuriHalNfcError,"const uint8_t*, 
 Function,+,furi_hal_nfc_iso15693_detect_mode,FuriHalNfcError,
 Function,+,furi_hal_nfc_iso15693_force_1outof256,FuriHalNfcError,
 Function,+,furi_hal_nfc_iso15693_force_1outof4,FuriHalNfcError,
+Function,-,furi_hal_nfc_iso15693_listener_get_rx_time,void,"uint32_t*, uint32_t*"
 Function,+,furi_hal_nfc_iso15693_listener_tx_sof,FuriHalNfcError,
 Function,+,furi_hal_nfc_listener_enable_rx,FuriHalNfcError,
 Function,+,furi_hal_nfc_listener_idle,FuriHalNfcError,

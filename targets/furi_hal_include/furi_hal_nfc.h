@@ -535,6 +535,15 @@ FuriHalNfcError furi_hal_nfc_iso14443a_listener_tx_custom_parity(
 */
 FuriHalNfcError furi_hal_nfc_iso15693_listener_tx_sof(void);
 
+/** Get the time of the last frame received in ISO15693 listener mode
+ *
+ * The frame is decoded in software: no NFC IRQ marks its edges.
+ *
+ * @param[out] start DWT cycle counter value when the frame started.
+ * @param[out] end DWT cycle counter value when the frame ended.
+*/
+void furi_hal_nfc_iso15693_listener_get_rx_time(uint32_t* start, uint32_t* end);
+
 /** Set ISO15693 parser mode to autodetect
  *
  * @return FuriHalNfcError
