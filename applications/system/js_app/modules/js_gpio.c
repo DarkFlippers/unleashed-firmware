@@ -20,6 +20,7 @@ typedef struct {
     FuriHalAdcChannel adc_channel;
     FuriHalPwmOutputId pwm_output;
     bool* pwm_running; //<! Shared by all objects of the same pin
+    bool* pb2_claimed; //<! Shared by all objects
     FuriHalAdcHandle* adc_handle;
 } JsGpioPinInst;
 
@@ -35,6 +36,7 @@ typedef struct {
     FuriHalAdcHandle* adc_handle;
     // The HAL only knows whether the timer runs, and other modules use TIM1 too
     bool pwm_running[FuriHalPwmOutputIdLptim2PA4 + 1];
+    bool pb2_claimed; //<! The interrupt line of PB2, until the script ends
 } JsGpioInst;
 
 /**
@@ -44,6 +46,17 @@ static void js_gpio_int_cb(void* arg) {
     furi_assert(arg);
     FuriSemaphore* semaphore = arg;
     furi_semaphore_release(semaphore);
+}
+
+/** Pins with the same number share an interrupt line, and NFC uses the one of PB2 */
+static bool js_gpio_claim_interrupt(struct mjs* mjs, const JsGpioPinInst* manager_data) {
+    if(manager_data->pin->pin != gpio_nfc_irq_rfid_pull.pin) return true;
+    if(*manager_data->pb2_claimed) return true;
+    if(!js_hardware_check(mjs, JsHardwareExti2)) return false;
+
+    *manager_data->pb2_claimed = true;
+    js_hardware_set(mjs, JsHardwareExti2, "pin PB2 has an interrupt");
+    return true;
 }
 
 /**
@@ -165,6 +178,7 @@ static void js_gpio_init(struct mjs* mjs) {
     }
 
     JsGpioPinInst* manager_data = JS_GET_CONTEXT(mjs);
+    if(mode >= GpioModeInterruptRise && !js_gpio_claim_interrupt(mjs, manager_data)) return;
     furi_hal_gpio_init(manager_data->pin, mode, pull, GpioSpeedVeryHigh);
 }
 
@@ -232,6 +246,7 @@ static void js_gpio_interrupt(struct mjs* mjs) {
 
     // interrupt handling
     if(!manager_data->had_interrupt) {
+        if(!js_gpio_claim_interrupt(mjs, manager_data)) return;
         furi_hal_gpio_add_int_callback(
             manager_data->pin, js_gpio_int_cb, manager_data->interrupt_semaphore);
         furi_hal_gpio_enable_int_callback(manager_data->pin);
@@ -326,7 +341,7 @@ static void js_gpio_pwm_write(struct mjs* mjs) {
         if(!js_hardware_check(mjs, hardware)) return;
         furi_hal_pwm_start(manager_data->pwm_output, frequency, duty);
         *manager_data->pwm_running = true;
-        js_hardware_set(mjs, hardware, "pwmStop() on PA7");
+        js_hardware_set(mjs, hardware, "call pwmStop() on PA7 first");
     }
 }
 
@@ -418,6 +433,7 @@ static void js_gpio_get(struct mjs* mjs) {
     manager_data->adc_channel = pin_record->channel;
     manager_data->pwm_output = pin_record->pwm_output;
     manager_data->pwm_running = &module->pwm_running[pin_record->pwm_output];
+    manager_data->pb2_claimed = &module->pb2_claimed;
     JS_ASSIGN_MULTI(mjs, manager) {
         JS_FIELD(INST_PROP_NAME, mjs_mk_foreign(mjs, manager_data));
         JS_FIELD("init", MJS_MK_FN(js_gpio_init));

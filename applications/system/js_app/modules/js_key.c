@@ -4,10 +4,13 @@
 
 #define JS_KEY_WAIT_STEP_MS 50
 
+static const JsValueDeclaration js_key_path_arg_list[] = {JS_VALUE_SIMPLE(JsValueTypeString)};
+const JsValueArguments js_key_path_args = JS_VALUE_ARGS(js_key_path_arg_list);
+
 bool js_key_check(struct mjs* mjs, bool has_key) {
     if(!has_key) {
         JS_ERROR_AND_RETURN_VAL(
-            mjs, MJS_INTERNAL_ERROR, false, "No key: nothing was read, loaded or set");
+            mjs, MJS_INTERNAL_ERROR, false, "Nothing is held: read or load something first");
     }
     return true;
 }

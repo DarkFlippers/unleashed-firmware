@@ -138,7 +138,7 @@ static void js_rfid_emulate(struct mjs* mjs) {
     lfrfid_worker_start_thread(rfid->worker);
     lfrfid_worker_emulate_start(rfid->worker, (LFRFIDProtocol)rfid->protocol);
     rfid->emulating = true;
-    js_hardware_set(mjs, JS_RFID_EMULATE_HARDWARE, "rfid.stop()");
+    js_hardware_set(mjs, JS_RFID_EMULATE_HARDWARE, "call rfid.stop() first");
 
     mjs_return(mjs, MJS_UNDEFINED);
 }
@@ -154,12 +154,9 @@ static void js_rfid_stop(struct mjs* mjs) {
     js_hardware_set(mjs, JS_RFID_EMULATE_HARDWARE, NULL);
 }
 
-static const JsValueDeclaration js_rfid_path_arg_list[] = {JS_VALUE_SIMPLE(JsValueTypeString)};
-static const JsValueArguments js_rfid_path_args = JS_VALUE_ARGS(js_rfid_path_arg_list);
-
 static void js_rfid_load(struct mjs* mjs) {
     const char* path;
-    JS_VALUE_PARSE_ARGS_OR_RETURN(mjs, &js_rfid_path_args, &path);
+    JS_VALUE_PARSE_ARGS_OR_RETURN(mjs, &js_key_path_args, &path);
 
     JsRfid* rfid = JS_GET_CONTEXT(mjs);
     if(!js_hardware_check(mjs, JsHardwareRfid)) return;
@@ -170,7 +167,7 @@ static void js_rfid_load(struct mjs* mjs) {
 
 static void js_rfid_save(struct mjs* mjs) {
     const char* path;
-    JS_VALUE_PARSE_ARGS_OR_RETURN(mjs, &js_rfid_path_args, &path);
+    JS_VALUE_PARSE_ARGS_OR_RETURN(mjs, &js_key_path_args, &path);
 
     JsRfid* rfid = JS_GET_CONTEXT(mjs);
     if(!js_hardware_check(mjs, JsHardwareRfid)) return;

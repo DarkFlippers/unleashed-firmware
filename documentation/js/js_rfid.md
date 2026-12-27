@@ -75,7 +75,7 @@ print(rfid.write(30000) ? "Copied" : "Not copied");
 ## emulate()
 Starts emulating the held key and returns at once. Emulation goes on until `stop()` is called or the script ends.
 
-Until then, every method of the `rfid` and `ibutton` modules except `stop()` throws an error, and so does sending with `infrared` and `subghz`: they need the same hardware.
+Until then, every method of the `rfid` and `ibutton` modules except `stop()` throws an error. Reading, emulating, loading and saving with `nfc` and sending with `infrared` or `subghz` throw one too: they need the same hardware.
 
 **Example**
 ```js

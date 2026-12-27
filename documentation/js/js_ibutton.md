@@ -89,7 +89,7 @@ Works for keys with memory, such as DS1992. Throws an error for other keys and i
 ## emulate()
 Starts emulating the held key and returns at once. Emulation goes on until `stop()` is called or the script ends.
 
-Until then, every method of the `rfid` and `ibutton` modules except `stop()` throws an error, and so do sending with `infrared` and starting PWM on pin PA7: they need the same hardware.
+Until then, every method of the `rfid` and `ibutton` modules except `stop()` throws an error. Reading, emulating, loading and saving with `nfc`, sending with `infrared` and starting PWM on pin PA7 throw one too: they need the same hardware.
 
 **Example**
 ```js
