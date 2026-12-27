@@ -1157,6 +1157,8 @@ MU_TEST(felica_read) {
     mu_assert(error == FelicaErrorNone, "felica_poller() failed");
     mu_assert(felica_data->data.fs.spad[4].SF1 == 0x01, "block[4].SF1 != 0x01");
     mu_assert(felica_data->data.fs.spad[4].SF2 == 0xB1, "block[4].SF2 != 0xB1");
+    const uint8_t* crc_check = felica_data->data.fs.crc_check.data;
+    mu_assert(crc_check[0] == 0xA0 && crc_check[15] == 0xAF, "wrong CRC_CHECK block");
 
     felica_free(felica_data);
 }
