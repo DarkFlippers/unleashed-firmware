@@ -168,7 +168,12 @@ static inline uint32_t furi_hal_os_sleep(TickType_t expected_idle_ticks) {
 
 void vPortSuppressTicksAndSleep(TickType_t expected_idle_ticks) {
     if(!furi_hal_power_sleep_available()) {
-        __WFI();
+        // An IRQ may have just readied a thread: don't sleep on it. A masked IRQ still ends WFI
+        __disable_irq();
+        if(eTaskConfirmSleepModeStatus() != eAbortSleep) {
+            __WFI();
+        }
+        __enable_irq();
         return;
     }
 
