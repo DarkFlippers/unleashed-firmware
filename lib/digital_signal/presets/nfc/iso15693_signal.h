@@ -41,21 +41,28 @@ Iso15693Signal* iso15693_signal_alloc(const GpioPin* pin);
 void iso15693_signal_free(Iso15693Signal* instance);
 
 /**
- * @brief Transmit arbitrary bytes using an Iso15693Signal instance.
+ * @brief Encode arbitrary bytes for iso15693_signal_tx().
  * @see Iso15693SignalDataRate
- *
- * This function will block until the transmisson has been completed.
  *
  * @param[in] instance pointer to the instance used in transmission.
  * @param[in] data_rate data rate to transmit at.
  * @param[in] tx_data pointer to the data to be transmitted.
  * @param[in] tx_data_size size of the data to be transmitted in bytes.
  */
-void iso15693_signal_tx(
+void iso15693_signal_encode(
     Iso15693Signal* instance,
     Iso15693SignalDataRate data_rate,
     const uint8_t* tx_data,
     size_t tx_data_size);
+
+/**
+ * @brief Transmit the bytes encoded with iso15693_signal_encode().
+ *
+ * This function will block until the transmission has been completed.
+ *
+ * @param[in] instance pointer to the instance used in transmission.
+ */
+void iso15693_signal_tx(Iso15693Signal* instance);
 
 /**
  * @brief Transmit Start of Frame using an Iso15693Signal instance.

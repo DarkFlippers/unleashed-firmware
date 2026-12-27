@@ -572,7 +572,8 @@ NfcError nfc_listener_tx(Nfc* instance, const BitBuffer* tx_buffer) {
 
     NfcError ret = NfcErrorNone;
 
-    while(furi_hal_nfc_timer_block_tx_is_running()) {
+    // The ISO15693 HAL waits itself, it encodes the reply meanwhile
+    while(instance->tech != NfcTechIso15693 && furi_hal_nfc_timer_block_tx_is_running()) {
     }
 
     const uint32_t start = DWT->CYCCNT;

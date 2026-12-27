@@ -652,7 +652,8 @@ static Iso15693_3Error iso15693_3_listener_handle_standard_request(
             break;
         }
 
-        bit_buffer_reset(instance->tx_buffer);
+        // Not bit_buffer_reset(): zeroing 1 KB takes 110 us, and the reply is due after 320 us
+        bit_buffer_set_size_bytes(instance->tx_buffer, 0);
         bit_buffer_append_byte(instance->tx_buffer, ISO15693_3_RESP_FLAG_NONE);
 
         error = handler(instance, data, data_size, flags);
@@ -663,10 +664,13 @@ static Iso15693_3Error iso15693_3_listener_handle_standard_request(
         }
 
         // Several commands may not require an answer
-        if(error == Iso15693_3ErrorFormat || error == Iso15693_3ErrorIgnore) break;
+        if(error == Iso15693_3ErrorFormat || error == Iso15693_3ErrorIgnore) {
+            instance->session_state.wait_for_eof = false;
+            break;
+        }
 
         if(error != Iso15693_3ErrorNone) {
-            bit_buffer_reset(instance->tx_buffer);
+            bit_buffer_set_size_bytes(instance->tx_buffer, 0);
             bit_buffer_append_byte(instance->tx_buffer, ISO15693_3_RESP_FLAG_ERROR);
             bit_buffer_append_byte(instance->tx_buffer, ISO15693_3_RESP_ERROR_UNKNOWN);
         }
@@ -780,6 +784,8 @@ Iso15693_3Error
             (const Iso15693_3RequestLayout*)bit_buffer_get_data(rx_buffer);
 
         Iso15693_3ListenerSessionState* session_state = &instance->session_state;
+        // An EOF only gets the reply to the request right before it
+        session_state->wait_for_eof = false;
 
         if((request->flags & ISO15693_3_REQ_FLAG_INVENTORY_T5) == 0) {
             session_state->selected = request->flags & ISO15693_3_REQ_FLAG_T4_SELECTED;

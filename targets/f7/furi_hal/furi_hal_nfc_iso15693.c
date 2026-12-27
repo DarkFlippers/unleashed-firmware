@@ -21,9 +21,10 @@
 #define FURI_HAL_NFC_ISO15693_RESP_PATTERN_1    (0x02U)
 
 // Derived experimentally. The poller one follows the IRQ read time too, see
-// FURI_HAL_NFC_POLLER_FWT_COMP_FC
+// FURI_HAL_NFC_POLLER_FWT_COMP_FC. The listener one also waits out the 768 fc of silence that open
+// a SOF, iso15693_signal leaves them out
 #define FURI_HAL_NFC_ISO15693_POLLER_FWT_COMP_FC   (-1476)
-#define FURI_HAL_NFC_ISO15693_LISTENER_FDT_COMP_FC (2850)
+#define FURI_HAL_NFC_ISO15693_LISTENER_FDT_COMP_FC (2064)
 
 #define BITS_IN_BYTE (8U)
 
@@ -328,8 +329,13 @@ static FuriHalNfcError furi_hal_nfc_iso15693_listener_deinit(const FuriHalSpiBus
 
 static FuriHalNfcError
     furi_hal_nfc_iso15693_listener_tx_transparent(const uint8_t* data, size_t data_size) {
-    iso15693_signal_tx(
-        furi_hal_nfc_iso15693_listener->signal, Iso15693SignalDataRateHi, data, data_size);
+    Iso15693Signal* signal = furi_hal_nfc_iso15693_listener->signal;
+
+    // Takes 4.5 us per byte, so it is done during the wait. Above 20 bytes the reply is still late
+    iso15693_signal_encode(signal, Iso15693SignalDataRateHi, data, data_size);
+    while(furi_hal_nfc_timer_block_tx_is_running()) {
+    }
+    iso15693_signal_tx(signal);
 
     return FuriHalNfcErrorNone;
 }
@@ -345,6 +351,9 @@ static void furi_hal_nfc_iso15693_parser_callback(Iso15693ParserEvent event, voi
 
 static FuriHalNfcEvent furi_hal_nfc_iso15693_wait_event(uint32_t timeout_ms) {
     FuriHalNfcEvent event = 0;
+
+    // Still running after a request without a reply, starting it again would crash
+    furi_hal_nfc_timer_block_tx_stop();
 
     FuriThreadId thread_id = furi_thread_get_current_id();
     iso15693_parser_start(
