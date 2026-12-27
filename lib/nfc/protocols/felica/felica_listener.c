@@ -10,6 +10,10 @@
 #define FELICA_LISTENER_RESPONSE_CODE_READ  (0x07)
 #define FELICA_LISTENER_RESPONSE_CODE_WRITE (0x09)
 
+// A response with a list is 11 + 2n bytes
+#define FELICA_LISTENER_MAX_LIST_COUNT \
+    ((FELICA_LISTENER_MAX_BUFFER_SIZE - FELICA_CRC_SIZE - 11) / 2)
+
 #define FELICA_LISTENER_REQUEST_NONE        (0x00U)
 #define FELICA_LISTENER_REQUEST_SYSTEM_CODE (0x01U)
 #define FELICA_LISTENER_REQUEST_PERFORMANCE (0x02U)
@@ -430,9 +434,7 @@ static FelicaError felica_listener_command_handler_request_service(
     uint8_t n = raw[10];
     FURI_LOG_D(TAG, "Request Service cmd, n=%u", n);
 
-    // Clamp: response is 11 + 2n bytes; tx buffer is FELICA_LISTENER_MAX_BUFFER_SIZE bytes (incl. 2-byte CRC)
-    const uint8_t n_max = (FELICA_LISTENER_MAX_BUFFER_SIZE - 2 - 11) / 2;
-    if(n > n_max) n = n_max;
+    if(n > FELICA_LISTENER_MAX_LIST_COUNT) n = FELICA_LISTENER_MAX_LIST_COUNT;
 
     const FelicaSystem* system = felica_listener_get_current_system(instance);
 
@@ -569,7 +571,8 @@ static FelicaError felica_listener_command_handler_request_system_code(
     UNUSED(generic_request);
     FURI_LOG_D(TAG, "Request System Code cmd");
 
-    uint32_t system_count = simple_array_get_count(instance->data->systems);
+    uint32_t system_count =
+        MIN(simple_array_get_count(instance->data->systems), FELICA_LISTENER_MAX_LIST_COUNT);
     size_t resp_size = sizeof(FelicaCommandHeaderRaw) + 1 + system_count * 2;
 
     uint8_t* resp_buf = malloc(resp_size);

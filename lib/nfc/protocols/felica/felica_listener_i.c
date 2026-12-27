@@ -645,7 +645,8 @@ static void felica_handler_write_reg_block(
     const FelicaBlockData* data_block) {
     UNUSED(block_number);
 
-    typedef struct {
+    // Packed: a 64-bit load faults if the data in the frame is not aligned to 4 bytes
+    typedef struct FURI_PACKED {
         uint32_t A;
         uint32_t B;
         uint64_t C;
