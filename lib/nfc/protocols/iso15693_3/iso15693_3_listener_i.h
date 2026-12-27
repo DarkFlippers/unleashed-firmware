@@ -32,6 +32,7 @@ typedef struct {
     bool selected;
     bool addressed;
     bool wait_for_eof;
+    uint8_t eofs_to_skip;
 } Iso15693_3ListenerSessionState;
 
 typedef Iso15693_3Error (*Iso15693_3ExtensionHandler)(void* context, va_list args);
