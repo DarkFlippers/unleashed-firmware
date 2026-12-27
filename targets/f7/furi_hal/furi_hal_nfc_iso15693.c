@@ -24,7 +24,7 @@
 // FURI_HAL_NFC_POLLER_FWT_COMP_FC. The listener one also waits out the 768 fc of silence that open
 // a SOF, iso15693_signal leaves them out
 #define FURI_HAL_NFC_ISO15693_POLLER_FWT_COMP_FC   (-1476)
-#define FURI_HAL_NFC_ISO15693_LISTENER_FDT_COMP_FC (1808)
+#define FURI_HAL_NFC_ISO15693_LISTENER_FDT_COMP_FC (2064)
 
 #define BITS_IN_BYTE (8U)
 
@@ -331,7 +331,7 @@ static FuriHalNfcError
     furi_hal_nfc_iso15693_listener_tx_transparent(const uint8_t* data, size_t data_size) {
     Iso15693Signal* signal = furi_hal_nfc_iso15693_listener->signal;
 
-    // Takes 4.5 us per byte, so it is done during the wait. Above 24 bytes the reply is still late
+    // Takes 4.5 us per byte, so it is done during the wait. Above 20 bytes the reply is still late
     iso15693_signal_encode(signal, Iso15693SignalDataRateHi, data, data_size);
     while(furi_hal_nfc_timer_block_tx_is_running()) {
     }
