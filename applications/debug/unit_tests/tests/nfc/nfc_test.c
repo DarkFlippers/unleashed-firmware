@@ -71,6 +71,7 @@ typedef struct {
     SlixRandomNumber random_number;
     SlixPassword password;
     SlixError error;
+    SlixError next_error; // Of the request after SET PASSWORD
 } NfcTestSlixPollerSetPasswordContext;
 
 typedef struct {
@@ -1419,6 +1420,9 @@ NfcCommand slix_poller_set_password_callback(NfcGenericEventEx event, void* cont
         } else if(slix_ctx->state == NfcTestSlixPollerSetPasswordStateSetPassword) {
             slix_ctx->error = slix_poller_set_password(
                 poller, SlixPasswordTypeRead, slix_ctx->password, slix_ctx->random_number);
+            // Addressed, so a card in the Quiet state would answer
+            slix_ctx->next_error =
+                slix_poller_get_nxp_system_info(poller, &poller->data->system_info);
             furi_thread_flags_set(slix_ctx->thread_id, NFC_TEST_FLAG_WORKER_DONE);
             command = NfcCommandStop;
         }
@@ -1472,10 +1476,14 @@ static void slix_set_password_test(const char* file_path, SlixPassword pass, boo
 
     if((slix_capabilities == SlixCapabilitiesAcceptAllPasswords) || (correct_pass)) {
         mu_assert(slix_poller_context.error == SlixErrorNone, "Failed to set password\r\n");
+        mu_assert(slix_poller_context.next_error == SlixErrorNone, "Next request failed\r\n");
     } else {
         mu_assert(
             slix_poller_context.error == SlixErrorTimeout,
             "Must have received SlixErrorTimeout\r\n");
+        mu_assert(
+            slix_poller_context.next_error == SlixErrorTimeout,
+            "Must be silent after a wrong password\r\n");
     }
 
     nfc_device_free(nfc_device);

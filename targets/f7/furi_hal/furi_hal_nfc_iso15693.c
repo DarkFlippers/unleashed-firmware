@@ -33,6 +33,7 @@
 typedef struct {
     Iso15693Signal* signal;
     Iso15693Parser* parser;
+    bool is_halted; // Target logic of the chip, for the field check
 } FuriHalNfcIso15693Listener;
 
 typedef struct {
@@ -311,8 +312,6 @@ static FuriHalNfcError furi_hal_nfc_iso15693_listener_init(const FuriHalSpiBusHa
 
     FuriHalNfcError error = furi_hal_nfc_iso15693_common_init(handle);
 
-    // Started in a field: the first look at it must not report a loss
-    st25r3916_direct_cmd(handle, ST25R3916_CMD_GOTO_SLEEP);
     furi_hal_nfc_transparent_mode_enter(handle);
 
     return error;
@@ -351,20 +350,30 @@ static void furi_hal_nfc_iso15693_parser_callback(Iso15693ParserEvent event, voi
     }
 }
 
-// Tells if the field was off since the last call. The chip has no interrupts in transparent mode,
-// but its target logic stays in HALT only as long as the field is on. HALT needs a field, so one
-// loss is reported twice: when the field goes off and when it is back.
-// With the start of the parser the receiver is deaf for ~0.25 ms. The parser must be stopped.
-static bool furi_hal_nfc_iso15693_listener_was_field_off(void) {
-    const FuriHalSpiBusHandle* handle = &furi_hal_spi_bus_handle_nfc;
-
-    furi_hal_nfc_transparent_mode_exit(handle);
-    const bool was_off = !st25r3916_check_reg(
+static bool furi_hal_nfc_iso15693_listener_is_halted(const FuriHalSpiBusHandle* handle) {
+    return st25r3916_check_reg(
         handle,
         ST25R3916_REG_PASSIVE_TARGET_STATUS,
         ST25R3916_REG_PASSIVE_TARGET_STATUS_pta_state_mask,
         ST25R3916_REG_PASSIVE_TARGET_STATUS_pta_st_halt);
-    st25r3916_direct_cmd(handle, ST25R3916_CMD_GOTO_SLEEP);
+}
+
+// Tells if the field went off since the last call. The chip has no interrupts in transparent mode,
+// but its target logic stays in HALT only as long as the field is on. HALT needs a field, so no
+// loss is reported before a call has reached it.
+// With the start of the parser the receiver is deaf for ~0.25 ms. The parser must be stopped.
+static bool furi_hal_nfc_iso15693_listener_was_field_off(void) {
+    const FuriHalSpiBusHandle* handle = &furi_hal_spi_bus_handle_nfc;
+    FuriHalNfcIso15693Listener* instance = furi_hal_nfc_iso15693_listener;
+
+    furi_hal_nfc_transparent_mode_exit(handle);
+    const bool was_halted = instance->is_halted;
+    instance->is_halted = furi_hal_nfc_iso15693_listener_is_halted(handle);
+    const bool was_off = was_halted && !instance->is_halted;
+    if(!instance->is_halted) {
+        st25r3916_direct_cmd(handle, ST25R3916_CMD_GOTO_SLEEP);
+        instance->is_halted = furi_hal_nfc_iso15693_listener_is_halted(handle);
+    }
     // In a field the receiver starts with 55 us of pulses, but the parser takes 140 us to start
     furi_hal_nfc_transparent_mode_enter(handle);
 
@@ -379,8 +388,10 @@ static FuriHalNfcEvent furi_hal_nfc_iso15693_wait_event(uint32_t timeout_ms) {
     furi_hal_nfc_timer_block_tx_stop();
 
     // The reader waits, so there is time. A quiet card that was slowly moved out of the field and
-    // back is found only here, as that may give no pulses
-    if(is_unanswered && furi_hal_nfc_iso15693_listener_was_field_off()) {
+    // back is found only here, as that may give no pulses. Until HALT is set no loss can be seen,
+    // so then every call tries, also after a reply
+    if((is_unanswered || !furi_hal_nfc_iso15693_listener->is_halted) &&
+       furi_hal_nfc_iso15693_listener_was_field_off()) {
         return FuriHalNfcEventFieldOff;
     }
 
