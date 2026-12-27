@@ -277,7 +277,7 @@ static uint8_t felica_listener_get_block_index(uint8_t number) {
     } else if(number >= FELICA_BLOCK_INDEX_WCNT && number <= FELICA_BLOCK_INDEX_STATE) {
         return number - 0x90 + 9 + FELICA_BLOCK_INDEX_REG + 1;
     } else if(number == FELICA_BLOCK_INDEX_CRC_CHECK) {
-        return number - 0x90 + 9 + FELICA_BLOCK_INDEX_REG + 2;
+        return FELICA_BLOCKS_TOTAL_COUNT - 1;
     }
 
     return number;
