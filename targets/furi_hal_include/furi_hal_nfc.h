@@ -478,7 +478,7 @@ uint32_t furi_hal_nfc_get_irq_timestamp(void);
  * Takes effect at the next activation, once the chip has finished anticollision, and is
  * removed again on sleep or idle, so the automatic collision resolution keeps checking parity
  * itself. Not applied when a WUPA woke the chip from HALT (Active*): there the chip goes deaf
- * after the first transparent TX until the field drops. Experimental.
+ * after the first transparent TX until the field drops.
  *
  * @param[in] enable true to keep the parity bits in the received data.
  */

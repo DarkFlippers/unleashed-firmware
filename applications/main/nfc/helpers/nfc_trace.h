@@ -20,7 +20,6 @@ extern "C" {
 typedef enum {
     NfcTraceModeOff,
     NfcTraceModeOn,
-    NfcTraceModeOnReaderParity, /**< Also keep the reader's parity bits (experimental) */
 
     NfcTraceModeNum,
 } NfcTraceMode;
@@ -40,11 +39,10 @@ typedef struct NfcTrace NfcTrace;
  * Loads the nfc_trace plugin and starts tracing the emulation of a device. Call before the
  * listener starts: the trace callback can only be set on an Nfc that is not running.
  *
- * @param raw_rx_parity also keep the reader's parity bits (ISO14443-3A only)
  * @return the trace, or NULL if PM3 cannot decode the protocol, the plugin did not load or the
  *         file could not be created
  */
-NfcTrace* nfc_trace_start(Nfc* nfc, const NfcDevice* device, bool raw_rx_parity);
+NfcTrace* nfc_trace_start(Nfc* nfc, const NfcDevice* device);
 
 /**
  * Stops tracing, closes the file (removed if nothing was saved) and unloads the plugin. Call

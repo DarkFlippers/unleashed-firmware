@@ -230,15 +230,13 @@ static NfcTracePm3Tech nfc_trace_writer_tech(NfcProtocol protocol) {
     return NfcTracePm3TechFelica;
 }
 
-static NfcTraceWriter*
-    nfc_trace_writer_alloc(Nfc* nfc, const NfcDevice* device, bool raw_rx_parity) {
+static NfcTraceWriter* nfc_trace_writer_alloc(Nfc* nfc, const NfcDevice* device) {
     furi_check(nfc);
     furi_check(device);
 
     const NfcProtocol protocol = nfc_device_get_protocol(device);
     const char* type = nfc_trace_pm3_type(protocol);
     if(!type) return NULL;
-    const NfcTracePm3Tech tech = nfc_trace_writer_tech(protocol);
 
     NfcTraceWriter* instance = malloc(sizeof(NfcTraceWriter));
     instance->nfc = nfc;
@@ -254,8 +252,10 @@ static NfcTraceWriter*
         return NULL;
     }
 
-    nfc_trace_pm3_init(&instance->pm3, tech);
-    instance->raw_rx_parity = raw_rx_parity && tech == NfcTracePm3TechIso14443a;
+    nfc_trace_pm3_init(&instance->pm3, nfc_trace_writer_tech(protocol));
+    // Crypto1 encrypts the parity too, and PM3 needs it to decode a nested login. Elsewhere the
+    // computed parity is the same, and the raw one leaves no room for long frames in the RX buffer
+    instance->raw_rx_parity = protocol == NfcProtocolMfClassic;
 
     size_t stream_size = NFC_TRACE_STREAM_SIZE_MIN;
     // ISO15693 frames are slow enough for the smallest queue, and the listener takes up to 35 KB
