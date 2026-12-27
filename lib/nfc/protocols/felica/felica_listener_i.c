@@ -318,7 +318,10 @@ static bool felica_block_is_readonly(const FelicaListener* instance, uint8_t blo
         ((block_number == FELICA_BLOCK_INDEX_ID) || (block_number == FELICA_BLOCK_INDEX_SER_C)) ||
         (block_number >= FELICA_BLOCK_INDEX_CKV && block_number <= FELICA_BLOCK_INDEX_CK)) {
         const FelicaData* data = instance->data;
-        readonly = FELICA_SYSTEM_BLOCK_RO_ACCESS(data);
+        // A locked card can still allow CK and CKV to be written with MAC_A
+        readonly = FELICA_SYSTEM_BLOCK_RO_ACCESS(data) &&
+                   (block_number < FELICA_BLOCK_INDEX_CKV ||
+                    !felica_get_mc_bit(instance, FELICA_MC_CKCKV_W_MAC_A, 0));
     } else if(
         (block_number == FELICA_BLOCK_INDEX_MAC) || (block_number == FELICA_BLOCK_INDEX_WCNT) ||
         (block_number == FELICA_BLOCK_INDEX_D_ID) ||
