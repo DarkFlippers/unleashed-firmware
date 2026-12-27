@@ -1,4 +1,5 @@
 #include "felica_listener_i.h"
+#include "felica_i.h"
 
 #include <nfc/helpers/felica_crc.h>
 
@@ -543,11 +544,12 @@ static bool felica_validate_write_block_list(
             return false;
         } else if((i == 1) && (item->block_number == FELICA_BLOCK_INDEX_MAC_A)) {
             uint8_t calculated_mac[8];
-            felica_calculate_mac_write(
+            felica_calculate_mac_write_block(
                 &instance->auth.des_context,
                 instance->auth.session_key.data,
                 instance->data->data.fs.rc.data,
                 data->blocks[1].data + 8,
+                items[0]->block_number,
                 data->blocks[0].data,
                 calculated_mac);
 
