@@ -12,11 +12,12 @@
 #define NFC_TRACE_FOLDER     EXT_PATH("nfc/.traces")
 #define NFC_TRACE_NAME_TRIES (10U)
 
-// Covers an SD write stall: ~600 frames, or ~150 when RAM is short. The larger one must leave a
-// block this big for the writer thread and the listener, allocated next: a failed malloc reboots
-#define NFC_TRACE_STREAM_SIZE       (16U * 1024U)
-#define NFC_TRACE_STREAM_SIZE_SMALL (4U * 1024U)
-#define NFC_TRACE_HEAP_RESERVE      (24U * 1024U)
+// Covers an SD write stall: ~150 to ~600 frames
+#define NFC_TRACE_STREAM_SIZE_MIN (4U * 1024U)
+#define NFC_TRACE_STREAM_SIZE_MAX (16U * 1024U)
+// For what is allocated later, as a failed malloc reboots: the writer thread and the listener take
+// ~20 KB, the MFC nonce log up to 7 KB, a remote screen (RPC) and leaving the emulation ~14 KB
+#define NFC_TRACE_HEAP_RESERVE    (42U * 1024U)
 
 #define NFC_TRACE_MAX_RECORD   (sizeof(NfcTraceRecord) + NFC_TRACE_RECORD_MAX_PAYLOAD)
 #define NFC_TRACE_OUT_SIZE     (1024U)
@@ -250,9 +251,13 @@ static NfcTraceWriter*
     nfc_trace_pm3_init(&instance->pm3, iso14443a);
     instance->raw_rx_parity = raw_rx_parity && iso14443a;
 
-    const bool roomy = memmgr_heap_get_max_free_block() >=
-                       NFC_TRACE_STREAM_SIZE + NFC_TRACE_HEAP_RESERVE;
-    const size_t stream_size = roomy ? NFC_TRACE_STREAM_SIZE : NFC_TRACE_STREAM_SIZE_SMALL;
+    size_t stream_size = NFC_TRACE_STREAM_SIZE_MIN;
+    // ISO15693 frames are slow enough for the smallest queue, and the listener takes up to 35 KB
+    if(!nfc_trace_protocol_is(protocol, NfcProtocolIso15693_3)) {
+        const size_t block = memmgr_heap_get_max_free_block();
+        const size_t spare = block > NFC_TRACE_HEAP_RESERVE ? block - NFC_TRACE_HEAP_RESERVE : 0;
+        stream_size = CLAMP(spare, NFC_TRACE_STREAM_SIZE_MAX, NFC_TRACE_STREAM_SIZE_MIN);
+    }
     instance->stream = furi_stream_buffer_alloc(stream_size, sizeof(NfcTraceRecord));
     instance->running = true;
     instance->thread = furi_thread_alloc_ex(
