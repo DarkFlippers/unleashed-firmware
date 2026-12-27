@@ -47,7 +47,7 @@ bool furi_hal_nfc_iso14443a_listener_is_raw_rx_parity(void) {
 // requested: lib/nfc's wish, any tech; active: RXE_PTA unmasked here and reported as an event
 static bool iso14443_3a_unanswered_rx_requested = false;
 static bool iso14443_3a_unanswered_rx_active = false;
-// Transparent mode latches no EOF: check the field at the next wait, after the trace's timestamp
+// Transparent mode latches no EOF: check the field at the next wait
 static bool iso14443_3a_transparent_tx_done = false;
 
 static void furi_hal_nfc_iso14443a_listener_apply_unanswered_rx(
@@ -393,8 +393,11 @@ FuriHalNfcError furi_hal_nfc_iso14443a_listener_tx_custom_parity(
     // Reconfigure gpio for Transparent mode
     furi_hal_spi_bus_handle_deinit(&furi_hal_spi_bus_handle_nfc);
 
-    // Send signal
+    // Send signal, with the stamp taken before pending IRQs run
+    FURI_CRITICAL_ENTER();
     iso14443_3a_signal_tx(iso14443_3a_signal, tx_data, tx_parity, tx_bits);
+    const uint32_t tx_end = DWT->CYCCNT;
+    FURI_CRITICAL_EXIT();
 
     // Exit transparent mode
     furi_hal_gpio_write(&gpio_spi_r_mosi, false);
@@ -403,6 +406,8 @@ FuriHalNfcError furi_hal_nfc_iso14443a_listener_tx_custom_parity(
     furi_hal_spi_bus_handle_init(&furi_hal_spi_bus_handle_nfc);
     st25r3916_direct_cmd(handle, ST25R3916_CMD_UNMASK_RECEIVE_DATA);
     iso14443_3a_transparent_tx_done = true;
+    // No TXE IRQ here. Set last: the IRQ line carries the received signal in transparent mode
+    furi_hal_nfc_set_irq_timestamp(tx_end);
 
     return FuriHalNfcErrorNone;
 }

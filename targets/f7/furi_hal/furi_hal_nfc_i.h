@@ -95,6 +95,13 @@ void furi_hal_nfc_event_set(FuriHalNfcEventInternalType event);
 void furi_hal_nfc_chip_setup(const FuriHalSpiBusHandle* handle);
 
 /**
+ * @brief Set the value of furi_hal_nfc_get_irq_timestamp() for a TX end without a chip IRQ.
+ *
+ * @param[in] timestamp DWT cycle counter value.
+ */
+void furi_hal_nfc_set_irq_timestamp(uint32_t timestamp);
+
+/**
  * @brief Initialise GPIO to generate an interrupt from the NFC hardware.
  */
 void furi_hal_nfc_init_gpio_isr(void);

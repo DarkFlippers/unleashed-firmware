@@ -466,6 +466,8 @@ FuriHalNfcError furi_hal_nfc_iso14443a_listener_set_col_res_data_ex(
  * read: this is the frame end after a lone RXE, RXE_PTA or TXE, but its start when RXS and the
  * frame end share a batch. Free of the worker thread's wake-up latency either way.
  *
+ * furi_hal_nfc_iso14443a_listener_tx_custom_parity() raises no TXE and stores its TX end here.
+ *
  * @returns DWT cycle counter value at the last rising edge of the NFC IRQ line.
  */
 uint32_t furi_hal_nfc_get_irq_timestamp(void);
