@@ -191,7 +191,7 @@ typedef struct {
  * NfcApp, and address extra scenes by index. Reordering either - or changing NfcApp's layout -
  * needs a bump too, since a stale .fal would otherwise dispatch the wrong scene silently.
  */
-#define NFC_PROTOCOL_SUPPORT_PLUGIN_API_VERSION 4
+#define NFC_PROTOCOL_SUPPORT_PLUGIN_API_VERSION 5
 
 /**
  * @brief Protocol support plugin interface.

@@ -173,6 +173,12 @@ static void nfc_trace_pm3_synth(
     synth->timestamp += duration + 1U;
 }
 
+size_t nfc_trace_record_frames(const NfcTraceRecord* record) {
+    if(record->type != NfcTraceRecordTypeActivated) return 1U;
+    // WUPA and ATQA, then four frames per cascade level
+    return (record->bits / 8U == 4U + 3U) ? 6U : 10U;
+}
+
 static size_t nfc_trace_pm3_activation(
     NfcTracePm3* ctx,
     const NfcTraceRecord* record,
