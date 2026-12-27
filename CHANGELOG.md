@@ -1,5 +1,5 @@
 ## Main changes
-- Current API: 88.42
+- Current API: 88.43
 - Apps: Build tag (**25dec2026p2**) - **Check out more Apps updates and fixes by following** [this link](https://github.com/xMasterX/all-the-plugins/commits/dev)
 - iButton: **Fix some RW1990.1 blanks never getting written: Write ID stayed on "Writing ID" when the blank reset mid-write** (by @mishamyte | PR #1314, #1325 | Fixes #1143)
 - Main Menu: **Add optional Snowfall holiday style plugin with falling snow, twinkling garland, tree, gifts and app icons** (Settings > Main Menu > Style) (by @ANTONiO-eagle | PR #1315)
@@ -19,6 +19,7 @@
 - SubGHz: **Free 8 KB of RAM when Bin RAW is switched off in Read (unless old signals are deleted automatically), vibrate when Bin RAW is on but there is no memory to capture** (by @mishamyte | PR #1352 | Fixes #1323)
 - SubGHz: **Fix a possible crash when leaving Frequency Analyzer right after saving a frequency** (by @jtpydk5gyh-alt | PR #1342)
 - NFC: **Answer readers up to 19 us sooner in emulation, by dropping a chip read on every NFC event whose result was never used** (by @mishamyte | PR #1356 | Fixes #1279)
+- NFC: **Fix wrong frame durations and reader frame times in emulation traces of ISO15693 cards** (by @mishamyte | PR #1420 | Fixes #1416)
 - HID: **Vibrate once when USB Keyboard & Mouse or Bluetooth Remote fails to send a report** (by @jtpydk5gyh-alt | PR #1344)
 - HID: **Fix keys and mouse buttons staying pressed after Push To Talk and BadUSB, Push To Talk showing the wrong mute state, and wrong Bluetooth HID Information** (by @mishamyte | PR #1360 | Fixes #1357)
 - NFC: **Fix supported card parsers missing when another file, such as `.DS_Store`, is in their folder** (by @mishamyte | PR #1360 | Fixes #1358)

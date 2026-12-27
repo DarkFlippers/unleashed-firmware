@@ -168,11 +168,17 @@ static void nfc_trace_tx(Nfc* instance, const BitBuffer* frame, bool parity, uin
 }
 
 // Sets trace_rx_start and trace_rx_end. RXS and the end shared one IRQ edge, stamped at RXS: the
-// end can only be now. Returns whether start and end come from separate IRQ edges
+// end can only be now. Returns whether both were measured
 static bool nfc_trace_rx_span(Nfc* instance, FuriHalNfcEvent event) {
+    if(instance->tech == NfcTechIso15693) {
+        furi_hal_nfc_iso15693_listener_get_rx_time(
+            &instance->trace_rx_start, &instance->trace_rx_end);
+        return true;
+    }
+
     const bool shared_edge = event & FuriHalNfcEventRxStart;
     instance->trace_rx_end = shared_edge ? DWT->CYCCNT : nfc_trace_time(instance);
-    // ISO15693 reports no RX start
+    // Texkom reports no RX start
     if(!instance->trace_rx_started) instance->trace_rx_start = instance->trace_rx_end;
     const bool timed = instance->trace_rx_started && !shared_edge;
     instance->trace_rx_started = false;
