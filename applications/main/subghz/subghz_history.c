@@ -179,8 +179,7 @@ static bool subghz_history_has_block_for(SubGhzHistory* instance, uint8_t type, 
     // possible is the send block's business and the popup's: a receiver that stops
     // receiving because a send might not fit is the wrong way round, and the block it
     // would be waiting for is one that dropping records cannot produce
-    block += slack + SUBGHZ_TX_BLOCK_OVERHEAD;
-    return memmgr_heap_get_max_free_block() >= block;
+    return subghz_txrx_tx_memory_available(block + slack);
 }
 
 static size_t subghz_history_reserve_for(uint8_t type) {
@@ -202,9 +201,13 @@ static void subghz_history_tx_block_widen(SubGhzHistory* instance, size_t need, 
     if((need > held) && subghz_txrx_tx_block_reserve(need) &&
        ((memmgr_get_free_heap() < SUBGHZ_HISTORY_RESERVE_ITEM) ||
         !subghz_history_has_block_for(instance, type, 0))) {
-        // With nothing held before, the next RX start does not try either: it measures less than
-        // this, and the next signal comes back here
-        subghz_txrx_tx_block_reserve(held);
+        if(held != 0) {
+            subghz_txrx_tx_block_reserve(held);
+        } else {
+            // The next RX start tries again without measuring, so only for the default
+            subghz_txrx_tx_block_drop();
+            subghz_txrx_tx_block_shrink(SUBGHZ_TX_MIN_FREE_BLOCK_DEFAULT);
+        }
     }
 }
 

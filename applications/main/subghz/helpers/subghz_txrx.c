@@ -30,7 +30,7 @@ static const struct {
     uint16_t block;
 } subghz_txrx_tx_block_table[] = {
     {SUBGHZ_PROTOCOL_NICE_FLOR_S_NAME, 15360}, // 3648 timings, an O-Code cert press
-    {SUBGHZ_PROTOCOL_BIN_RAW_NAME, 11008}, // 2560 timings and 512 bytes of data
+    {SUBGHZ_PROTOCOL_BIN_RAW_NAME, SUBGHZ_PROTOCOL_BIN_RAW_TX_BLOCK}, // 2560 timings and data
     {SUBGHZ_PROTOCOL_KEELOQ_NAME, 8192}, // 1872 timings, a counter mode resync pack
     {SUBGHZ_PROTOCOL_HORMANN_HSM_NAME, 8192}, // 1850 timings
     {SUBGHZ_PROTOCOL_CAME_TWEE_NAME, 6656}, // 1536 timings
@@ -61,12 +61,11 @@ void subghz_txrx_tx_block_drop(void) {
     subghz_txrx_tx_block_held = 0;
 }
 
-// A failed malloc ends in furi_check, so a block has to be known to fit first. The
-// largest free block is reported with the allocator header counted in, and a request
+// The largest free block is reported with the allocator header counted in, and a request
 // spends that header too, so the slack has to be what the header actually costs and
 // no more: asking for more than that fails to take back the very block just freed
-static bool subghz_txrx_tx_memory_available(size_t need) {
-    return memmgr_heap_get_max_free_block() >= need + SUBGHZ_TX_BLOCK_OVERHEAD;
+bool subghz_txrx_tx_memory_available(size_t need) {
+    return memmgr_heap_get_max_free_block() >= need + 8;
 }
 
 static bool subghz_txrx_tx_block_take(size_t need) {
@@ -524,8 +523,7 @@ SubGhzTxRxStartTxState subghz_txrx_tx_start(SubGhzTxRx* instance, FlipperFormat*
         }
 
         if(!fits) {
-            // Not an error line: "Delete old signals" can come through here once per signal
-            FURI_LOG_D(TAG, "Not enough free heap");
+            FURI_LOG_E(TAG, "Not enough free heap");
             ret = SubGhzTxRxStartTxStateErrorNoMemory;
         } else if(instance->transmitter) {
             if(subghz_transmitter_deserialize(instance->transmitter, flipper_format) ==

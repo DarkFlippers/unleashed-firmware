@@ -17,13 +17,12 @@ typedef struct SubGhzTxRx SubGhzTxRx;
 
 typedef void (*SubGhzTxRxNeedSaveCallback)(void* context);
 
-/** What one allocation costs on top of what it asks for: the allocator header, rounded up
- * to the alignment. The largest free block is reported with that header counted in, and a
- * request spends it out of the block it lands in, so a free block of exactly N bytes
- * cannot serve a request for N. It has to be this and not a byte more, or the block handed
- * back after a send reads as too small to take again - every size here is a multiple of
- * the alignment, so no rounding is left to do */
-#define SUBGHZ_TX_BLOCK_OVERHEAD 8
+/** Is there a free block for one allocation of this size. A failed malloc ends in furi_check, so
+ * it has to be known to fit first
+ *
+ * @param   need  size in bytes
+ */
+bool subghz_txrx_tx_memory_available(size_t need);
 
 /** Free block an encoder needs when the protocol is not one of the few that need more.
  * The largest of the rest is Power Smart at 1040 timings of 4 bytes,
@@ -39,7 +38,7 @@ size_t subghz_txrx_tx_block_need(const char* protocol);
 
 /** Hold a send block of this size, growing or shrinking what is already held. The history
  * calls this with the widest need among the signals it keeps, so every one of them stays
- * sendable without reserving for protocols that are not there
+ * sendable if there is room, without reserving for protocols that are not there
  *
  * @param   need  size in bytes, from subghz_txrx_tx_block_need()
  * @return  false when no such block exists, and the previous one is kept

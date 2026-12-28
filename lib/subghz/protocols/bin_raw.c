@@ -105,8 +105,8 @@ SUBGHZ_ASSERT_ENCODER_COMMON_LAYOUT(SubGhzProtocolEncoderBinRAW);
 _Static_assert(
     sizeof(SubGhzProtocolEncoderBinRAW) + BIN_RAW_UPLOAD_SIZE * sizeof(LevelDuration) +
             BIN_RAW_BUF_DATA_SIZE + 4 * BIN_RAW_BUF_OVERHEAD <=
-        11008,
-    "Update the BinRAW row in subghz_txrx.c");
+        SUBGHZ_PROTOCOL_BIN_RAW_TX_BLOCK,
+    "Raise it, and the RAW sizes in subghz_history.h if the text of a signal gets longer");
 
 const SubGhzProtocolDecoder subghz_protocol_bin_raw_decoder = {
     .alloc = subghz_protocol_decoder_bin_raw_alloc,
