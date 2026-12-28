@@ -583,6 +583,8 @@ static bool storage_ext_dir_read(
     SDFileInfo _fileinfo;
     file->internal_error_id = f_readdir(file_data, &_fileinfo);
     file->error_id = storage_ext_parse_error(file->internal_error_id);
+    // Must not look like the end of the directory
+    if(file->error_id != FSE_OK) return false;
 
     if(fileinfo != NULL) {
         fileinfo->size = _fileinfo.fsize;

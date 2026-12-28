@@ -4,7 +4,6 @@
 #include "storage.h"
 #include "storage_i.h" // IWYU pragma: keep
 #include "storage_message.h"
-#include <toolbox/stream/file_stream.h>
 #include <toolbox/dir_walk.h>
 #include "toolbox/path.h"
 
@@ -537,9 +536,10 @@ static FS_Error
 FS_Error storage_common_rename(Storage* storage, const char* old_path, const char* new_path) {
     furi_check(storage);
     FS_Error error;
+    FileInfo old_info, replaced_info;
 
     do {
-        if(!storage_common_exists(storage, old_path)) {
+        if(storage_common_stat(storage, old_path, &old_info) != FSE_OK) {
             error = FSE_INVALID_NAME;
             break;
         }
@@ -553,7 +553,7 @@ FS_Error storage_common_rename(Storage* storage, const char* old_path, const cha
             break;
         }
 
-        if(storage_dir_exists(storage, old_path)) {
+        if(file_info_is_dir(&old_info)) {
             // Cannot overwrite a file with a directory
             if(storage_file_exists(storage, new_path)) {
                 error = FSE_INVALID_NAME;
@@ -567,7 +567,16 @@ FS_Error storage_common_rename(Storage* storage, const char* old_path, const cha
             }
         }
 
-        if(storage_file_exists(storage, new_path)) {
+        if(storage_common_stat(storage, new_path, &replaced_info) == FSE_OK &&
+           !file_info_is_dir(&replaced_info)) {
+            // Callers may delete old_path after an error, so do not lose both. In bytes, not in
+            // clusters: may refuse a file that would just fit
+            uint64_t free_space = 0;
+            storage_common_fs_info(storage, new_path, NULL, &free_space);
+            if(old_info.size > SIZE_MAX || old_info.size > replaced_info.size + free_space) {
+                error = FSE_DENIED;
+                break;
+            }
             storage_common_remove(storage, new_path);
         }
 
@@ -581,6 +590,38 @@ FS_Error storage_common_rename(Storage* storage, const char* old_path, const cha
         }
     } while(false);
 
+    return error;
+}
+
+// Success must mean a complete copy: callers then delete the original
+static FS_Error storage_copy_file(Storage* storage, const char* old_path, const char* new_path) {
+    File* source = storage_file_alloc(storage);
+    File* destination = storage_file_alloc(storage);
+    FS_Error error = FSE_OK;
+
+    if(!storage_file_open(source, old_path, FSAM_READ, FSOM_OPEN_EXISTING)) {
+        error = storage_file_get_error(source);
+    } else if(!storage_file_open(destination, new_path, FSAM_WRITE, FSOM_CREATE_NEW)) {
+        error = storage_file_get_error(destination);
+    } else {
+        const uint64_t size = storage_file_size(source);
+        if(size > SIZE_MAX || !storage_file_copy_to_file(source, destination, size)) {
+            error = storage_file_get_error(source);
+            if(error == FSE_OK) error = storage_file_get_error(destination);
+            // A full card is not an error for the filesystem, it only writes less
+            if(error == FSE_OK) error = FSE_DENIED;
+        }
+        // The last data and the size are written on close
+        if(!storage_file_close(destination) && error == FSE_OK) {
+            error = storage_file_get_error(destination);
+        }
+        if(error != FSE_OK) {
+            storage_common_remove(storage, new_path);
+        }
+    }
+
+    storage_file_free(source);
+    storage_file_free(destination);
     return error;
 }
 
@@ -620,7 +661,7 @@ static FS_Error
                 if(file_info_is_dir(&fileinfo)) {
                     error = storage_common_mkdir(storage, furi_string_get_cstr(tmp_new_path));
                 } else {
-                    error = storage_common_copy(
+                    error = storage_copy_file(
                         storage,
                         furi_string_get_cstr(tmp_old_path),
                         furi_string_get_cstr(tmp_new_path));
@@ -651,22 +692,7 @@ FS_Error storage_common_copy(Storage* storage, const char* old_path, const char*
         if(file_info_is_dir(&fileinfo)) {
             error = storage_copy_recursive(storage, old_path, new_path);
         } else {
-            Stream* stream_from = file_stream_alloc(storage);
-            Stream* stream_to = file_stream_alloc(storage);
-
-            do {
-                if(!file_stream_open(stream_from, old_path, FSAM_READ, FSOM_OPEN_EXISTING)) break;
-                if(!file_stream_open(stream_to, new_path, FSAM_WRITE, FSOM_CREATE_NEW)) break;
-                stream_copy_full(stream_from, stream_to);
-            } while(false);
-
-            error = file_stream_get_error(stream_from);
-            if(error == FSE_OK) {
-                error = file_stream_get_error(stream_to);
-            }
-
-            stream_free(stream_from);
-            stream_free(stream_to);
+            error = storage_copy_file(storage, old_path, new_path);
         }
     }
 
@@ -684,7 +710,9 @@ static FS_Error
     tmp_new_path = furi_string_alloc();
 
     do {
-        if(!storage_simply_mkdir(storage, new_path)) break;
+        error = storage_common_mkdir(storage, new_path);
+        if(error == FSE_EXIST) error = FSE_OK;
+        if(error != FSE_OK) break;
 
         dir_walk_set_recursive(dir_walk, false);
         if(!dir_walk_open(dir_walk, old_path)) {
@@ -780,22 +808,7 @@ FS_Error storage_common_merge(Storage* storage, const char* old_path, const char
             } else {
                 new_path_tmp = new_path;
             }
-            Stream* stream_from = file_stream_alloc(storage);
-            Stream* stream_to = file_stream_alloc(storage);
-
-            do {
-                if(!file_stream_open(stream_from, old_path, FSAM_READ, FSOM_OPEN_EXISTING)) break;
-                if(!file_stream_open(stream_to, new_path_tmp, FSAM_WRITE, FSOM_CREATE_NEW)) break;
-                stream_copy_full(stream_from, stream_to);
-            } while(false);
-
-            error = file_stream_get_error(stream_from);
-            if(error == FSE_OK) {
-                error = file_stream_get_error(stream_to);
-            }
-
-            stream_free(stream_from);
-            stream_free(stream_to);
+            error = storage_copy_file(storage, old_path, new_path_tmp);
         }
     }
 

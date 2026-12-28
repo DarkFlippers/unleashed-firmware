@@ -119,6 +119,8 @@ bool archive_scene_rename_on_event(void* context, SceneManagerEvent event) {
             if(error == FSE_OK || error == FSE_EXIST) {
                 scene_manager_next_scene(archive->scene_manager, ArchiveAppSceneBrowser);
             } else {
+                // The stack view is empty now
+                view_dispatcher_switch_to_view(archive->view_dispatcher, ArchiveViewTextInput);
                 FuriString* dialog_msg;
                 dialog_msg = furi_string_alloc();
                 furi_string_cat_printf(dialog_msg, "Cannot rename\nCode: %d", error);
