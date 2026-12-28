@@ -1,5 +1,5 @@
 entry,status,name,type,params
-Version,+,88.43,,
+Version,+,88.44,,
 Header,+,applications/drivers/subghz/cc1101_ext/cc1101_ext_interconnect.h,,
 Header,+,applications/services/applications.h,,
 Header,+,applications/services/bt/bt_service/bt.h,,
@@ -253,6 +253,7 @@ Header,+,lib/subghz/protocols/raw.h,,
 Header,+,lib/subghz/receiver.h,,
 Header,+,lib/subghz/registry.h,,
 Header,+,lib/subghz/subghz_file_encoder_worker.h,,
+Header,+,lib/subghz/subghz_ignore_list.h,,
 Header,+,lib/subghz/subghz_protocol_registry.h,,
 Header,+,lib/subghz/subghz_setting.h,,
 Header,+,lib/subghz/subghz_tx_rx_worker.h,,
@@ -3840,6 +3841,11 @@ Function,+,subghz_file_encoder_worker_get_text_progress,void,"SubGhzFileEncoderW
 Function,+,subghz_file_encoder_worker_is_running,_Bool,SubGhzFileEncoderWorker*
 Function,+,subghz_file_encoder_worker_start,_Bool,"SubGhzFileEncoderWorker*, const char*, const char*"
 Function,+,subghz_file_encoder_worker_stop,void,SubGhzFileEncoderWorker*
+Function,+,subghz_ignore_list_alloc,SubGhzIgnoreList*,
+Function,+,subghz_ignore_list_free,void,SubGhzIgnoreList*
+Function,+,subghz_ignore_list_get,_Bool,"const SubGhzIgnoreList*, const SubGhzProtocol*"
+Function,+,subghz_ignore_list_is_empty,_Bool,const SubGhzIgnoreList*
+Function,+,subghz_ignore_list_set,void,"SubGhzIgnoreList*, const SubGhzProtocol*, _Bool"
 Function,+,subghz_keystore_alloc,SubGhzKeystore*,
 Function,+,subghz_keystore_free,void,SubGhzKeystore*
 Function,+,subghz_keystore_get_data,SubGhzKeyArray_t*,SubGhzKeystore*

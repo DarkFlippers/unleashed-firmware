@@ -28,6 +28,7 @@
 #include <lib/subghz/subghz_setting.h>
 #include <lib/subghz/receiver.h>
 #include <lib/subghz/transmitter.h>
+#include <lib/subghz/subghz_ignore_list.h>
 
 #include "subghz_history.h"
 #include "subghz_last_settings.h"
@@ -85,7 +86,7 @@ struct SubGhz {
     SubGhzLastSettings* last_settings;
 
     SubGhzProtocolFlag filter;
-    SubGhzProtocolFlag ignore_filter;
+    SubGhzIgnoreList* ignore_list;
     FuriString* error_str;
     SubGhzLock lock;
 
@@ -102,7 +103,7 @@ struct SubGhz {
     // the LED ends up saying the opposite of the bar. Decided once, read everywhere
     bool history_full;
 
-    // Feature plugins, mapped on demand: the analyzer and the settings scenes while their scene
+    // Feature plugins, mapped on demand: the analyzer and the scene plugins while their scene
     // is current, Add Manually until the start scene is reached again. The resolver they share is
     // refcounted rather than owned by whichever loaded first.
     CompositeApiResolver* api_resolver;
@@ -119,18 +120,22 @@ struct SubGhz {
     uint8_t tx_power;
     void* rpc_ctx;
 
-    // Kept at the end: the Add Manually and Frequency Analyzer plugins are loaded from the
-    // SD card and read this struct, and fields added here leave every offset they know alone
+    // The feature plugins are loaded from the SD card and read this struct. A field added here or
+    // in a hole moves nothing, any other change needs a new SUBGHZ_FEATURE_PLUGIN_API_VERSION
 
     // The read list is written from two threads: by the radio worker, in the receive
     // callback, and by the GUI. This serialises them, and idx_menu_chosen with the list it
     // indexes. Never hold it across anything that stops RX: stopping joins the worker
     // thread, and that thread may be waiting for this very mutex
     FuriMutex* history_mutex;
-    // Set once Info has the signal at idx_menu_chosen open, until the list is shown again.
-    // Send and Save act on that signal, so while this is set it is never dropped to make
-    // room, and idx_menu_chosen follows it instead of following the list's cursor
+    // Set when Read opens Info, Config or the ignore list at the signal idx_menu_chosen, until
+    // Read shows its signals again or the start menu drops them. Send, Save and the question
+    // about ignoring act on that one, so while this is set it is never dropped to make room, and
+    // idx_menu_chosen follows it instead of following the list's cursor
     bool history_item_open;
+    // The last save by the ignore list plugin failed: do not add the file to the list in memory,
+    // and save again
+    bool ignore_list_unsaved;
     WheelInput* wheel_input;
     SubGhzViewReceiverInfo* subghz_receiver_info;
 };

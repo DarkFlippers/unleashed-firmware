@@ -159,4 +159,6 @@ after that on web updater page - press `Connect` button
 
 - ## [How To: Configure Sub-GHz Remote App](https://github.com/DarkFlippers/unleashed-firmware/blob/dev/documentation/SubGHzRemotePlugin.md)
 
+- ## [How To: Hide protocols in Sub-GHz Read (Ignore List)](https://github.com/DarkFlippers/unleashed-firmware/blob/dev/documentation/SubGHzIgnoreList.md)
+
 - ## [How To: Use Sub-GHz Signal Settings (counter and button editor)](https://github.com/DarkFlippers/unleashed-firmware/blob/dev/documentation/SubGHzSignalSettings.md)

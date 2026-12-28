@@ -87,6 +87,7 @@ typedef enum {
     SubGhzViewIdNumberInput, // Registered by the Add Manually plugin, not by the app
     SubGhzViewIdWheelInput,
     SubGhzViewIdReceiverInfo,
+    SubGhzViewIdIgnoreList, // Registered by the ignore list plugin, not by the app
 
 } SubGhzViewId;
 

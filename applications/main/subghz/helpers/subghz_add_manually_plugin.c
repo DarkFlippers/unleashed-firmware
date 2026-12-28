@@ -11,8 +11,7 @@ void subghz_add_manually_scene_on_enter(SubGhz* subghz, SubGhzAddManuallyScene s
             subghz,
             &subghz->add_manually_plugin_manager,
             SUBGHZ_ADD_MANUALLY_PLUGIN_APP_ID,
-            SUBGHZ_ADD_MANUALLY_PLUGIN_PATH,
-            "Add Manually is\nmissing or\noutdated. Update\nresources.");
+            SUBGHZ_ADD_MANUALLY_PLUGIN_PATH);
         if(!subghz->add_manually_plugin) {
             return;
         }
@@ -26,7 +25,7 @@ bool subghz_add_manually_scene_on_event(
     SubGhzAddManuallyScene scene,
     SceneManagerEvent event) {
     if(!subghz->add_manually_plugin) {
-        return subghz_feature_plugin_handle_missing(subghz, event);
+        return subghz_feature_plugin_handle_exit(subghz, event);
     }
 
     return subghz->add_manually_plugin->scene[scene].on_event(subghz, event);

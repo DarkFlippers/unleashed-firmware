@@ -9,6 +9,10 @@
 
 #include "helpers/subghz_txrx.h"
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 /** Hard cap on entries, and the reason it is this exact number. m-lib grows its array by
  * MAX(8, n) * 2, so the steps are 16, 32, 64, 128, 256, and realloc here copies, leaving
  * the old and the new array live at once. The step to 256 would ask for 10k on top of a
@@ -126,13 +130,13 @@ uint16_t subghz_history_get_item(SubGhzHistory* instance);
  */
 uint8_t subghz_history_get_type_protocol(SubGhzHistory* instance, uint16_t idx);
 
-/** Get name protocol to history[idx]
- * 
+/** Get the protocol of history[idx]. Must not allocate, see subghz_feature_plugin_load()
+ *
  * @param instance  - SubGhzHistory instance
- * @param idx       - record index  
- * @return name      - const char* name protocol  
+ * @param idx       - record index
+ * @return protocol
  */
-const char* subghz_history_get_protocol_name(SubGhzHistory* instance, uint16_t idx);
+const SubGhzProtocol* subghz_history_get_protocol(SubGhzHistory* instance, uint16_t idx);
 
 /** Get datetime from history[idx]
  * 
@@ -207,3 +211,7 @@ bool subghz_history_add_to_history(
  * @return SubGhzProtocolCommonLoad*
  */
 FlipperFormat* subghz_history_get_raw_data(SubGhzHistory* instance, uint16_t idx);
+
+#ifdef __cplusplus
+}
+#endif

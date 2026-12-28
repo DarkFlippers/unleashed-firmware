@@ -34,7 +34,7 @@ static bool subghz_scene_receiver_info_update_parser(
     if((subghz->idx_menu_chosen < total) &&
        subghz_txrx_load_decoder_by_name_protocol(
            subghz->txrx,
-           subghz_history_get_protocol_name(subghz->history, subghz->idx_menu_chosen))) {
+           subghz_history_get_protocol(subghz->history, subghz->idx_menu_chosen)->name)) {
         // we are trying to deserialize without checking for errors, since it is assumed that we just received this chignal
         subghz_protocol_decoder_base_deserialize(
             subghz_txrx_get_decoder(subghz->txrx),
@@ -120,12 +120,6 @@ void subghz_scene_receiver_info_on_enter(void* context) {
     SubGhz* subghz = context;
 
     subghz_custom_btns_reset();
-
-    // The signal at idx_menu_chosen is open from here until the list is shown again. The
-    // receiver scene has set this already; the Decode RAW list has not
-    furi_mutex_acquire(subghz->history_mutex, FuriWaitForever);
-    subghz->history_item_open = true;
-    furi_mutex_release(subghz->history_mutex);
 
     subghz_view_receiver_info_set_callback(
         subghz->subghz_receiver_info, subghz_scene_receiver_info_callback, subghz);

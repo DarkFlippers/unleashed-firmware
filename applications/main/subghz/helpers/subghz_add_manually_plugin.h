@@ -46,7 +46,7 @@ typedef struct {
  * by the loader; @p scene is passed second because the shims compile smaller that way. */
 void subghz_add_manually_scene_on_enter(SubGhz* subghz, SubGhzAddManuallyScene scene);
 
-/** Hand an event to @p scene, or turn a failed load into the error screen. */
+/** Hand an event to @p scene, or go back a scene if the plugin did not load. */
 bool subghz_add_manually_scene_on_event(
     SubGhz* subghz,
     SubGhzAddManuallyScene scene,

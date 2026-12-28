@@ -45,12 +45,12 @@ size_t subghz_txrx_tx_block_need(const char* protocol) {
 // An encoder wants its upload buffer in one piece, and a heap the history has cut into
 // small pieces has none to give. So one block is held, sized to the widest protocol the
 // history actually holds - a KeeLoq only session does not pay for Nice FloR-S - and handed
-// back at send time, the only moment it is needed
+// back at send time, or lent to a feature plugin while nothing is sent
 static void* subghz_txrx_tx_block = NULL;
 static size_t subghz_txrx_tx_block_held = 0;
 static size_t subghz_txrx_tx_block_wanted = 0;
 
-static void subghz_txrx_tx_block_drop(void) {
+void subghz_txrx_tx_block_drop(void) {
     free(subghz_txrx_tx_block);
     subghz_txrx_tx_block = NULL;
     subghz_txrx_tx_block_held = 0;
@@ -66,6 +66,10 @@ static bool subghz_txrx_tx_block_take(size_t need) {
     subghz_txrx_tx_block = malloc(need);
     subghz_txrx_tx_block_held = need;
     return true;
+}
+
+void subghz_txrx_tx_block_take_back(void) {
+    subghz_txrx_tx_block_take(subghz_txrx_tx_block_wanted);
 }
 
 size_t subghz_txrx_tx_block_size(void) {
@@ -551,7 +555,7 @@ SubGhzTxRxStartTxState subghz_txrx_tx_start(SubGhzTxRx* instance, FlipperFormat*
             if(instance->txrx_state != SubGhzTxRxStateIDLE) {
                 subghz_txrx_idle(instance);
             }
-            subghz_txrx_tx_block_take(subghz_txrx_tx_block_wanted);
+            subghz_txrx_tx_block_take_back();
         }
 
     } while(false);
@@ -562,9 +566,9 @@ SubGhzTxRxStartTxState subghz_txrx_tx_start(SubGhzTxRx* instance, FlipperFormat*
 void subghz_txrx_rx_start(SubGhzTxRx* instance) {
     furi_assert(instance);
     subghz_txrx_stop(instance);
-    // A send that ended on a tight heap can leave the block untaken. Everything it used is
-    // back by now, so this is the moment to try again rather than go without it all session
-    subghz_txrx_tx_block_take(subghz_txrx_tx_block_wanted);
+    // A send or a plugin that ended on a tight heap can leave the block untaken. Everything it used
+    // is back by now, so this is the moment to try again rather than go without it all session
+    subghz_txrx_tx_block_take_back();
     uint8_t* preset_data = subghz_setting_get_preset_data_by_name(
         subghz_txrx_get_setting(instance), furi_string_get_cstr(instance->preset->name));
     if(preset_data == NULL) {
@@ -593,7 +597,7 @@ static void subghz_txrx_tx_stop(SubGhzTxRx* instance) {
     subghz_transmitter_stop(instance->transmitter);
     subghz_transmitter_free(instance->transmitter);
     instance->transmitter = NULL;
-    subghz_txrx_tx_block_take(subghz_txrx_tx_block_wanted);
+    subghz_txrx_tx_block_take_back();
 
     //if protocol dynamic then we save the last upload
     //but only when we transmitted our own fff_data (bound to file_path)

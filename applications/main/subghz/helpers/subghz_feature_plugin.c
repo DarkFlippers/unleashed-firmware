@@ -27,30 +27,24 @@ static void subghz_feature_plugin_resolver_release(SubGhz* subghz) {
     }
 }
 
-static void subghz_feature_plugin_report_missing(SubGhz* subghz, const char* message) {
-    furi_string_set(subghz->error_str, message);
-
-    // Off the loading view before anything else: it swallows every key, Back included, so leaving
-    // it up would cost the user the app if the event below went unhandled.
-    view_dispatcher_switch_to_view(subghz->view_dispatcher, SubGhzViewIdWidget);
-    // Deferred, because switching scenes inside on_enter would run the entering scene's own
-    // on_exit first.
-    view_dispatcher_send_custom_event(
-        subghz->view_dispatcher, SubGhzCustomEventSceneFeaturePluginMissing);
-}
-
 const void* subghz_feature_plugin_load(
     SubGhz* subghz,
     PluginManager** manager,
     const char* app_id,
-    const char* path,
-    const char* missing_message) {
+    const char* path) {
     furi_assert(!*manager);
 
+    // First, so that no new signal takes the heap the plugin needs
+    subghz_txrx_stop(subghz->txrx);
+
     // Mapping is an SD read, and the scene being entered has already reset the menu drawn behind
-    // it. The loading view also swallows what is pressed at it, so a Back cannot pop the scene the
-    // failure is about to be reported to.
+    // it. The loading view also swallows what is pressed at it, so a Back cannot leave the scene
+    // before the exit event below does.
     view_dispatcher_show_loading(subghz->view_dispatcher);
+
+    // On top of Read the heap is full of signals, and the send block makes room for the plugin.
+    // Only now, because the loading view stays allocated and must not land in that room
+    subghz_txrx_tx_block_drop();
 
     *manager = plugin_manager_alloc(
         app_id, SUBGHZ_FEATURE_PLUGIN_API_VERSION, subghz_feature_plugin_resolver_acquire(subghz));
@@ -63,7 +57,16 @@ const void* subghz_feature_plugin_load(
     FURI_LOG_E(TAG, "Failed to load %s (error %d)", path, error);
     // Leave nothing half-built behind, so failure and success are the same contract.
     subghz_feature_plugin_unload(subghz, manager);
-    subghz_feature_plugin_report_missing(subghz, missing_message);
+
+    // Off the loading view first: it swallows every key, Back included.
+    view_dispatcher_switch_to_view(subghz->view_dispatcher, SubGhzViewIdWidget);
+    // Not the ShowError scene: its Back goes to the start scene, and from Read that would drop
+    // every signal in the list
+    dialog_message_show_storage_error(
+        subghz->dialogs, "Can't load plugin.\nNo SD card,\nlow memory or\nold resources.");
+    // Deferred, because going back inside on_enter would run the entering scene's own on_exit
+    // first.
+    view_dispatcher_send_custom_event(subghz->view_dispatcher, SubGhzCustomEventSceneExit);
     return NULL;
 }
 
@@ -74,14 +77,13 @@ void subghz_feature_plugin_unload(SubGhz* subghz, PluginManager** manager) {
     plugin_manager_free(*manager);
     *manager = NULL;
     subghz_feature_plugin_resolver_release(subghz);
+    subghz_txrx_tx_block_take_back();
 }
 
-bool subghz_feature_plugin_handle_missing(SubGhz* subghz, SceneManagerEvent event) {
-    if(event.type != SceneManagerEventTypeCustom ||
-       event.event != SubGhzCustomEventSceneFeaturePluginMissing) {
+bool subghz_feature_plugin_handle_exit(SubGhz* subghz, SceneManagerEvent event) {
+    if(event.type != SceneManagerEventTypeCustom || event.event != SubGhzCustomEventSceneExit) {
         return false;
     }
-
-    scene_manager_next_scene(subghz->scene_manager, SubGhzSceneShowError);
+    scene_manager_previous_scene(subghz->scene_manager);
     return true;
 }

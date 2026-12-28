@@ -46,6 +46,13 @@ size_t subghz_txrx_tx_block_need(const char* protocol);
  */
 bool subghz_txrx_tx_block_reserve(size_t need);
 
+/** Give the send block back to the heap, for something that needs the room while nothing is
+ * sent or received */
+void subghz_txrx_tx_block_drop(void);
+
+/** Hold the send block again, if it still fits */
+void subghz_txrx_tx_block_take_back(void);
+
 /** Size of the send block currently held, 0 when none is
  *
  * @return  size in bytes
