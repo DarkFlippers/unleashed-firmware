@@ -33,8 +33,8 @@ static void subghz_feature_plugin_report_missing(SubGhz* subghz, const char* mes
     // Off the loading view before anything else: it swallows every key, Back included, so leaving
     // it up would cost the user the app if the event below went unhandled.
     view_dispatcher_switch_to_view(subghz->view_dispatcher, SubGhzViewIdWidget);
-    // Deferred, because switching scenes inside on_enter would run the entering scene's own
-    // on_exit first.
+    // Deferred, because going back inside on_enter would run the entering scene's own on_exit
+    // first.
     view_dispatcher_send_custom_event(
         subghz->view_dispatcher, SubGhzCustomEventSceneFeaturePluginMissing);
 }
@@ -82,6 +82,9 @@ bool subghz_feature_plugin_handle_missing(SubGhz* subghz, SceneManagerEvent even
         return false;
     }
 
-    scene_manager_next_scene(subghz->scene_manager, SubGhzSceneShowError);
+    // Not the ShowError scene: its Back goes to the start scene, and from Read that would drop
+    // every signal in the list
+    dialog_message_show_storage_error(subghz->dialogs, furi_string_get_cstr(subghz->error_str));
+    scene_manager_previous_scene(subghz->scene_manager);
     return true;
 }

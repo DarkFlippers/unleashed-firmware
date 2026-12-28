@@ -83,3 +83,12 @@ App(
     requires=["subghz"],
     sources=["plugins/radio_settings/*.c"],
 )
+
+App(
+    appid="subghz_ignore_list",
+    apptype=FlipperAppType.PLUGIN,
+    targets=["f7"],
+    entry_point="subghz_ignore_list_ep",
+    requires=["subghz"],
+    sources=["plugins/ignore_list/*.c"],
+)

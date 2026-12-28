@@ -1,0 +1,65 @@
+/**
+ * @file subghz_ignore_list.h
+ * @brief The user's list of protocols that Read does not show
+ *
+ * Nothing applies the list on its own: an app has to ask for it. An app that waits for one
+ * protocol would break if the user ignores that protocol in Read.
+ */
+#pragma once
+
+#include "registry.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/** One protocol name per line. Names this firmware does not know are allowed */
+#define SUBGHZ_IGNORE_LIST_PATH EXT_PATH("subghz/assets/ignored_protocols.txt")
+
+typedef struct SubGhzIgnoreList SubGhzIgnoreList;
+
+/** Allocate the list and fill it from the file on the SD card
+ *
+ * No file means an empty list.
+ *
+ * @return     SubGhzIgnoreList* instance
+ */
+SubGhzIgnoreList* subghz_ignore_list_alloc(void);
+
+/** Free the list. Does not save it
+ *
+ * @param      instance  SubGhzIgnoreList* instance
+ */
+void subghz_ignore_list_free(SubGhzIgnoreList* instance);
+
+/** Is this protocol on the list?
+ *
+ * Safe to call from the receiver callback while another thread changes the list.
+ *
+ * @param      instance  SubGhzIgnoreList* instance
+ * @param      protocol  protocol from subghz_protocol_registry, any other is never on the list
+ * @return     true if it is
+ */
+bool subghz_ignore_list_get(const SubGhzIgnoreList* instance, const SubGhzProtocol* protocol);
+
+/** Put a protocol on the list or take it off, in memory only
+ *
+ * @param      instance  SubGhzIgnoreList* instance
+ * @param      protocol  protocol from subghz_protocol_registry
+ * @param      ignored   true to put it on the list
+ */
+void subghz_ignore_list_set(
+    SubGhzIgnoreList* instance,
+    const SubGhzProtocol* protocol,
+    bool ignored);
+
+/** Is the list empty?
+ *
+ * @param      instance  SubGhzIgnoreList* instance
+ * @return     true if no protocol is on it
+ */
+bool subghz_ignore_list_is_empty(const SubGhzIgnoreList* instance);
+
+#ifdef __cplusplus
+}
+#endif

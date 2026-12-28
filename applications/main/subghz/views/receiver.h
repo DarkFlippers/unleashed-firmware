@@ -36,6 +36,12 @@ void subghz_view_receiver_add_data_statusbar(
     bool bin_raw_enabled,
     bool delete_old_enabled);
 
+/** Name an ignored protocol in the status bar for a moment
+ *
+ * @param      name  has to outlive the message, only the pointer is kept
+ */
+void subghz_view_receiver_show_ignored(SubGhzViewReceiver* subghz_receiver, const char* name);
+
 void subghz_view_receiver_set_radio_device_type(
     SubGhzViewReceiver* subghz_receiver,
     SubGhzRadioDeviceType device_type);

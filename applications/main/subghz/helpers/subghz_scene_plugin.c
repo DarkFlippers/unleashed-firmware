@@ -16,6 +16,12 @@ static void subghz_scene_plugin_enter_stub(void* context, uint32_t index) {
 static PluginManager** subghz_scene_plugin_deferred_unload = NULL;
 
 static void subghz_scene_plugin_on_enter(SubGhz* subghz, const char* name) {
+    // The ignore list opens on top of Read, with the heap full of signals. The send block is what
+    // is left there for the plugin, and RX has to stop so that no signal takes it first. Read
+    // starts RX again when it is back, and that takes the block again
+    subghz_txrx_stop(subghz->txrx);
+    subghz_txrx_tx_block_drop();
+
     char path[sizeof(SUBGHZ_FEATURE_PLUGIN_DIR) + 32];
     snprintf(path, sizeof(path), SUBGHZ_FEATURE_PLUGIN_DIR "subghz_%s.fal", name);
 
@@ -90,3 +96,4 @@ static void subghz_scene_plugin_on_exit(void* context) {
 
 SUBGHZ_SCENE_PLUGIN(signal_settings)
 SUBGHZ_SCENE_PLUGIN(radio_settings)
+SUBGHZ_SCENE_PLUGIN(ignore_list)

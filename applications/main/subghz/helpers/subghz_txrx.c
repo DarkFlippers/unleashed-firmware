@@ -50,7 +50,7 @@ static void* subghz_txrx_tx_block = NULL;
 static size_t subghz_txrx_tx_block_held = 0;
 static size_t subghz_txrx_tx_block_wanted = 0;
 
-static void subghz_txrx_tx_block_drop(void) {
+void subghz_txrx_tx_block_drop(void) {
     free(subghz_txrx_tx_block);
     subghz_txrx_tx_block = NULL;
     subghz_txrx_tx_block_held = 0;

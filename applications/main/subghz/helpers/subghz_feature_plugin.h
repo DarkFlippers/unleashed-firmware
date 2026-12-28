@@ -23,7 +23,7 @@ extern "C" {
  * the signature of an exported symbol - the API hash covers the name only, so a changed signature
  * still resolves and then miscalls. Dropping an export needs no bump; that one fails to resolve.
  */
-#define SUBGHZ_FEATURE_PLUGIN_API_VERSION 7
+#define SUBGHZ_FEATURE_PLUGIN_API_VERSION 8
 
 /** Where the feature plugins live - fbt's default folder for this app's plugins, shared with the
  * radio device drivers, whose registry only loads radio_device_*.fal and skips the rest. */
@@ -49,7 +49,7 @@ const void* subghz_feature_plugin_load(
 /** Unmap a feature plugin. A no-op if nothing is mapped. */
 void subghz_feature_plugin_unload(SubGhz* subghz, PluginManager** manager);
 
-/** Turn a failed load into the error screen. True if it consumed the event. */
+/** Show why a load failed, then go back a scene. True if it consumed the event. */
 bool subghz_feature_plugin_handle_missing(SubGhz* subghz, SceneManagerEvent event);
 
 #ifdef __cplusplus

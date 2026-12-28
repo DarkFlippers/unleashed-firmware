@@ -102,7 +102,7 @@ Before getting started:
 > - FAAC SLH, BFT Mitto / Somfy Telis / Nice Flor S / CAME Atomo, etc. manual creation with programming new remote into receiver (use button 0xF for BFT Mitto, 0x8 (Prog) on Somfy Telis, (right arrow button for other protocols))  
 > - Debug mode counter increase settings (+1 → +5, +10, default: +1)
 > - Debug PIN output settings for protocol development
-> - Ignore options - Alarms: Hollarm, GangQi | ReversRB2: Revers RB-2(M) protocol | Sensors: Magellan, Honeywell Sec, Honeywell WDB (doorbells), Legrand (doorbells), Doorbell32 (doorbells), KeyFinder, KeyFinder2 (key finder fobs), Feron (RGB lights) | NiceFlorS: Nice Flor-S protocol
+> - [Ignore List](/documentation/SubGHzIgnoreList.md) - hide any protocol in Read
 > </details>
 
 > <details>
@@ -278,6 +278,7 @@ Enhance your Flipper Zero with apps and plugins created by the community:
 - [Full list of supported protocols and their frequencies/modulations (to use in Read mode)](/documentation/SubGHzSupportedSystems.md)  
 - [How to use Flipper as rolling code remote (Doorhan, Nice FlorS, BFT Mitto, Somfy Telis, Aprimatic, AN-Motors, etc..)](/documentation/SubGHzRemoteProg.md)  
 - [Experimental rolling code counter modes (avoid desync)](/documentation/SubGHzCounterMode.md)  
+- [How to hide protocols in Read (Ignore List)](/documentation/SubGHzIgnoreList.md)  
 - External Radio: [How to connect CC1101 module](https://github.com/quen0n/flipperzero-ext-cc1101)  
 - Transmission is blocked? [How to extend Sub-GHz frequency range](/documentation/DangerousSettings.md)
 - [How to add extra Sub-GHz frequencies](/documentation/SubGHzSettings.md)

@@ -28,6 +28,7 @@
 #include <lib/subghz/subghz_setting.h>
 #include <lib/subghz/receiver.h>
 #include <lib/subghz/transmitter.h>
+#include <lib/subghz/subghz_ignore_list.h>
 
 #include "subghz_history.h"
 #include "subghz_last_settings.h"
@@ -85,7 +86,7 @@ struct SubGhz {
     SubGhzLastSettings* last_settings;
 
     SubGhzProtocolFlag filter;
-    SubGhzProtocolFlag ignore_filter;
+    SubGhzIgnoreList* ignore_list;
     FuriString* error_str;
     SubGhzLock lock;
 

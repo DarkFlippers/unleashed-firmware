@@ -6,6 +6,7 @@
 #include <lib/subghz/subghz_keystore.h>
 #include <lib/subghz/subghz_keystore_i.h>
 #include <lib/subghz/subghz_file_encoder_worker.h>
+#include <lib/subghz/subghz_ignore_list.h>
 #include <lib/subghz/blocks/generic_i.h>
 #include <lib/subghz/protocols/protocol_items.h>
 #include <flipper_format/flipper_format_i.h>
@@ -1220,6 +1221,35 @@ MU_TEST(subghz_device_begin_internal_test) {
     mu_assert(subghz_devices_begin(device), "Internal radio begin() failed");
 }
 
+// In memory only: the file is the user's own
+MU_TEST(subghz_ignore_list_test) {
+    SubGhzIgnoreList* list = subghz_ignore_list_alloc();
+    const size_t count = subghz_protocol_registry_count(&subghz_protocol_registry);
+
+    for(size_t i = 0; i < count; i++) {
+        subghz_ignore_list_set(list, subghz_protocol_registry.items[i], false);
+    }
+    mu_check(subghz_ignore_list_is_empty(list));
+
+    // Each one alone, so that none of them marks another
+    for(size_t i = 0; i < count; i++) {
+        subghz_ignore_list_set(list, subghz_protocol_registry.items[i], true);
+        for(size_t j = 0; j < count; j++) {
+            mu_assert_int_eq(
+                i == j, subghz_ignore_list_get(list, subghz_protocol_registry.items[j]));
+        }
+        mu_check(!subghz_ignore_list_is_empty(list));
+        subghz_ignore_list_set(list, subghz_protocol_registry.items[i], false);
+    }
+
+    // What a lookup returns for a name this firmware does not have
+    subghz_ignore_list_set(list, NULL, true);
+    mu_check(!subghz_ignore_list_get(list, NULL));
+    mu_check(subghz_ignore_list_is_empty(list));
+
+    subghz_ignore_list_free(list);
+}
+
 MU_TEST_SUITE(subghz) {
     subghz_test_init();
     MU_RUN_TEST(subghz_device_registry_test);
@@ -1325,6 +1355,7 @@ MU_TEST_SUITE(subghz) {
 
     MU_RUN_TEST(subghz_keeloq_manufacture_name_lifetime_test);
     MU_RUN_TEST(subghz_random_test);
+    MU_RUN_TEST(subghz_ignore_list_test);
     subghz_test_deinit();
 }
 

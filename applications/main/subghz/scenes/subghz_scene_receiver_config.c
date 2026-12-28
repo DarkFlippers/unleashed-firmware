@@ -8,6 +8,9 @@
 static uint8_t item_index_manual_freq = SETTING_INDEX_NONE;
 static uint8_t item_index_reset = SETTING_INDEX_NONE;
 static uint8_t item_index_lock = SETTING_INDEX_NONE;
+static uint8_t item_index_ignore_list = SETTING_INDEX_NONE;
+// Where to put the cursor when the scene is entered again
+static uint8_t item_index_selected = 0;
 
 static VariableItem* frequency_item = NULL;
 static VariableItem* manual_freq_item = NULL;
@@ -119,22 +122,6 @@ static bool
         }
     }
     return false;
-}
-
-static void
-    subghz_scene_receiver_config_set_ignore_filter(VariableItem* item, SubGhzProtocolFlag filter) {
-    SubGhz* subghz = variable_item_get_context(item);
-    uint8_t index = variable_item_get_current_value_index(item);
-
-    variable_item_set_current_value_text(item, combobox_text[index]);
-
-    if(index == 0) {
-        CLEAR_BIT(subghz->ignore_filter, filter);
-    } else {
-        SET_BIT(subghz->ignore_filter, filter);
-    }
-
-    subghz->last_settings->ignore_filter = subghz->ignore_filter;
 }
 
 uint8_t subghz_scene_receiver_config_next_frequency(const uint32_t value, void* context) {
@@ -418,30 +405,13 @@ static void subghz_scene_receiver_config_set_raw_threshold_rssi(VariableItem* it
     subghz->last_settings->rssi = raw_threshold_rssi_value[index];
 }
 
-static inline bool subghz_scene_receiver_config_ignore_filter_get_index(
-    SubGhzProtocolFlag filter,
-    SubGhzProtocolFlag flag) {
-    return READ_BIT(filter, flag) > 0;
-}
+static void subghz_scene_receiver_config_set_ignore_list(VariableItem* item) {
+    SubGhz* subghz = variable_item_get_context(item);
+    uint8_t index = variable_item_get_current_value_index(item);
 
-static void subghz_scene_receiver_config_set_reversrb2(VariableItem* item) {
-    subghz_scene_receiver_config_set_ignore_filter(item, SubGhzProtocolFlag_ReversRB2);
-}
+    variable_item_set_current_value_text(item, combobox_text[index]);
 
-static void subghz_scene_receiver_config_set_alarms(VariableItem* item) {
-    subghz_scene_receiver_config_set_ignore_filter(item, SubGhzProtocolFlag_Alarms);
-}
-
-static void subghz_scene_receiver_config_set_sensors(VariableItem* item) {
-    subghz_scene_receiver_config_set_ignore_filter(item, SubGhzProtocolFlag_Sensors);
-}
-
-static void subghz_scene_receiver_config_set_princeton(VariableItem* item) {
-    subghz_scene_receiver_config_set_ignore_filter(item, SubGhzProtocolFlag_Princeton);
-}
-
-static void subghz_scene_receiver_config_set_niceflors(VariableItem* item) {
-    subghz_scene_receiver_config_set_ignore_filter(item, SubGhzProtocolFlag_NiceFlorS);
+    subghz->last_settings->ignore_list_on = index == 1;
 }
 
 static void subghz_scene_receiver_config_set_delete_old_signals(VariableItem* item) {
@@ -483,6 +453,9 @@ static void subghz_scene_receiver_config_var_list_enter_callback(void* context, 
     } else if(index == item_index_lock) {
         view_dispatcher_send_custom_event(
             subghz->view_dispatcher, SubGhzCustomEventSceneSettingLock);
+    } else if(index == item_index_ignore_list) {
+        view_dispatcher_send_custom_event(
+            subghz->view_dispatcher, SubGhzCustomEventSceneSettingIgnoreList);
     } else if(index == item_index_reset) {
         // Reset all values to default state!
         subghz_txrx_set_preset_internal(
@@ -505,9 +478,9 @@ static void subghz_scene_receiver_config_var_list_enter_callback(void* context, 
 
         subghz_threshold_rssi_set(subghz->threshold_rssi, raw_threshold_rssi_value[default_index]);
         subghz->filter = bin_raw_value[0];
-        subghz->ignore_filter = 0x00;
         subghz_txrx_receiver_set_filter(subghz->txrx, subghz->filter);
-        subghz->last_settings->ignore_filter = subghz->ignore_filter;
+        // Only the switch: the list itself may have taken the user weeks
+        subghz->last_settings->ignore_list_on = false;
         subghz->last_settings->filter = subghz->filter;
         subghz->last_settings->delete_old_signals = false;
         subghz->last_settings->tx_power = subghz->tx_power = 0;
@@ -537,6 +510,7 @@ void subghz_scene_receiver_config_on_enter(void* context) {
     item_index_manual_freq = SETTING_INDEX_NONE;
     item_index_reset = SETTING_INDEX_NONE;
     item_index_lock = SETTING_INDEX_NONE;
+    item_index_ignore_list = SETTING_INDEX_NONE;
     frequency_item = NULL;
     manual_freq_item = NULL;
     hopping_item = NULL;
@@ -585,6 +559,24 @@ void subghz_scene_receiver_config_on_enter(void* context) {
         item, subghz_setting_get_preset_name(setting, value_index));
 
     if(!is_read_raw) {
+        item = variable_item_list_add(
+            subghz->variable_item_list,
+            "Ignore List",
+            COMBO_BOX_COUNT,
+            subghz_scene_receiver_config_set_ignore_list,
+            subghz);
+        item_count++;
+        value_index = subghz->last_settings->ignore_list_on;
+        variable_item_set_current_value_index(item, value_index);
+        variable_item_set_current_value_text(item, combobox_text[value_index]);
+        variable_item_set_locked(
+            item,
+            subghz_ignore_list_is_empty(subghz->ignore_list),
+            "List is empty.\nUse the row\nbelow.");
+
+        variable_item_list_add(subghz->variable_item_list, "Edit Ignore List", 1, NULL, NULL);
+        item_index_ignore_list = item_count++;
+
         // Hopping
         value_index = subghz_scene_receiver_config_hopper_value_index(subghz);
         item = variable_item_list_add(
@@ -608,71 +600,6 @@ void subghz_scene_receiver_config_on_enter(void* context) {
         item_count++;
 
         value_index = value_index_uint32(subghz->filter, bin_raw_value, COMBO_BOX_COUNT);
-        variable_item_set_current_value_index(item, value_index);
-        variable_item_set_current_value_text(item, combobox_text[value_index]);
-
-        item = variable_item_list_add(
-            subghz->variable_item_list,
-            "Ignore ReversRB2",
-            COMBO_BOX_COUNT,
-            subghz_scene_receiver_config_set_reversrb2,
-            subghz);
-        item_count++;
-
-        value_index = subghz_scene_receiver_config_ignore_filter_get_index(
-            subghz->ignore_filter, SubGhzProtocolFlag_ReversRB2);
-        variable_item_set_current_value_index(item, value_index);
-        variable_item_set_current_value_text(item, combobox_text[value_index]);
-
-        item = variable_item_list_add(
-            subghz->variable_item_list,
-            "Ignore Alarms",
-            COMBO_BOX_COUNT,
-            subghz_scene_receiver_config_set_alarms,
-            subghz);
-        item_count++;
-
-        value_index = subghz_scene_receiver_config_ignore_filter_get_index(
-            subghz->ignore_filter, SubGhzProtocolFlag_Alarms);
-        variable_item_set_current_value_index(item, value_index);
-        variable_item_set_current_value_text(item, combobox_text[value_index]);
-
-        item = variable_item_list_add(
-            subghz->variable_item_list,
-            "Ignore Sensors",
-            COMBO_BOX_COUNT,
-            subghz_scene_receiver_config_set_sensors,
-            subghz);
-        item_count++;
-
-        value_index = subghz_scene_receiver_config_ignore_filter_get_index(
-            subghz->ignore_filter, SubGhzProtocolFlag_Sensors);
-        variable_item_set_current_value_index(item, value_index);
-        variable_item_set_current_value_text(item, combobox_text[value_index]);
-
-        item = variable_item_list_add(
-            subghz->variable_item_list,
-            "Ignore Princeton",
-            COMBO_BOX_COUNT,
-            subghz_scene_receiver_config_set_princeton,
-            subghz);
-        item_count++;
-
-        value_index = subghz_scene_receiver_config_ignore_filter_get_index(
-            subghz->ignore_filter, SubGhzProtocolFlag_Princeton);
-        variable_item_set_current_value_index(item, value_index);
-        variable_item_set_current_value_text(item, combobox_text[value_index]);
-
-        item = variable_item_list_add(
-            subghz->variable_item_list,
-            "Ignore Nice Flor-S / Nice One",
-            COMBO_BOX_COUNT,
-            subghz_scene_receiver_config_set_niceflors,
-            subghz);
-        item_count++;
-
-        value_index = subghz_scene_receiver_config_ignore_filter_get_index(
-            subghz->ignore_filter, SubGhzProtocolFlag_NiceFlorS);
         variable_item_set_current_value_index(item, value_index);
         variable_item_set_current_value_text(item, combobox_text[value_index]);
 
@@ -729,6 +656,9 @@ void subghz_scene_receiver_config_on_enter(void* context) {
     variable_item_list_set_enter_callback(
         subghz->variable_item_list, subghz_scene_receiver_config_var_list_enter_callback, subghz);
 
+    variable_item_list_set_selected_item(subghz->variable_item_list, item_index_selected);
+    item_index_selected = 0;
+
     view_dispatcher_switch_to_view(subghz->view_dispatcher, SubGhzViewIdVariableItemList);
 }
 
@@ -740,6 +670,12 @@ bool subghz_scene_receiver_config_on_event(void* context, SceneManagerEvent even
         if(event.event == SubGhzCustomEventSceneSettingLock) {
             subghz_lock(subghz);
             scene_manager_previous_scene(subghz->scene_manager);
+            consumed = true;
+        } else if(event.event == SubGhzCustomEventSceneSettingIgnoreList) {
+            item_index_selected = item_index_ignore_list;
+            scene_manager_set_scene_state(
+                subghz->scene_manager, SubGhzSceneIgnoreList, SubGhzIgnoreListOpenAtSignal);
+            scene_manager_next_scene(subghz->scene_manager, SubGhzSceneIgnoreList);
             consumed = true;
         } else if(event.event == SubGhzCustomEventSceneSettingResetToDefault) {
             scene_manager_previous_scene(subghz->scene_manager);

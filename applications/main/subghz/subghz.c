@@ -2,6 +2,7 @@
 
 #include <furi/core/log.h>
 #include <subghz/types.h>
+#include <subghz/subghz_protocol_registry.h>
 #include <lib/toolbox/path.h>
 #include <float_tools.h>
 #include "subghz_i.h"
@@ -56,6 +57,16 @@ static void subghz_rpc_command_callback(const RpcAppSystemEvent* event, void* co
         rpc_system_app_confirm(subghz->rpc_ctx, false);
     }
 }
+
+static SubGhzIgnoreList* subghz_load_ignore_list(SubGhzProtocolFlag old_options) {
+    SubGhzIgnoreList* list = subghz_ignore_list_alloc();
+    for(size_t i = 0; i < subghz_protocol_registry_count(&subghz_protocol_registry); i++) {
+        const SubGhzProtocol* protocol = subghz_protocol_registry.items[i];
+        if(protocol->flag & old_options) subghz_ignore_list_set(list, protocol, true);
+    }
+    return list;
+}
+
 /*
 static void subghz_load_custom_presets(SubGhzSetting* setting) {
     furi_assert(setting);
@@ -226,12 +237,11 @@ SubGhz* subghz_alloc(bool alloc_for_tx_only) {
     subghz->gen_info = malloc(sizeof(GenInfo));
 
     if(!alloc_for_tx_only) {
-        subghz->ignore_filter = subghz->last_settings->ignore_filter;
+        subghz->ignore_list = subghz_load_ignore_list(subghz->last_settings->ignore_filter);
         subghz->filter = subghz->last_settings->filter;
         subghz->tx_power = subghz->last_settings->tx_power;
     } else {
         subghz->filter = SubGhzProtocolFlag_Decodable;
-        subghz->ignore_filter = 0x0;
         subghz->tx_power = 0;
     }
 
@@ -345,6 +355,7 @@ void subghz_free(SubGhz* subghz, bool alloc_for_tx_only) {
     subghz_threshold_rssi_free(subghz->threshold_rssi);
 
     if(!alloc_for_tx_only) {
+        subghz_ignore_list_free(subghz->ignore_list);
         subghz_history_free(subghz->history);
         furi_mutex_free(subghz->history_mutex);
     }
