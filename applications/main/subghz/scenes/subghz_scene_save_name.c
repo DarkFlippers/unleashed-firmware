@@ -108,15 +108,10 @@ void subghz_scene_save_name_on_enter(void* context) {
 bool subghz_scene_save_name_on_event(void* context, SceneManagerEvent event) {
     SubGhz* subghz = context;
     if(event.type == SceneManagerEventTypeBack) {
-        // Set file path to default
+        // Set file path to default, or back to the file that keeps its name
         furi_string_set(subghz->file_path, SUBGHZ_APP_FOLDER);
-        //
-        if(!(strcmp(subghz->file_name_tmp, "") == 0) ||
-           scene_manager_get_scene_state(subghz->scene_manager, SubGhzSceneReadRAW) !=
-               SubGhzCustomEventManagerNoSet) {
-            if(!scene_manager_has_previous_scene(subghz->scene_manager, SubGhzSceneDecodeRAW)) {
-                furi_string_set(subghz->file_path, subghz->file_path_tmp);
-            }
+        if(subghz_path_is_file(subghz->file_path_tmp)) {
+            furi_string_set(subghz->file_path, subghz->file_path_tmp);
         }
 
         scene_manager_previous_scene(subghz->scene_manager);

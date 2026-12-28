@@ -77,6 +77,7 @@ static bool subghz_txrx_tx_block_take(size_t need) {
 }
 
 void subghz_txrx_tx_block_take_back(void) {
+    if(memmgr_get_free_heap() < subghz_txrx_tx_block_wanted + SUBGHZ_TX_BLOCK_LEAVE) return;
     subghz_txrx_tx_block_take(subghz_txrx_tx_block_wanted);
 }
 

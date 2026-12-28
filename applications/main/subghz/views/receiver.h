@@ -67,4 +67,5 @@ void subghz_view_receiver_enable_draw_callback(SubGhzViewReceiver* subghz_receiv
 
 void subghz_view_receiver_disable_draw_callback(SubGhzViewReceiver* subghz_receiver);
 
-void subghz_view_receiver_exit(void* context);
+/** Empty the menu and the status bar */
+void subghz_view_receiver_reset(SubGhzViewReceiver* subghz_receiver);

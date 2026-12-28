@@ -48,7 +48,7 @@ const void* subghz_feature_plugin_load(
     const char* app_id,
     const char* path);
 
-/** Unmap a feature plugin and take the send block back if it still fits. A no-op if nothing is
+/** Unmap a feature plugin and take the send block back if there is room. A no-op if nothing is
  * mapped. */
 void subghz_feature_plugin_unload(SubGhz* subghz, PluginManager** manager);
 

@@ -15,7 +15,7 @@ extern "C" {
 
 /** Hard cap on entries, and the reason it is this exact number. m-lib grows its array by
  * MAX(8, n) * 2, so the steps are 16, 32, 64, 128, 256, and realloc here copies, leaving
- * the old and the new array live at once. The step to 256 would ask for 10k on top of a
+ * the old and the new array live at once. The step to 256 would ask for 7k on top of a
  * heap the history has just filled, which is where it ran out. Stopping at 128 lands on a
  * step boundary, so that last doubling is never asked for. The number sits above what the
  * heap can hold anyway, so it is a backstop rather than a limit anyone should meet */
@@ -33,6 +33,11 @@ extern "C" {
  * realloc, so the old and the new copy are live at once */
 #define SUBGHZ_HISTORY_RESERVE_RAW 14336
 
+/** Kept free on top of the reserve for each signal the emptied receiver menu has to get back.
+ * Fits names of up to 20 characters, longer ones come out of SUBGHZ_HISTORY_RESERVE_ITEM. More
+ * would delete old signals that did not have to go */
+#define SUBGHZ_HISTORY_RESERVE_MENU 112
+
 /** What the largest allocation of one record needs in one block. For a
  * decoded signal that is the string the protocol serializes itself into, a few hundred
  * bytes. Asking for more than it needs makes a delete free nothing until several freed
@@ -48,7 +53,7 @@ extern "C" {
  * point it fills up the margin is a few hundred bytes, and anything else that runs - a
  * signal opened and closed, a send - moves the heap by more than that, so a bare recheck
  * flips the answer back and forth. Once it reads full it stays full until there is real
- * room again, or until a record is deleted */
+ * room again, a record is deleted, or the list is shown again */
 #define SUBGHZ_HISTORY_FULL_CLEAR_SLACK 2048
 
 typedef struct SubGhzHistory SubGhzHistory;
@@ -94,6 +99,22 @@ void subghz_history_free(SubGhzHistory* instance);
 void subghz_history_reset(SubGhzHistory* instance);
 
 void subghz_history_delete_item(SubGhzHistory* instance, uint16_t idx);
+
+/** Tell the history that the receiver menu is empty now, or is about to be filled from it. The menu
+ * gets every signal back when the list is shown, so until then the history keeps that memory free.
+ * While RX can run, hold history_mutex around this and the change to the menu
+ *
+ * @param instance  - SubGhzHistory instance
+ * @param listed    - true: the menu gets every signal now, false: it has none
+ */
+void subghz_history_set_listed(SubGhzHistory* instance, bool listed);
+
+/** Check if the receiver menu has the signals. New ones go into it only then
+ *
+ * @param instance  - SubGhzHistory instance
+ * @return bool
+ */
+bool subghz_history_is_listed(SubGhzHistory* instance);
 
 /** Get frequency to history[idx]
  * 

@@ -174,6 +174,7 @@ void subghz_scene_decode_raw_on_enter(void* context) {
 
     subghz_txrx_receiver_set_filter(subghz->txrx, SubGhzProtocolFlag_Decodable);
 
+    subghz_history_set_listed(subghz->history, true);
     if(scene_manager_get_scene_state(subghz->scene_manager, SubGhzSceneDecodeRAW) ==
        SubGhzDecodeRawStateStart) {
         //Decode RAW to history
@@ -188,7 +189,7 @@ void subghz_scene_decode_raw_on_enter(void* context) {
         }
     } else {
         //Load history to receiver
-        subghz_view_receiver_exit(subghz->subghz_receiver);
+        subghz_view_receiver_reset(subghz->subghz_receiver);
         for(uint16_t i = 0; i < subghz_history_get_item(subghz->history); i++) {
             furi_string_reset(item_name);
             furi_string_reset(item_time);
@@ -226,6 +227,9 @@ bool subghz_scene_decode_raw_on_event(void* context, SceneManagerEvent event) {
             subghz_receiver_reset(subghz_txrx_get_receiver(subghz->txrx));
 
             subghz_decode_raw_worker_free(subghz);
+
+            // Save on a decoded signal clears the path, and Rename and Delete need the RAW file
+            subghz_scene_read_raw_update_filename(subghz);
 
             subghz->state_notifications = SubGhzNotificationStateIDLE;
             scene_manager_set_scene_state(

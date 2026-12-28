@@ -126,7 +126,8 @@ struct SubGhz {
     // The read list is written from two threads: by the radio worker, in the receive
     // callback, and by the GUI. This serialises them, and idx_menu_chosen with the list it
     // indexes. Never hold it across anything that stops RX: stopping joins the worker
-    // thread, and that thread may be waiting for this very mutex
+    // thread, and that thread may be waiting for this very mutex. Nor while the receiver view is
+    // being left, its exit callback takes it
     FuriMutex* history_mutex;
     // Set when Read opens Info, Config or the ignore list at the signal idx_menu_chosen, until
     // Read shows its signals again or the start menu drops them. Send, Save and the question
@@ -170,6 +171,11 @@ SubGhzLoadTypeFile subghz_get_load_type_file(SubGhz* subghz);
 void subghz_lock(SubGhz* subghz);
 void subghz_unlock(SubGhz* subghz);
 bool subghz_is_locked(SubGhz* subghz);
+
+/** Sets file_path to the RAW file that is loaded
+ *
+ * @return false when none is */
+bool subghz_scene_read_raw_update_filename(SubGhz* subghz);
 
 /** Stops and frees Decode RAW's file worker, if there is one */
 void subghz_decode_raw_worker_free(SubGhz* subghz);
