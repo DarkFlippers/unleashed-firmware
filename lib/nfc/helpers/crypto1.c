@@ -41,7 +41,7 @@ void crypto1_init(Crypto1* crypto1, uint64_t key) {
     }
 }
 
-static uint32_t crypto1_filter(uint32_t in) {
+static FURI_ALWAYS_INLINE uint32_t crypto1_filter_inline(uint32_t in) {
     uint32_t out = 0;
     out = 0xf22c0 >> (in & 0xf) & 16;
     out |= 0x6c9c0 >> (in >> 4 & 0xf) & 8;
@@ -51,35 +51,48 @@ static uint32_t crypto1_filter(uint32_t in) {
     return FURI_BIT(0xEC57E80A, out);
 }
 
-uint8_t crypto1_bit(Crypto1* crypto1, uint8_t in, int is_encrypted) {
-    furi_assert(crypto1);
-    uint8_t out = crypto1_filter(crypto1->odd);
-    uint32_t feed = out & (!!is_encrypted);
-    feed ^= !!in;
-    feed ^= LF_POLY_ODD & crypto1->odd;
-    feed ^= LF_POLY_EVEN & crypto1->even;
-    crypto1->even = crypto1->even << 1 | (nfc_util_even_parity32(feed));
+static uint32_t crypto1_filter(uint32_t in) {
+    return crypto1_filter_inline(in);
+}
 
-    FURI_SWAP(crypto1->odd, crypto1->even);
+// No calls inside the loop: it runs while the reader waits for the reply of an emulated card
+static uint32_t crypto1_bits(Crypto1* crypto1, uint32_t in, int is_encrypted, uint32_t count) {
+    furi_assert(crypto1);
+    uint32_t odd = crypto1->odd;
+    uint32_t even = crypto1->even;
+    uint32_t out = 0;
+    for(uint32_t i = 0; i < count; i++) {
+        uint32_t bit = crypto1_filter_inline(odd);
+        out |= bit << i;
+
+        uint32_t feed = bit & (!!is_encrypted);
+        feed ^= FURI_BIT(in, i);
+        feed ^= LF_POLY_ODD & odd;
+        feed ^= LF_POLY_EVEN & even;
+        // Parity of feed
+        feed ^= feed >> 16;
+        feed ^= feed >> 8;
+        feed ^= feed >> 4;
+        even = even << 1 | FURI_BIT(0x6996, feed & 0xF);
+
+        FURI_SWAP(odd, even);
+    }
+    crypto1->odd = odd;
+    crypto1->even = even;
     return out;
+}
+
+uint8_t crypto1_bit(Crypto1* crypto1, uint8_t in, int is_encrypted) {
+    return crypto1_bits(crypto1, !!in, is_encrypted, 1);
 }
 
 uint8_t crypto1_byte(Crypto1* crypto1, uint8_t in, int is_encrypted) {
-    furi_assert(crypto1);
-    uint8_t out = 0;
-    for(uint8_t i = 0; i < 8; i++) {
-        out |= crypto1_bit(crypto1, FURI_BIT(in, i), is_encrypted) << i;
-    }
-    return out;
+    return crypto1_bits(crypto1, in, is_encrypted, 8);
 }
 
 uint32_t crypto1_word(Crypto1* crypto1, uint32_t in, int is_encrypted) {
-    furi_assert(crypto1);
-    uint32_t out = 0;
-    for(uint8_t i = 0; i < 32; i++) {
-        out |= (uint32_t)crypto1_bit(crypto1, BEBIT(in, i), is_encrypted) << (24 ^ i);
-    }
-    return out;
+    // Most significant byte first, each byte from its least significant bit
+    return __builtin_bswap32(crypto1_bits(crypto1, __builtin_bswap32(in), is_encrypted, 32));
 }
 
 uint32_t crypto1_prng_successor(uint32_t x, uint32_t n) {
@@ -99,12 +112,7 @@ void crypto1_decrypt(Crypto1* crypto, const BitBuffer* buff, BitBuffer* out) {
     bit_buffer_set_size(out, bits);
     const uint8_t* encrypted_data = bit_buffer_get_data(buff);
     if(bits < 8) {
-        uint8_t decrypted_byte = 0;
-        uint8_t encrypted_byte = encrypted_data[0];
-        decrypted_byte |= (crypto1_bit(crypto, 0, 0) ^ FURI_BIT(encrypted_byte, 0)) << 0;
-        decrypted_byte |= (crypto1_bit(crypto, 0, 0) ^ FURI_BIT(encrypted_byte, 1)) << 1;
-        decrypted_byte |= (crypto1_bit(crypto, 0, 0) ^ FURI_BIT(encrypted_byte, 2)) << 2;
-        decrypted_byte |= (crypto1_bit(crypto, 0, 0) ^ FURI_BIT(encrypted_byte, 3)) << 3;
+        uint8_t decrypted_byte = (crypto1_bits(crypto, 0, 0, 4) ^ encrypted_data[0]) & 0xF;
         bit_buffer_set_byte(out, 0, decrypted_byte);
     } else {
         for(size_t i = 0; i < bits / 8; i++) {
@@ -123,10 +131,8 @@ void crypto1_encrypt(Crypto1* crypto, uint8_t* keystream, const BitBuffer* buff,
     bit_buffer_set_size(out, bits);
     const uint8_t* plain_data = bit_buffer_get_data(buff);
     if(bits < 8) {
-        uint8_t encrypted_byte = 0;
-        for(size_t i = 0; i < bits; i++) {
-            encrypted_byte |= (crypto1_bit(crypto, 0, 0) ^ FURI_BIT(plain_data[0], i)) << i;
-        }
+        uint8_t encrypted_byte = (crypto1_bits(crypto, 0, 0, bits) ^ plain_data[0]) &
+                                 ((1U << bits) - 1);
         bit_buffer_set_byte(out, 0, encrypted_byte);
     } else {
         for(size_t i = 0; i < bits / 8; i++) {
