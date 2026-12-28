@@ -79,7 +79,7 @@
 - NFC: **Emulated ISO15693 and SLIX cards notice that the reader's field was off, as real ones do: a card in the Quiet state is found again, a selected one is no longer selected, and SLIX cards ask for their passwords again** (by @mishamyte | PR #1432 | Fixes #1431)
 - NFC: **Emulated SLIX cards stay silent after a wrong password until the reader's field goes off, as real ones do** (if you do not know the password, set `Capabilities: AcceptAllPasswords` in the file) (by @mishamyte | PR #1434 | Fixes #1433)
 - SubGHz: **Ignore any protocol in Read, not only the five fixed groups: pick them in `Sub-GHz` > `Ignore List` or in Config, or hold OK on a signal. One switch in Config turns the whole list on and off, the bottom line names what was ignored, and the old Ignore options are moved into the list** ([SubGHzIgnoreList.md](https://github.com/DarkFlippers/unleashed-firmware/blob/dev/documentation/SubGHzIgnoreList.md)) (by @mishamyte | PR #1441 | Closes #1034)
-- SubGHz: **Fix ignored signals coming back as `BinRAW` in Read when Bin RAW is on** (by @mishamyte | PR #1441)
+- SubGHz: **Fix ignored signals coming back as `BinRAW` in Read when Bin RAW is on, and a possible crash when a signal is decoded while Bin RAW analyses the recording** (by @mishamyte | PR #1441)
 - OFW: LFRFID: add `AVID` protocol for AVID encrypted pet tags (read, emulate, T5577 write)
 ## Other changes
 - System: **Expand random name generator with more words and themed pairs**

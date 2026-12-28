@@ -27,9 +27,7 @@ static void subghz_feature_plugin_resolver_release(SubGhz* subghz) {
     }
 }
 
-static void subghz_feature_plugin_report_missing(SubGhz* subghz, const char* message) {
-    furi_string_set(subghz->error_str, message);
-
+static void subghz_feature_plugin_report_missing(SubGhz* subghz) {
     // Off the loading view before anything else: it swallows every key, Back included, so leaving
     // it up would cost the user the app if the event below went unhandled.
     view_dispatcher_switch_to_view(subghz->view_dispatcher, SubGhzViewIdWidget);
@@ -43,8 +41,7 @@ const void* subghz_feature_plugin_load(
     SubGhz* subghz,
     PluginManager** manager,
     const char* app_id,
-    const char* path,
-    const char* missing_message) {
+    const char* path) {
     furi_assert(!*manager);
 
     // Mapping is an SD read, and the scene being entered has already reset the menu drawn behind
@@ -63,7 +60,7 @@ const void* subghz_feature_plugin_load(
     FURI_LOG_E(TAG, "Failed to load %s (error %d)", path, error);
     // Leave nothing half-built behind, so failure and success are the same contract.
     subghz_feature_plugin_unload(subghz, manager);
-    subghz_feature_plugin_report_missing(subghz, missing_message);
+    subghz_feature_plugin_report_missing(subghz);
     return NULL;
 }
 
@@ -84,7 +81,8 @@ bool subghz_feature_plugin_handle_missing(SubGhz* subghz, SceneManagerEvent even
 
     // Not the ShowError scene: its Back goes to the start scene, and from Read that would drop
     // every signal in the list
-    dialog_message_show_storage_error(subghz->dialogs, furi_string_get_cstr(subghz->error_str));
+    dialog_message_show_storage_error(
+        subghz->dialogs, "Can't load plugin.\nLow memory or\nold resources.");
     scene_manager_previous_scene(subghz->scene_manager);
     return true;
 }

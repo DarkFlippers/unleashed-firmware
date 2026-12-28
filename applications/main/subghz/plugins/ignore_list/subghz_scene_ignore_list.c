@@ -71,8 +71,12 @@ static void draw_section_button(
     const Model* model,
     uint8_t row,
     void (*button)(Canvas* canvas, const char* str)) {
-    const char letter[] = {(row < ROW_FIRST) ? '\0' : row_letter(model, row), '\0'};
-    button(canvas, (row < ROW_FIRST) ? "All" : letter);
+    if(row < ROW_FIRST) {
+        button(canvas, "All");
+    } else {
+        const char letter[] = {row_letter(model, row), '\0'};
+        button(canvas, letter);
+    }
 }
 
 static void subghz_ignore_list_draw(Canvas* canvas, void* _model) {
@@ -188,8 +192,8 @@ static bool subghz_ignore_list_input(InputEvent* event, void* context) {
 
 // RAW and BinRAW are not protocols, and BinRAW has a switch of its own
 static bool is_listed(const SubGhzProtocol* protocol) {
-    return (protocol->type == SubGhzProtocolTypeStatic) ||
-           (protocol->type == SubGhzProtocolTypeDynamic);
+    return protocol && ((protocol->type == SubGhzProtocolTypeStatic) ||
+                        (protocol->type == SubGhzProtocolTypeDynamic));
 }
 
 // Ignored protocols first, then by name
@@ -203,7 +207,7 @@ static const SubGhzProtocol* selected_signal_protocol(SubGhz* subghz) {
     const SubGhzProtocol* protocol = subghz_protocol_registry_get_by_name(
         &subghz_protocol_registry,
         subghz_history_get_protocol_name(subghz->history, subghz->idx_menu_chosen));
-    return (protocol && is_listed(protocol)) ? protocol : NULL;
+    return is_listed(protocol) ? protocol : NULL;
 }
 
 // The card may be in only since the app started, and saving replaces what is on it
@@ -231,7 +235,7 @@ static bool write_file(const SubGhzIgnoreList* list) {
             furi_string_trim(line, " \n");
             const SubGhzProtocol* protocol = subghz_protocol_registry_get_by_name(
                 &subghz_protocol_registry, furi_string_get_cstr(line));
-            if(!furi_string_empty(line) && !(protocol && is_listed(protocol))) {
+            if(!furi_string_empty(line) && !is_listed(protocol)) {
                 furi_string_cat_printf(text, "%s\n", furi_string_get_cstr(line));
             }
         }

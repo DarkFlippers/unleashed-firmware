@@ -32,7 +32,7 @@ extern "C" {
 /**
  * @brief Map a feature plugin, with the loading animation up, and hand back its entry point.
  *
- * On failure it puts @p missing_message on screen through subghz_feature_plugin_handle_missing(),
+ * On failure it puts an error on screen through subghz_feature_plugin_handle_missing(),
  * which the caller's scene must call from its on_event - the report is a deferred event, and
  * dropping it leaves the user on a screen with no error and no explanation.
  *
@@ -43,13 +43,12 @@ const void* subghz_feature_plugin_load(
     SubGhz* subghz,
     PluginManager** manager,
     const char* app_id,
-    const char* path,
-    const char* missing_message);
+    const char* path);
 
 /** Unmap a feature plugin. A no-op if nothing is mapped. */
 void subghz_feature_plugin_unload(SubGhz* subghz, PluginManager** manager);
 
-/** Show the missing_message of a failed load, then go back a scene. True if it consumed the event. */
+/** Report a failed load, then go back a scene. True if it consumed the event. */
 bool subghz_feature_plugin_handle_missing(SubGhz* subghz, SceneManagerEvent event);
 
 #ifdef __cplusplus

@@ -20,11 +20,7 @@ static void subghz_scene_plugin_on_enter(SubGhz* subghz, const char* name) {
     snprintf(path, sizeof(path), SUBGHZ_FEATURE_PLUGIN_DIR "subghz_%s.fal", name);
 
     subghz->scene_plugin = subghz_feature_plugin_load(
-        subghz,
-        &subghz->scene_plugin_manager,
-        SUBGHZ_SCENE_PLUGIN_APP_ID,
-        path,
-        "Can't load plugin.\nLow memory or\nold resources.");
+        subghz, &subghz->scene_plugin_manager, SUBGHZ_SCENE_PLUGIN_APP_ID, path);
     if(subghz->scene_plugin) {
         PluginManager* deferred = NULL;
         PluginManager** prev_deferred = subghz_scene_plugin_deferred_unload;

@@ -28,7 +28,7 @@
 | `Read` -> `Config` -> `Edit Ignore List` | The whole list, at the protocol of the selected signal |
 | Hold <kbd>OK</kbd> on a signal in `Read` | A question about the protocol of that signal. <kbd>RIGHT</kbd> agrees, <kbd>LEFT</kbd> or <kbd>BACK</kbd> leaves, <kbd>OK</kbd> does nothing |
 
-- `Read` does not receive while the list or the question is open
+- `Read` does not receive while the list or the question is open. After `Edit Ignore List` it starts again when you leave Config
 - `BinRAW` is not on the list, it has its own option `Bin RAW` in Config. Holding <kbd>OK</kbd> on it opens the whole list
 
 
@@ -38,7 +38,7 @@
 ## The list
 
 - A cross in the box means ignored. Ignored protocols come first when the list opens, then the rest, both from A to Z
-- One entry covers every maker and variant of a protocol. `Read` may show another name for it: `KL DoorHan` is `KeeLoq`, `Nice One` is `Nice FloR-S`, `Airforce` is `CAME`
+- One entry covers every maker and variant of a protocol. `Read` may show another name for it: `KL DoorHan` is `KeeLoq`, `Nice One` is `Nice FloR-S`, and some `Prastel` signals are `CAME`. Holding <kbd>OK</kbd> on the signal always picks the right one
 - <kbd>OK</kbd> changes the protocol under the cursor. The button says what will happen: `Ignore` or `Listen`
 - <kbd>LEFT</kbd> and <kbd>RIGHT</kbd> jump to the previous and next letter
 - `Listen to all` and `Ignore all` at the top change every protocol. Press <kbd>OK</kbd> again right away to undo it
@@ -52,7 +52,7 @@
 ## The switch
 
 - `Read` -> `Config` -> `Ignore List` turns the whole list `ON` or `OFF` and keeps what is on it
-- Ignoring a protocol in the list also turns the switch on. `Listen to all`, or an empty list, turns it off
+- Ignoring a protocol, in the list or with the question, also turns the switch on for the whole list. `Listen to all`, or an empty list, turns it off
 - `Reset to default` turns it off too and keeps the list
 - The old options `Ignore Alarms`, `Ignore Sensors`, `Ignore Princeton`, `Ignore ReversRB2` and `Ignore Nice Flor-S / Nice One` are gone. The protocols you ignored with them are on the list, and in the file once you open the list
 
