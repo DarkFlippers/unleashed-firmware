@@ -151,6 +151,7 @@ typedef enum {
     StorageCommandCommonResolvePath,
     StorageCommandSDMount,
     StorageCommandCommonEquivalentPath,
+    StorageCommandCommonRename,
 } StorageCommand;
 
 typedef struct {

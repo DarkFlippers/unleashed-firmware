@@ -304,12 +304,12 @@ FS_Error storage_common_remove(Storage* storage, const char* path);
 /**
  * @brief Rename a file or a directory.
  *
- * The file or the directory must NOT be open.
- * Will overwrite the destination file if it already exists. If the new file would not fit in its
- * place, fails with FSE_DENIED and keeps both.
+ * The file or the directory, or anything in the directory, must NOT be open.
+ * Will overwrite the destination file if it already exists.
+ * Does not copy the data and needs no free space for it.
  *
- * Renaming a regular file to itself does nothing and always succeeds.
- * Renaming a directory to itself or to a subdirectory of itself always fails.
+ * Renaming a file or a directory to itself, or only changing the case of its name, succeeds.
+ * Renaming a directory to a subdirectory of itself always fails.
  *
  * @param storage pointer to a storage API instance.
  * @param old_path pointer to a zero-terminated string containing the source path.

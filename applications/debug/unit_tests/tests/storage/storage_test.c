@@ -477,6 +477,61 @@ MU_TEST(storage_file_rename_case_only) {
     furi_record_close(RECORD_STORAGE);
 }
 
+MU_TEST(storage_file_rename_same_entry) {
+    Storage* storage = furi_record_open(RECORD_STORAGE);
+    const char* file = UNIT_TESTS_PATH("file.same");
+
+    // Other spellings of the same path
+    static const char* new_paths[] = {
+        UNIT_TESTS_PATH("file.same"),
+        UNIT_TESTS_PATH("file.same "),
+        UNIT_TESTS_PATH("file.same."),
+        UNIT_TESTS_PATH("/file.same"),
+        UNIT_TESTS_PATH("file.same/"),
+    };
+
+    mu_check(write_file_13DA(storage, file));
+    for(size_t i = 0; i < COUNT_OF(new_paths); i++) {
+        mu_assert_int_eq(FSE_OK, storage_common_rename(storage, file, new_paths[i]));
+        mu_check(check_file_13DA(storage, file));
+    }
+    mu_assert_int_eq(FSE_OK, storage_common_remove(storage, file));
+
+    furi_record_close(RECORD_STORAGE);
+}
+
+MU_TEST(storage_file_rename_replace) {
+    Storage* storage = furi_record_open(RECORD_STORAGE);
+    File* file = storage_file_alloc(storage);
+    const char* old_path = UNIT_TESTS_PATH("file.old");
+    const char* new_path = UNIT_TESTS_PATH("file.new");
+    const char* open_paths[] = {old_path, new_path, UNIT_TESTS_PATH("FILE.new")};
+    FS_Error errors[COUNT_OF(open_paths)];
+
+    mu_check(write_file_13DA(storage, old_path));
+    mu_check(storage_file_create(storage, new_path, "replaced"));
+
+    // Refused while one of them is open
+    for(size_t i = 0; i < COUNT_OF(open_paths); i++) {
+        storage_file_open(file, open_paths[i], FSAM_READ, FSOM_OPEN_EXISTING);
+        errors[i] = storage_common_rename(storage, old_path, new_path);
+        storage_file_close(file);
+    }
+    storage_file_free(file);
+    for(size_t i = 0; i < COUNT_OF(open_paths); i++) {
+        mu_assert_int_eq(FSE_ALREADY_OPEN, errors[i]);
+    }
+    mu_check(check_file_13DA(storage, old_path));
+    mu_check(!check_file_13DA(storage, new_path));
+
+    mu_assert_int_eq(FSE_OK, storage_common_rename(storage, old_path, new_path));
+    mu_check(check_file_13DA(storage, new_path));
+    mu_check(!storage_common_exists(storage, old_path));
+    mu_assert_int_eq(FSE_OK, storage_common_remove(storage, new_path));
+
+    furi_record_close(RECORD_STORAGE);
+}
+
 static const char* dir_rename_tests[][2] = {
     {UNIT_TESTS_PATH("dir.old"), UNIT_TESTS_PATH("dir.new")},
     {UNIT_TESTS_PATH("test_dir"), UNIT_TESTS_PATH("test_dir-new")},
@@ -543,6 +598,66 @@ MU_TEST(storage_remove_recursive_open_file) {
 
     mu_check(storage_simply_remove_recursive(storage, dir));
     mu_check(!storage_common_exists(storage, dir));
+
+    furi_record_close(RECORD_STORAGE);
+}
+
+MU_TEST(storage_dir_rename_refused) {
+    Storage* storage = furi_record_open(RECORD_STORAGE);
+    const char* dir = UNIT_TESTS_PATH("dir.refused");
+    const char* other = UNIT_TESTS_PATH("file.other");
+
+    // The filesystem ignores the dot and takes the backslash for a slash
+    static const char* inside[] = {
+        UNIT_TESTS_PATH("dir.refused/new"),
+        UNIT_TESTS_PATH("DIR.refused./1/new"),
+        UNIT_TESTS_PATH("dir.refused\\new"),
+    };
+
+    storage_simply_remove_recursive(storage, dir);
+    storage_simply_remove_recursive(storage, other);
+    storage_dir_create(storage, dir);
+    mu_check(write_file_13DA(storage, other));
+
+    for(size_t i = 0; i < COUNT_OF(inside); i++) {
+        mu_assert_int_eq(FSE_INVALID_NAME, storage_common_rename(storage, dir, inside[i]));
+    }
+    mu_assert_int_eq(FSE_EXIST, storage_common_rename(storage, dir, other));
+
+    File* file = storage_file_alloc(storage);
+    storage_file_open(
+        file, UNIT_TESTS_PATH("dir.refused/1/file.test"), FSAM_READ, FSOM_OPEN_EXISTING);
+    const FS_Error error = storage_common_rename(storage, dir, UNIT_TESTS_PATH("dir.new"));
+    storage_file_free(file);
+    mu_assert_int_eq(FSE_ALREADY_OPEN, error);
+
+    mu_check(storage_dir_rename_check(storage, dir));
+    mu_check(check_file_13DA(storage, other));
+    mu_check(storage_simply_remove_recursive(storage, dir));
+    mu_assert_int_eq(FSE_OK, storage_common_remove(storage, other));
+
+    furi_record_close(RECORD_STORAGE);
+}
+
+MU_TEST(storage_dir_copy_and_move) {
+    Storage* storage = furi_record_open(RECORD_STORAGE);
+    const char* dir = UNIT_TESTS_PATH("dir.source");
+    const char* copy = UNIT_TESTS_PATH("dir.copy");
+    const char* moved = UNIT_TESTS_PATH("dir.copy/1/moved");
+
+    storage_simply_remove_recursive(storage, dir);
+    storage_simply_remove_recursive(storage, copy);
+    storage_dir_create(storage, dir);
+
+    mu_assert_int_eq(FSE_OK, storage_common_copy(storage, dir, copy));
+    mu_check(storage_dir_rename_check(storage, dir));
+    mu_check(storage_dir_rename_check(storage, copy));
+
+    mu_assert_int_eq(FSE_OK, storage_common_rename(storage, dir, moved));
+    mu_check(!storage_common_exists(storage, dir));
+    mu_check(storage_dir_rename_check(storage, moved));
+    mu_check(storage_simply_remove_recursive(storage, copy));
+
     furi_record_close(RECORD_STORAGE);
 }
 
@@ -583,9 +698,13 @@ MU_TEST(storage_equiv_and_subdir) {
 MU_TEST_SUITE(storage_rename) {
     MU_RUN_TEST(storage_file_rename);
     MU_RUN_TEST(storage_file_rename_case_only);
+    MU_RUN_TEST(storage_file_rename_same_entry);
+    MU_RUN_TEST(storage_file_rename_replace);
     MU_RUN_TEST(storage_dir_rename);
     MU_RUN_TEST(storage_copy_to_itself);
     MU_RUN_TEST(storage_remove_recursive_open_file);
+    MU_RUN_TEST(storage_dir_rename_refused);
+    MU_RUN_TEST(storage_dir_copy_and_move);
     MU_RUN_TEST(storage_equiv_and_subdir);
 
     Storage* storage = furi_record_open(RECORD_STORAGE);
