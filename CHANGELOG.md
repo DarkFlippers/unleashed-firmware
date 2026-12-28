@@ -81,7 +81,7 @@
 - NFC: **Emulated MIFARE Classic cards answer readers sooner: blocks by 0.17 ms, logins by 0.1 ms** (by @mishamyte | PR #1446)
 - SubGHz: **Ignore any protocol in Read, not only the five fixed groups: pick them in `Sub-GHz` > `Ignore List` or in Config, or hold OK on a signal. One switch in Config turns the whole list on and off, and the bottom line names what was ignored** ([SubGHzIgnoreList.md](https://github.com/DarkFlippers/unleashed-firmware/blob/dev/documentation/SubGHzIgnoreList.md)) (by @mishamyte | PR #1443 | Closes #1034)
 - SubGHz: **Fix ignored signals coming back as `BinRAW` in Read when Bin RAW is on, and a possible crash when a signal is decoded while Bin RAW analyses the recording** (by @mishamyte | PR #1443)
-- SubGHz: **Fix Send deleting more signals than it needs when `Delete old signals` is on and the list also has a protocol that needs more memory, such as Nice FloR-S or `BinRAW`** (by @mishamyte | PR #1446)
+- SubGHz: **Fix Send deleting more signals than it needs when `Delete old signals` is on and the list also has a protocol that needs more memory, such as Nice FloR-S or `BinRAW`** (by @mishamyte | PR #1447)
 - OFW: LFRFID: add `AVID` protocol for AVID encrypted pet tags (read, emulate, T5577 write)
 ## Other changes
 - System: **Expand random name generator with more words and themed pairs**
