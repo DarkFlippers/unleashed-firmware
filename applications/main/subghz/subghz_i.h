@@ -135,7 +135,8 @@ struct SubGhz {
     bool history_item_open;
     WheelInput* wheel_input;
     SubGhzViewReceiverInfo* subghz_receiver_info;
-    // Saving the list or the settings failed: memory is newer, so keep it and save again
+    // The last save by the ignore list plugin failed: do not add the file to the list in memory,
+    // and save again
     bool ignore_list_unsaved;
 };
 

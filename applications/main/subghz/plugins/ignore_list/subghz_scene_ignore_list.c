@@ -233,8 +233,9 @@ SECOND_SECTION static const char*
 
         for(size_t i = 0; i < MAX(size, 1U); i++) {
             if(text[i] != '\n') {
-                // UTF-16 or a damaged file: saving would stop here and lose the rest
-                if(text[i] == '\0') return "not a plain text";
+                // UTF-16 or a damaged file: saving would stop at the zero and lose the rest. 0xEF
+                // starts a BOM, which would hide the first name
+                if((text[i] == '\0') || (text[i] == '\xEF')) return "not plain text";
                 // Not only when the line ends: a long one takes memory too
                 if(furi_string_size(unknown_names) + furi_string_size(line) >= KEPT_SIZE_MAX) {
                     return "too many unknown names";
@@ -269,14 +270,12 @@ SECOND_SECTION static bool read_file(SubGhzIgnoreList* list) {
         error = storage_common_rename(storage, TMP_PATH, SUBGHZ_IGNORE_LIST_PATH);
         if(error == FSE_OK) FURI_LOG_W(TAG, "Took back the last save");
     }
-    if(error == FSE_OK) {
-        storage_file_open(file, SUBGHZ_IGNORE_LIST_PATH, FSAM_READ, FSOM_OPEN_EXISTING);
-        error = storage_file_get_error(file);
-    }
 
     const char* problem = NULL;
     if(error == FSE_OK) {
-        problem = read_names(file, list, line);
+        problem = storage_file_open(file, SUBGHZ_IGNORE_LIST_PATH, FSAM_READ, FSOM_OPEN_EXISTING) ?
+                      read_names(file, list, line) :
+                      storage_file_get_error_desc(file);
     } else if(error != FSE_NOT_EXIST) {
         problem = filesystem_api_error_get_desc(error);
     }
@@ -306,7 +305,8 @@ static bool write_file(const SubGhzIgnoreList* list) {
             written = write_text(file, protocol->name) && write_text(file, "\n");
         }
     }
-    // After the protocols: read_names counts them, and a list that was saved must open again
+    // Last: a protocol behind them would count towards the limit too, and a list that was saved
+    // must open again
     written = written && write_text(file, furi_string_get_cstr(unknown_names));
     // The last bytes can fail here
     written = storage_file_close(file) && written;
