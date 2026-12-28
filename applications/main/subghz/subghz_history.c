@@ -184,8 +184,8 @@ static bool subghz_history_has_room_for(SubGhzHistory* instance, uint8_t type, s
            subghz_history_has_block_for(instance, type, slack);
 }
 
-// Widen the send block, unless that makes the list read full or takes the room a signal of
-// this type needs
+// Widen the send block, unless the list would then read full before this signal is stored, or
+// a signal of this type would no longer fit
 static void subghz_history_tx_block_widen(SubGhzHistory* instance, size_t need, uint8_t type) {
     const size_t held = subghz_txrx_tx_block_size();
     if((need > held) && subghz_txrx_tx_block_reserve(need) &&
