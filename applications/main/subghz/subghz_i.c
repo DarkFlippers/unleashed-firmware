@@ -28,21 +28,23 @@ void subghz_blink_stop(SubGhz* subghz) {
 static bool subghz_tx_make_room(SubGhz* subghz, FlipperFormat* flipper_format) {
     if(!subghz->last_settings->delete_old_signals) return false;
 
+    // The send that just failed has read the same key, so this cannot fail
     FuriString* protocol = furi_string_alloc();
-    bool freed = false;
-    if(flipper_format_rewind(flipper_format) &&
-       flipper_format_read_string(flipper_format, "Protocol", protocol)) {
-        const size_t need = subghz_txrx_tx_block_need(furi_string_get_cstr(protocol));
-        // Every delete asks for the block again, so this stops as soon as one is held
-        while((subghz->idx_menu_chosen > 0) && (subghz_txrx_tx_block_size() < need)) {
-            subghz_history_delete_item(subghz->history, 0);
-            subghz_view_receiver_delete_item(subghz->subghz_receiver, 0);
-            subghz->idx_menu_chosen--;
-            freed = true;
-        }
-    }
+    flipper_format_rewind(flipper_format);
+    flipper_format_read_string(flipper_format, "Protocol", protocol);
+    const size_t need = subghz_txrx_tx_block_need(furi_string_get_cstr(protocol));
+    // Not kept for the loop: it could sit in the middle of the room that is made
     furi_string_free(protocol);
-    return freed;
+
+    // A delete asks for the widest block in the list. If that fits it is kept, if not this signal
+    // may still need less
+    while((subghz_txrx_tx_block_size() < need) && !subghz_txrx_tx_block_reserve(need)) {
+        if(subghz->idx_menu_chosen == 0) return false;
+        subghz_history_delete_item(subghz->history, 0);
+        subghz_view_receiver_delete_item(subghz->subghz_receiver, 0);
+        subghz->idx_menu_chosen--;
+    }
+    return true;
 }
 
 bool subghz_tx_start(SubGhz* subghz, FlipperFormat* flipper_format) {
