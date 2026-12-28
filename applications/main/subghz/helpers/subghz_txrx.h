@@ -39,7 +39,8 @@ size_t subghz_txrx_tx_block_need(const char* protocol);
 
 /** Hold a send block of this size, growing or shrinking what is already held. The history
  * calls this with the widest need among the signals it keeps, so every one of them stays
- * sendable without reserving for protocols that are not there
+ * sendable without reserving for protocols that are not there. A send that is short of memory
+ * asks for its own need, which can be less
  *
  * @param   need  size in bytes, from subghz_txrx_tx_block_need()
  * @return  false when no such block exists, and the previous one is kept
