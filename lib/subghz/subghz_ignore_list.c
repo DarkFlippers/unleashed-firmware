@@ -6,8 +6,7 @@
 #include <storage/storage.h>
 #include <toolbox/stream/file_stream.h>
 
-// One flag per protocol, by its index in the registry. Bytes, so that a write from one thread
-// never touches a neighbour another thread is reading
+// One flag per protocol, by its index in the registry
 struct SubGhzIgnoreList {
     size_t count;
     bool ignored[];

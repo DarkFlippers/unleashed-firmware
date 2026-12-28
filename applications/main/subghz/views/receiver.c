@@ -465,7 +465,6 @@ void subghz_view_receiver_draw(Canvas* canvas, SubGhzViewReceiverModel* model) {
             elements_scrollbar_pos(canvas, 128, 0, 49, model->idx, model->history_item);
         }
     }
-    furi_string_free(str_buff);
 
     canvas_set_color(canvas, ColorBlack);
 
@@ -512,50 +511,15 @@ void subghz_view_receiver_draw(Canvas* canvas, SubGhzViewReceiverModel* model) {
         canvas_draw_icon(canvas, 64, 55, &I_Lock_7x8);
         canvas_draw_str(canvas, 74, 62, "Locked");
         break;
-    case SubGhzViewReceiverBarShowToUnlockPress:
-        canvas_draw_str(canvas, 43, 62, furi_string_get_cstr(model->frequency_str));
-#ifdef SUBGHZ_EXT_PRESET_NAME
-        if(model->history_item == 0 && model->mode == SubGhzViewReceiverModeLive) {
-            canvas_draw_str(
-                canvas,
-                43 + canvas_string_width(canvas, furi_string_get_cstr(model->frequency_str)) + 1,
-                62,
-                "MHz");
-            const char* str = furi_string_get_cstr(model->preset_str);
-            const uint8_t vertical_offset = 7;
-            const uint8_t horizontal_offset = 3;
-            const uint8_t string_width = canvas_string_width(canvas, str);
-            canvas_draw_str(
-                canvas,
-                canvas_width(canvas) - (string_width + horizontal_offset),
-                vertical_offset,
-                str);
-        } else {
-            canvas_draw_str(canvas, 78, 62, furi_string_get_cstr(model->preset_str));
-        }
-#else
-        canvas_draw_str(canvas, 78, 62, furi_string_get_cstr(model->preset_str));
-#endif
-        subghz_view_receiver_draw_history_stat(canvas, model);
-        canvas_set_font(canvas, FontSecondary);
-        elements_bold_rounded_frame(canvas, 14, 8, 99, 48);
-        elements_multiline_text(canvas, 65, 26, "To unlock\npress:");
-        canvas_draw_icon(canvas, 65, 42, &I_Pin_back_arrow_10x8);
-        canvas_draw_icon(canvas, 80, 42, &I_Pin_back_arrow_10x8);
-        canvas_draw_icon(canvas, 95, 42, &I_Pin_back_arrow_10x8);
-        canvas_draw_icon(canvas, 16, 13, &I_WarningDolphin_45x42);
-        canvas_draw_dot(canvas, 17, 61);
-        break;
     case SubGhzViewReceiverBarShowUnlock:
         canvas_draw_icon(canvas, 64, 55, &I_Unlock_7x8);
         canvas_draw_str(canvas, 74, 62, "Unlocked");
         break;
-    case SubGhzViewReceiverBarShowIgnored: {
-        FuriString* text = furi_string_alloc_printf("Ignored %s", model->ignored_name);
-        subghz_view_receiver_fit_width(canvas, text, 84);
-        canvas_draw_str(canvas, 43, 62, furi_string_get_cstr(text));
-        furi_string_free(text);
-    } break;
+    case SubGhzViewReceiverBarShowIgnored:
+        furi_string_printf(str_buff, "Ignored %s", model->ignored_name);
+        subghz_view_receiver_fit_width(canvas, str_buff, 84);
+        canvas_draw_str(canvas, 43, 62, furi_string_get_cstr(str_buff));
+        break;
     default: {
         const char* frequency_str = furi_string_get_cstr(model->frequency_str);
         canvas_draw_str(canvas, 43, 62, frequency_str);
@@ -579,8 +543,18 @@ void subghz_view_receiver_draw(Canvas* canvas, SubGhzViewReceiverModel* model) {
         canvas_draw_str(canvas, 78, 62, furi_string_get_cstr(model->preset_str));
 #endif
         subghz_view_receiver_draw_history_stat(canvas, model);
+        if(model->bar_show != SubGhzViewReceiverBarShowToUnlockPress) break;
+        canvas_set_font(canvas, FontSecondary);
+        elements_bold_rounded_frame(canvas, 14, 8, 99, 48);
+        elements_multiline_text(canvas, 65, 26, "To unlock\npress:");
+        canvas_draw_icon(canvas, 65, 42, &I_Pin_back_arrow_10x8);
+        canvas_draw_icon(canvas, 80, 42, &I_Pin_back_arrow_10x8);
+        canvas_draw_icon(canvas, 95, 42, &I_Pin_back_arrow_10x8);
+        canvas_draw_icon(canvas, 16, 13, &I_WarningDolphin_45x42);
+        canvas_draw_dot(canvas, 17, 61);
     } break;
     }
+    furi_string_free(str_buff);
 }
 
 static void subghz_view_receiver_timer_callback(void* context) {
@@ -728,6 +702,7 @@ void subghz_view_receiver_exit(void* context) {
                 model->nodraw = false;
                 model->hopping_enabled = false;
                 model->bin_raw_enabled = false;
+                model->bar_show = SubGhzViewReceiverBarShowDefault;
         },
         false);
     furi_timer_stop(subghz_receiver->timer);

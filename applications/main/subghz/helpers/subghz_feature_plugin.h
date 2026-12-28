@@ -49,7 +49,7 @@ const void* subghz_feature_plugin_load(
 /** Unmap a feature plugin. A no-op if nothing is mapped. */
 void subghz_feature_plugin_unload(SubGhz* subghz, PluginManager** manager);
 
-/** Show why a load failed, then go back a scene. True if it consumed the event. */
+/** Show the missing_message of a failed load, then go back a scene. True if it consumed the event. */
 bool subghz_feature_plugin_handle_missing(SubGhz* subghz, SceneManagerEvent event);
 
 #ifdef __cplusplus

@@ -16,12 +16,6 @@ static void subghz_scene_plugin_enter_stub(void* context, uint32_t index) {
 static PluginManager** subghz_scene_plugin_deferred_unload = NULL;
 
 static void subghz_scene_plugin_on_enter(SubGhz* subghz, const char* name) {
-    // The ignore list opens on top of Read, with the heap full of signals. The send block is what
-    // is left there for the plugin, and RX has to stop so that no signal takes it first. Read
-    // starts RX again when it is back, and that takes the block again
-    subghz_txrx_stop(subghz->txrx);
-    subghz_txrx_tx_block_drop();
-
     char path[sizeof(SUBGHZ_FEATURE_PLUGIN_DIR) + 32];
     snprintf(path, sizeof(path), SUBGHZ_FEATURE_PLUGIN_DIR "subghz_%s.fal", name);
 
@@ -30,7 +24,7 @@ static void subghz_scene_plugin_on_enter(SubGhz* subghz, const char* name) {
         &subghz->scene_plugin_manager,
         SUBGHZ_SCENE_PLUGIN_APP_ID,
         path,
-        "Settings plugin\nis missing or\noutdated. Update\nresources.");
+        "Can't load plugin.\nLow memory or\nold resources.");
     if(subghz->scene_plugin) {
         PluginManager* deferred = NULL;
         PluginManager** prev_deferred = subghz_scene_plugin_deferred_unload;
@@ -49,6 +43,11 @@ static bool subghz_scene_plugin_on_event(void* context, SceneManagerEvent event)
     SubGhz* subghz = context;
     if(!subghz->scene_plugin) {
         return subghz_feature_plugin_handle_missing(subghz, event);
+    }
+    // Here rather than in the plugin, so that its memory is free before the previous scene enters
+    if((event.type == SceneManagerEventTypeCustom) &&
+       (event.event == SubGhzCustomEventSceneExit)) {
+        return scene_manager_previous_scene(subghz->scene_manager);
     }
 
     PluginManager* deferred = NULL;
@@ -81,14 +80,17 @@ static void subghz_scene_plugin_on_exit(void* context) {
     } else {
         subghz_feature_plugin_unload(subghz, &subghz->scene_plugin_manager);
     }
+    subghz_txrx_tx_block_take_back();
 }
 
 // Scene subghz_scene_<name> forwarded to subghz_<name>.fal. Only on_enter differs per scene, so
 // the scene table takes the shared event and exit handlers directly.
-#define SUBGHZ_SCENE_PLUGIN(name)                                               \
-    void subghz_scene_##name##_on_enter(void* context) {                        \
-        subghz_scene_plugin_on_enter(context, #name);                           \
-    }                                                                           \
+#define SUBGHZ_SCENE_PLUGIN(name)                        \
+    SUBGHZ_SCENE_PLUGIN_HANDLERS(name)                   \
+    void subghz_scene_##name##_on_enter(void* context) { \
+        subghz_scene_plugin_on_enter(context, #name);    \
+    }
+#define SUBGHZ_SCENE_PLUGIN_HANDLERS(name)                                      \
     bool subghz_scene_##name##_on_event(void* context, SceneManagerEvent event) \
         __attribute__((alias("subghz_scene_plugin_on_event")));                 \
     void subghz_scene_##name##_on_exit(void* context)                           \
@@ -96,4 +98,15 @@ static void subghz_scene_plugin_on_exit(void* context) {
 
 SUBGHZ_SCENE_PLUGIN(signal_settings)
 SUBGHZ_SCENE_PLUGIN(radio_settings)
-SUBGHZ_SCENE_PLUGIN(ignore_list)
+SUBGHZ_SCENE_PLUGIN_HANDLERS(ignore_list)
+
+void subghz_scene_ignore_list_on_enter(void* context) {
+    SubGhz* subghz = context;
+    // On top of Read the heap is full of signals: the send block makes room for the plugin, and
+    // RX stops so that no signal takes it first
+    subghz_txrx_stop(subghz->txrx);
+    // The loading view stays allocated, so it must not land in that room
+    view_dispatcher_show_loading(subghz->view_dispatcher);
+    subghz_txrx_tx_block_drop();
+    subghz_scene_plugin_on_enter(subghz, "ignore_list");
+}

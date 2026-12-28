@@ -436,9 +436,11 @@ void subghz_protocol_decoder_bin_raw_feed(void* context, bool level, uint32_t du
 /** 
  * Analysis of received data
  * @param instance Pointer to a SubGhzProtocolDecoderBinRAW* instance
+ * @param data_raw_ind Durations received, read once: a decoded signal resets the decoder from the radio thread
  */
-static bool
-    subghz_protocol_bin_raw_check_remote_controller(SubGhzProtocolDecoderBinRAW* instance) {
+static bool subghz_protocol_bin_raw_check_remote_controller(
+    SubGhzProtocolDecoderBinRAW* instance,
+    size_t data_raw_ind) {
     struct {
         float data;
         uint16_t count;
@@ -451,9 +453,9 @@ static bool
     uint16_t data_markup_ind = 0;
     memset(instance->data_markup, 0x00, BIN_RAW_MAX_MARKUP_COUNT * sizeof(BinRAW_Markup));
 
-    if(instance->data_raw_ind < 512) {
+    if(data_raw_ind < 512) {
         ind =
-            instance->data_raw_ind -
+            data_raw_ind -
             100; //there is usually garbage at the end of the record, we exclude it from the classification
     } else {
         ind = 512;
@@ -568,7 +570,7 @@ static bool
         } else {
             bin_raw_type = BinRAWTypeGap;
             //looking for the last occurrence of gap
-            ind = instance->data_raw_ind - 1;
+            ind = data_raw_ind - 1;
             while((ind > 0) &&
                   (DURATION_DIFF(abs(instance->data_raw[ind]), (int32_t)gap) > gap_delta)) {
                 ind--;
@@ -847,7 +849,7 @@ static bool
         // if bin_raw_type == BinRAWTypeGap
         bin_raw_debug_tag(TAG, "Sequence analysis without gap\r\n");
         ind = 0;
-        for(size_t i = 0; i < instance->data_raw_ind; i++) {
+        for(size_t i = 0; i < data_raw_ind; i++) {
             int data_temp = (int)(roundf((float)(instance->data_raw[i]) / instance->te));
             if(data_temp == 0) break; //found an interval 2 times shorter than TE, this is noise
             bin_raw_debug("%d  ", data_temp);
@@ -861,7 +863,7 @@ static bool
                         false, instance->data, ind++, BIN_RAW_BUF_DATA_SIZE);
                 }
                 if(ind == BIN_RAW_BUF_DATA_SIZE * 8) {
-                    i = instance->data_raw_ind;
+                    i = data_raw_ind;
                     break;
                 }
             }
@@ -965,8 +967,9 @@ void subghz_protocol_decoder_bin_raw_data_input_rssi(
 #endif
             instance->decoder.parser_step = BinRAWDecoderStepReset;
             instance->generic.data_count_bit = 0;
-            if(instance->data_raw_ind >= BIN_RAW_BUF_MIN_DATA_COUNT) {
-                if(subghz_protocol_bin_raw_check_remote_controller(instance)) {
+            const size_t data_raw_ind = instance->data_raw_ind;
+            if(data_raw_ind >= BIN_RAW_BUF_MIN_DATA_COUNT) {
+                if(subghz_protocol_bin_raw_check_remote_controller(instance, data_raw_ind)) {
                     bin_raw_debug_tag(TAG, "Sequence found\r\n");
                     bin_raw_debug("\tind  byte_bias\tbit_count\t\tbin_data");
                     uint16_t i = 0;

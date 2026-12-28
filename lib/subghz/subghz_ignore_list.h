@@ -2,8 +2,9 @@
  * @file subghz_ignore_list.h
  * @brief The user's list of protocols that Read does not show
  *
- * Nothing applies the list on its own: an app has to ask for it. An app that waits for one
- * protocol would break if the user ignores that protocol in Read.
+ * Nothing applies the list on its own, and the ON/OFF switch of Read is not part of it: an app
+ * has to ask, and needs a switch of its own. An app that waits for one protocol would break if
+ * the user ignores that protocol in Read.
  */
 #pragma once
 

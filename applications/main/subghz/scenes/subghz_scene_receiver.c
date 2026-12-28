@@ -2,8 +2,6 @@
 #include <dolphin/dolphin.h>
 #include <lib/subghz/protocols/bin_raw.h>
 
-#define TAG "SubGhzSceneReceiver"
-
 const NotificationSequence subghz_sequence_rx = {
     &message_green_255,
 
@@ -237,9 +235,8 @@ static void subghz_scene_add_to_history_callback(
     } else {
         // Bin RAW is recording the same signal and would list it. Only that decoder is reset, the
         // others may be halfway through a signal that is not ignored
-        SubGhzProtocolDecoderBase* bin_raw =
-            subghz_receiver_search_decoder_base_by_name(receiver, SUBGHZ_PROTOCOL_BIN_RAW_NAME);
-        bin_raw->protocol->decoder->reset(bin_raw);
+        subghz_protocol_decoder_bin_raw_reset(
+            subghz_receiver_search_decoder_base_by_name(receiver, SUBGHZ_PROTOCOL_BIN_RAW_NAME));
         // Otherwise a forgotten entry looks like broken reception
         subghz_view_receiver_show_ignored(subghz->subghz_receiver, decoder_base->protocol->name);
     }
@@ -430,15 +427,10 @@ bool subghz_scene_receiver_on_event(void* context, SceneManagerEvent event) {
             consumed = true;
             break;
         case SubGhzCustomEventViewReceiverConfig:
-            // Actually signals are received but SubGhzNotificationStateRx is not working inside Config Scene
-            scene_manager_set_scene_state(
-                subghz->scene_manager, SubGhzViewIdReceiver, SubGhzCustomEventManagerSet);
             scene_manager_next_scene(subghz->scene_manager, SubGhzSceneReceiverConfig);
             consumed = true;
             break;
         case SubGhzCustomEventViewReceiverIgnore:
-            scene_manager_set_scene_state(
-                subghz->scene_manager, SubGhzSceneIgnoreList, SubGhzIgnoreListOpenQuestion);
             scene_manager_next_scene(subghz->scene_manager, SubGhzSceneIgnoreList);
             consumed = true;
             break;

@@ -68,6 +68,10 @@ static bool subghz_txrx_tx_block_take(size_t need) {
     return true;
 }
 
+void subghz_txrx_tx_block_take_back(void) {
+    subghz_txrx_tx_block_take(subghz_txrx_tx_block_wanted);
+}
+
 size_t subghz_txrx_tx_block_size(void) {
     return subghz_txrx_tx_block_held;
 }

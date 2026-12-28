@@ -91,13 +91,6 @@ typedef enum {
 
 } SubGhzViewId;
 
-/** What the ignore list opens with, kept as its scene state */
-typedef enum {
-    SubGhzIgnoreListOpenTop,
-    SubGhzIgnoreListOpenAtSignal, // On the protocol of the signal selected in Read
-    SubGhzIgnoreListOpenQuestion, // With a question about that protocol instead of the list
-} SubGhzIgnoreListOpen;
-
 /** SubGhz load type file */
 typedef enum {
     SubGhzLoadTypeFileNoLoad,

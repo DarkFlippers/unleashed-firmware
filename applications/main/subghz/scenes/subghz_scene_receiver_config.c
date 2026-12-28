@@ -9,7 +9,7 @@ static uint8_t item_index_manual_freq = SETTING_INDEX_NONE;
 static uint8_t item_index_reset = SETTING_INDEX_NONE;
 static uint8_t item_index_lock = SETTING_INDEX_NONE;
 static uint8_t item_index_ignore_list = SETTING_INDEX_NONE;
-// Where to put the cursor when the scene is entered again
+// Back from the ignore list, the cursor returns to the row that opened it
 static uint8_t item_index_selected = 0;
 
 static VariableItem* frequency_item = NULL;
@@ -405,22 +405,24 @@ static void subghz_scene_receiver_config_set_raw_threshold_rssi(VariableItem* it
     subghz->last_settings->rssi = raw_threshold_rssi_value[index];
 }
 
-static void subghz_scene_receiver_config_set_ignore_list(VariableItem* item) {
-    SubGhz* subghz = variable_item_get_context(item);
-    uint8_t index = variable_item_get_current_value_index(item);
+static void subghz_scene_receiver_config_set_bool(VariableItem* item) {
+    bool* setting = variable_item_get_context(item);
+    *setting = variable_item_get_current_value_index(item);
 
-    variable_item_set_current_value_text(item, combobox_text[index]);
-
-    subghz->last_settings->ignore_list_on = index == 1;
+    variable_item_set_current_value_text(item, combobox_text[*setting]);
 }
 
-static void subghz_scene_receiver_config_set_delete_old_signals(VariableItem* item) {
-    SubGhz* subghz = variable_item_get_context(item);
-    uint8_t index = variable_item_get_current_value_index(item);
-
-    variable_item_set_current_value_text(item, combobox_text[index]);
-
-    subghz->last_settings->delete_old_signals = index == 1;
+static VariableItem*
+    subghz_scene_receiver_config_add_bool(SubGhz* subghz, const char* label, bool* setting) {
+    VariableItem* item = variable_item_list_add(
+        subghz->variable_item_list,
+        label,
+        COMBO_BOX_COUNT,
+        subghz_scene_receiver_config_set_bool,
+        setting);
+    variable_item_set_current_value_index(item, *setting);
+    variable_item_set_current_value_text(item, combobox_text[*setting]);
+    return item;
 }
 
 static void subghz_scene_receiver_config_var_list_enter_callback(void* context, uint32_t index) {
@@ -529,8 +531,6 @@ void subghz_scene_receiver_config_on_enter(void* context) {
     frequency_item = item;
     item_count++;
     value_index = subghz_scene_receiver_config_next_frequency(preset.frequency, subghz);
-    scene_manager_set_scene_state(
-        subghz->scene_manager, SubGhzSceneReceiverConfig, (uint32_t)item);
     variable_item_set_current_value_index(item, value_index);
     char text_buf[12] = {0};
     subghz_scene_receiver_config_format_freq(text_buf, sizeof(text_buf), preset.frequency);
@@ -559,16 +559,9 @@ void subghz_scene_receiver_config_on_enter(void* context) {
         item, subghz_setting_get_preset_name(setting, value_index));
 
     if(!is_read_raw) {
-        item = variable_item_list_add(
-            subghz->variable_item_list,
-            "Ignore List",
-            COMBO_BOX_COUNT,
-            subghz_scene_receiver_config_set_ignore_list,
-            subghz);
+        item = subghz_scene_receiver_config_add_bool(
+            subghz, "Ignore List", &subghz->last_settings->ignore_list_on);
         item_count++;
-        value_index = subghz->last_settings->ignore_list_on;
-        variable_item_set_current_value_index(item, value_index);
-        variable_item_set_current_value_text(item, combobox_text[value_index]);
         variable_item_set_locked(
             item,
             subghz_ignore_list_is_empty(subghz->ignore_list),
@@ -603,17 +596,11 @@ void subghz_scene_receiver_config_on_enter(void* context) {
         variable_item_set_current_value_index(item, value_index);
         variable_item_set_current_value_text(item, combobox_text[value_index]);
 
-        item = variable_item_list_add(
-            subghz->variable_item_list,
+        subghz_scene_receiver_config_add_bool(
+            subghz,
             "Delete old signals when memory is full",
-            COMBO_BOX_COUNT,
-            subghz_scene_receiver_config_set_delete_old_signals,
-            subghz);
+            &subghz->last_settings->delete_old_signals);
         item_count++;
-
-        value_index = subghz->last_settings->delete_old_signals;
-        variable_item_set_current_value_index(item, value_index);
-        variable_item_set_current_value_text(item, combobox_text[value_index]);
     }
 
     // Enable speaker, will send all incoming noises and signals to speaker so you can listen how your remote sounds like :)
@@ -673,8 +660,6 @@ bool subghz_scene_receiver_config_on_event(void* context, SceneManagerEvent even
             consumed = true;
         } else if(event.event == SubGhzCustomEventSceneSettingIgnoreList) {
             item_index_selected = item_index_ignore_list;
-            scene_manager_set_scene_state(
-                subghz->scene_manager, SubGhzSceneIgnoreList, SubGhzIgnoreListOpenAtSignal);
             scene_manager_next_scene(subghz->scene_manager, SubGhzSceneIgnoreList);
             consumed = true;
         } else if(event.event == SubGhzCustomEventSceneSettingResetToDefault) {

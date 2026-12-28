@@ -119,8 +119,6 @@ bool subghz_scene_start_on_event(void* context, SceneManagerEvent event) {
         } else if(event.event == SubmenuIndexIgnoreList) {
             scene_manager_set_scene_state(
                 subghz->scene_manager, SubGhzSceneStart, SubmenuIndexIgnoreList);
-            scene_manager_set_scene_state(
-                subghz->scene_manager, SubGhzSceneIgnoreList, SubGhzIgnoreListOpenTop);
             scene_manager_next_scene(subghz->scene_manager, SubGhzSceneIgnoreList);
             return true;
         } else if(event.event == SubmenuIndexExtSettings) {
