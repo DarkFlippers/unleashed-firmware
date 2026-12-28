@@ -1354,6 +1354,38 @@ MU_TEST(subghz_bin_raw_reset_while_recording_test) {
     mu_assert_int_eq(2, after[2]);
 }
 
+MU_TEST(subghz_bin_raw_uneven_gaps_test) {
+    uint32_t found = 0;
+    SubGhzProtocolDecoderBase* decoder = subghz_bin_raw_test_alloc(&found);
+
+    // Only the first gap is close to their running average, so nothing is before the last one
+    subghz_bin_raw_test_rssi(decoder, -100);
+    subghz_bin_raw_test_rssi(decoder, -40);
+    for(uint32_t i = 0; i < 200; i++) {
+        const bool level = i % 2 == 0;
+        uint32_t duration = level ? 400 : 1200;
+        if(i == 0) duration = 10000;
+        if(i == 40 || i == 80) duration = 12400;
+        decoder->protocol->decoder->feed(decoder, level, duration);
+    }
+    subghz_bin_raw_test_rssi(decoder, -100);
+    const uint32_t nothing_before_gap = found;
+
+    // 20% of these gaps does not fit in 16 bits
+    subghz_bin_raw_test_rssi(decoder, -40);
+    for(uint32_t i = 0; i < 200; i++) {
+        const bool level = i % 2 == 0;
+        uint32_t duration = level ? 400 : 1200;
+        if(i % 32 == 31) duration = i == 31 ? 330000 : 360000;
+        decoder->protocol->decoder->feed(decoder, level, duration);
+    }
+    subghz_bin_raw_test_rssi(decoder, -100);
+    decoder->protocol->decoder->free(decoder);
+
+    mu_assert_int_eq(0, nothing_before_gap);
+    mu_assert_int_eq(1, found);
+}
+
 static int32_t subghz_bin_raw_test_reset_thread(void* context) {
     SubGhzProtocolDecoderBase* decoder = context;
     // Into the analysis of a full buffer, estimated to take 4 ms or more
@@ -1520,6 +1552,7 @@ MU_TEST_SUITE(subghz) {
     MU_RUN_TEST(subghz_ignore_list_test);
     MU_RUN_TEST(subghz_ignore_list_load_test);
     MU_RUN_TEST(subghz_ignore_list_all_names_test);
+    MU_RUN_TEST(subghz_bin_raw_uneven_gaps_test);
     MU_RUN_TEST(subghz_bin_raw_reset_while_recording_test);
     MU_RUN_TEST(subghz_bin_raw_reset_while_analysing_test);
     subghz_test_deinit();

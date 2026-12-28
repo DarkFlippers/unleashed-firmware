@@ -494,7 +494,7 @@ static bool subghz_protocol_bin_raw_check_remote_controller(
 
     bool te_ok = false;
     uint16_t gap_ind = 0;
-    uint16_t gap_delta = 0;
+    uint32_t gap_delta = 0;
     uint32_t gap = 0;
     int data_temp = 0;
     BinRAWType bin_raw_type = BinRAWTypeUnknown;
@@ -577,9 +577,11 @@ static bool subghz_protocol_bin_raw_check_remote_controller(
             //looking for the last occurrence of gap
             ind = data_raw_ind - 1;
             while((ind > 0) &&
-                  (DURATION_DIFF(abs(instance->data_raw[ind]), (int32_t)gap) > gap_delta)) {
+                  (DURATION_DIFF((uint32_t)abs(instance->data_raw[ind]), gap) > gap_delta)) {
                 ind--;
             }
+            // Only the pulses before the last gap are used, and there are none
+            if(ind == 0) return false;
             gap_ind = ind;
         }
     }
@@ -611,7 +613,7 @@ static bool subghz_protocol_bin_raw_check_remote_controller(
                 }
             }
             //split into full bytes if gap is caught
-            if(DURATION_DIFF(abs(instance->data_raw[gap_ind]), (int32_t)gap) < gap_delta) {
+            if(DURATION_DIFF((uint32_t)abs(instance->data_raw[gap_ind]), gap) < gap_delta) {
                 instance->data_markup[data_markup_ind].byte_bias = ind >> 3;
                 instance->data_markup[data_markup_ind++].bit_count = bit_count;
                 bit_count = 0;
