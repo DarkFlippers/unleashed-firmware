@@ -18,6 +18,7 @@
 - NFC: **Fix `nfc dump` in the CLI always failing on ISO15693 tags other than SLIX and showing no error when the file cannot be saved, small card files shown as saved when the SD card is full, and the app getting stuck after a failed save** (by @mishamyte | PR #1350 | Fixes #1348 & #1349)
 - Desktop: **Keep the built-in TV animation out of the draw while the SD card has animations for the current mood and level, so it is no longer mixed into custom playlists** (by @mishamyte | PR #1351 | Fixes #1264)
 - SubGHz: **Free 8 KB of RAM when Bin RAW is switched off in Read (unless old signals are deleted automatically), vibrate when Bin RAW is on but there is no memory to capture** (by @mishamyte | PR #1352 | Fixes #1323)
+- SubGHz: **Fix a possible crash in Read with Bin RAW on, when a signal has uneven pauses** (by @mishamyte | PR #1456 | Fixes #1455)
 - SubGHz: **Fix a possible crash when leaving Frequency Analyzer right after saving a frequency** (by @jtpydk5gyh-alt | PR #1342)
 - NFC: **Answer readers up to 19 us sooner in emulation, by dropping a chip read on every NFC event whose result was never used** (by @mishamyte | PR #1356 | Fixes #1279)
 - NFC: **Fix wrong frame durations and reader frame times in emulation traces of ISO15693 cards** (by @mishamyte | PR #1420 | Fixes #1416)
