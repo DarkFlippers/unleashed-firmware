@@ -5,6 +5,9 @@
 
 #define SUBGHZ_PROTOCOL_BIN_RAW_NAME "BinRAW"
 
+// One free block of this size holds all that the encoder allocates
+#define SUBGHZ_PROTOCOL_BIN_RAW_TX_BLOCK 11008
+
 typedef struct SubGhzProtocolDecoderBinRAW SubGhzProtocolDecoderBinRAW;
 typedef struct SubGhzProtocolEncoderBinRAW SubGhzProtocolEncoderBinRAW;
 

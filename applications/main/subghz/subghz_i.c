@@ -22,37 +22,23 @@ void subghz_blink_stop(SubGhz* subghz) {
 }
 
 // Deleting old signals makes room for a send as well as for a reception: the list is what
-// is holding the heap, so the oldest records go until the block this one needs can be held.
-// Only records older than the one being sent are dropped, so it is never the one that goes,
-// and the chosen index moves down with them so it still points at the same signal
-static bool subghz_tx_make_room(SubGhz* subghz, FlipperFormat* flipper_format) {
-    if(!subghz->last_settings->delete_old_signals) return false;
+// is holding the heap, so the oldest record goes and the send tries again. Only records
+// older than the one being sent are dropped, so it is never the one that goes, and the
+// chosen index moves down with them so it still points at the same signal
+static bool subghz_tx_make_room(SubGhz* subghz) {
+    if(!subghz->last_settings->delete_old_signals || (subghz->idx_menu_chosen == 0)) return false;
 
-    // The send that just failed has read the same key, so this cannot fail
-    FuriString* protocol = furi_string_alloc();
-    flipper_format_rewind(flipper_format);
-    flipper_format_read_string(flipper_format, "Protocol", protocol);
-    const size_t need = subghz_txrx_tx_block_need(furi_string_get_cstr(protocol));
-    // Not kept for the loop: it could sit in the middle of the room that is made
-    furi_string_free(protocol);
-
-    // A delete asks for the widest block in the list. If that fits it is kept, if not this signal
-    // may still need less
-    while((subghz_txrx_tx_block_size() < need) && !subghz_txrx_tx_block_reserve(need)) {
-        if(subghz->idx_menu_chosen == 0) return false;
-        subghz_history_delete_item(subghz->history, 0);
-        subghz_view_receiver_delete_item(subghz->subghz_receiver, 0);
-        subghz->idx_menu_chosen--;
-    }
+    subghz_history_delete_item(subghz->history, 0);
+    subghz_view_receiver_delete_item(subghz->subghz_receiver, 0);
+    subghz->idx_menu_chosen--;
     return true;
 }
 
 bool subghz_tx_start(SubGhz* subghz, FlipperFormat* flipper_format) {
-    SubGhzTxRxStartTxState state = subghz_txrx_tx_start(subghz->txrx, flipper_format);
-    if((state == SubGhzTxRxStartTxStateErrorNoMemory) &&
-       subghz_tx_make_room(subghz, flipper_format)) {
+    SubGhzTxRxStartTxState state;
+    do {
         state = subghz_txrx_tx_start(subghz->txrx, flipper_format);
-    }
+    } while((state == SubGhzTxRxStartTxStateErrorNoMemory) && subghz_tx_make_room(subghz));
     switch(state) {
     case SubGhzTxRxStartTxStateErrorParserOthers:
         dialog_message_show_storage_error(
@@ -77,7 +63,7 @@ void subghz_dialog_message_no_memory(SubGhz* subghz) {
     dialog_message_set_header(message, "Not enough memory", 63, 3, AlignCenter, AlignTop);
     dialog_message_set_text(
         message,
-        "Signal can only\nbe saved.\nDelete old signals\nto send it.",
+        "Signal can only\nbe saved.\nDelete signals\nto send it.",
         0,
         17,
         AlignLeft,

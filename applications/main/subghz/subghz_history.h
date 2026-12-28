@@ -29,22 +29,20 @@ extern "C" {
  * BIN_RAW_BUF_HEAP_LEFT in bin_raw.c has to follow it */
 #define SUBGHZ_HISTORY_RESERVE_ITEM 6144
 
-/** A BinRAW capture prints up to 2048 bytes as hex text and grows by realloc, so the old
- * and the new copy are live at once */
+/** A BinRAW capture prints up to 512 bytes as about 2100 characters of text, which grows by
+ * realloc, so the old and the new copy are live at once */
 #define SUBGHZ_HISTORY_RESERVE_RAW 14336
 
-/** Largest single allocation one record makes, which has to come out of one block. For a
+/** What the largest allocation of one record needs in one block. For a
  * decoded signal that is the string the protocol serializes itself into, a few hundred
  * bytes. Asking for more than it needs makes a delete free nothing until several freed
  * records happen to merge, which is what made one signal drop a whole run of them. The
- * string is grown by doubling, so the last step asks for as much again as it already holds */
+ * string grows by half of its size, so the last steps have the old and the new one live at
+ * once, next to holes too small for either: up to 7300 bytes for a BinRAW text. 1024 covers
+ * 362 characters. Longer ones take 1480, but asking for that nearly doubles what "Delete old
+ * signals" drops */
 #define SUBGHZ_HISTORY_BLOCK_ITEM 1024
-#define SUBGHZ_HISTORY_BLOCK_RAW  6144
-
-/** What the allocator puts in front of a block, rounded up to its alignment. A free block
- * of exactly N bytes cannot serve a request for N, so every size checked here carries this
- * on top - and no more than this, or a block just freed reads as too small to take back */
-#define SUBGHZ_HISTORY_BLOCK_OVERHEAD 8
+#define SUBGHZ_HISTORY_BLOCK_RAW  7680
 
 /** Extra room a full history has to get back before it counts as not full again. At the
  * point it fills up the margin is a few hundred bytes, and anything else that runs - a
@@ -68,8 +66,8 @@ bool subghz_history_is_full(SubGhzHistory* instance, uint8_t type);
 /** Is what the history is short of plain heap? Dropping a record always returns some, so
  * while this is true dropping another one gets closer to room. A block wide enough for a
  * big signal is the other case: that only appears if freed records happen to sit next to
- * each other, and a run of small ones never will, so whoever is making room has to stop
- * there instead of emptying the list for a signal that gets turned away anyway
+ * each other, and a run of small ones never will, so a reception that is making room has to
+ * stop there instead of emptying the list for a signal that gets turned away anyway
  *
  * @param   instance  SubGhzHistory instance
  * @param   type      SubGhzProtocolType of the signal about to be stored

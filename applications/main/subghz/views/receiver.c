@@ -31,6 +31,10 @@ typedef struct {
     uint8_t type;
 } SubGhzReceiverMenuItem;
 
+_Static_assert(
+    sizeof(SubGhzReceiverMenuItem) <= 12,
+    "Update the list growth in subghz_history_has_block_for()");
+
 ARRAY_DEF(SubGhzReceiverMenuItemArray, SubGhzReceiverMenuItem, M_POD_OPLIST) //-V658
 
 #define M_OPL_SubGhzReceiverMenuItemArray_t() \
