@@ -102,6 +102,11 @@ struct SubGhzProtocolEncoderBinRAW {
     uint32_t te;
 };
 SUBGHZ_ASSERT_ENCODER_COMMON_LAYOUT(SubGhzProtocolEncoderBinRAW);
+_Static_assert(
+    sizeof(SubGhzProtocolEncoderBinRAW) + BIN_RAW_UPLOAD_SIZE * sizeof(LevelDuration) +
+            BIN_RAW_BUF_DATA_SIZE + 4 * BIN_RAW_BUF_OVERHEAD <=
+        11008,
+    "Update the BinRAW row in subghz_txrx.c");
 
 const SubGhzProtocolDecoder subghz_protocol_bin_raw_decoder = {
     .alloc = subghz_protocol_decoder_bin_raw_alloc,

@@ -23,7 +23,8 @@
 #define SUBGHZ_TX_RADIO_BLOCK (FURI_HAL_SUBGHZ_ASYNC_TX_BUFFER_FULL * sizeof(uint32_t) + 64)
 
 // An upload buffer has to come out of one block, and the five below are the only ones that
-// need more than the default. RAW is not measured: it takes its buffers while it reads the signal
+// need more than the default. RAW only gets the default: it takes its buffers later, when it
+// reads the signal
 static const struct {
     const char* name;
     uint16_t block;
@@ -86,10 +87,7 @@ size_t subghz_txrx_tx_block_size(void) {
 
 void subghz_txrx_tx_block_shrink(size_t need) {
     subghz_txrx_tx_block_wanted = MIN(subghz_txrx_tx_block_wanted, need);
-    if(need < subghz_txrx_tx_block_held) {
-        subghz_txrx_tx_block_drop();
-        subghz_txrx_tx_block_take(need);
-    }
+    if(need < subghz_txrx_tx_block_held) subghz_txrx_tx_block_reserve(need);
 }
 
 bool subghz_txrx_tx_block_reserve(size_t need) {
@@ -515,18 +513,19 @@ SubGhzTxRxStartTxState subghz_txrx_tx_start(SubGhzTxRx* instance, FlipperFormat*
         subghz_txrx_tx_block_drop();
         ret = SubGhzTxRxStartTxStateOk;
 
-        const bool fits = subghz_txrx_tx_memory_available(
+        bool fits = subghz_txrx_tx_memory_available(
             subghz_txrx_tx_block_need(furi_string_get_cstr(temp_str)));
         if(fits) {
             instance->transmitter = subghz_transmitter_alloc_init(
                 instance->environment, furi_string_get_cstr(temp_str));
-        }
-
-        if(!fits ||
-           (instance->transmitter && !subghz_txrx_tx_memory_available(SUBGHZ_TX_RADIO_BLOCK))) {
             // The radio is asked for before the encoder reads the signal, as that can move a
             // rolling counter. KeeLoq and Alutech packs grow their buffer only after this
-            FURI_LOG_E(TAG, "Not enough free heap");
+            fits = subghz_txrx_tx_memory_available(SUBGHZ_TX_RADIO_BLOCK);
+        }
+
+        if(!fits) {
+            // Not an error line: "Delete old signals" can come through here once per signal
+            FURI_LOG_D(TAG, "Not enough free heap");
             ret = SubGhzTxRxStartTxStateErrorNoMemory;
         } else if(instance->transmitter) {
             if(subghz_transmitter_deserialize(instance->transmitter, flipper_format) ==
