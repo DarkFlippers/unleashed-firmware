@@ -23,8 +23,7 @@ typedef struct SubGhzIgnoreList SubGhzIgnoreList;
 
 /** Allocate the list and fill it from the file on the SD card
  *
- * No file or a read error is not reported: the list is then empty, or ends at the error. The five
- * old "Ignore ..." options of Read are not in the file until Read has saved the list once.
+ * No file or a read error is not reported: the list is then empty, or ends at the error.
  *
  * @return     SubGhzIgnoreList* instance
  */

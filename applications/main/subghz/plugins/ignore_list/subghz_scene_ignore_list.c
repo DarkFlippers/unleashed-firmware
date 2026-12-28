@@ -324,8 +324,6 @@ SECOND_SECTION static void save(SubGhz* subghz, bool on) {
     settings->ignore_list_on = on && !subghz_ignore_list_is_empty(subghz->ignore_list);
 
     const bool written = write_file(subghz->ignore_list);
-    // The old options are entries in the file now
-    if(written) settings->ignore_filter = 0;
 
     subghz->ignore_list_unsaved = !subghz_last_settings_save(settings) || !written;
     if(subghz->ignore_list_unsaved) {
@@ -392,10 +390,8 @@ static void open_list(SubGhz* subghz, const SubGhzProtocol* signal) {
             model->count = count;
             model->first_listened = first_listened;
             model->undo_row = ROW_NONE;
-            // Even if the user only looks: the old options have to get into the file, and a
-            // failed save is tried again
-            model->changed = (subghz->last_settings->ignore_filter != 0) ||
-                             subghz->ignore_list_unsaved;
+            // Even if the user only looks: a failed save is tried again
+            model->changed = subghz->ignore_list_unsaved;
             // Not on an action, where a quick OK would change everything
             model->cursor = ROW_FIRST;
             for(uint8_t i = ROW_FIRST; i < count; i++) {

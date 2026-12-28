@@ -55,7 +55,7 @@
 - `Read` -> `Config` -> `Ignore List` turns the whole list `ON` or `OFF` and keeps what is on it
 - Ignoring a protocol, in the list or with the question, also turns the switch on for the whole list. An empty list turns it off, so `Listen to all` does too
 - `Reset to default` turns it off too and keeps the list
-- The old options `Ignore Alarms`, `Ignore Sensors`, `Ignore Princeton`, `Ignore ReversRB2` and `Ignore Nice Flor-S / Nice One` are gone. The protocols you ignored with them are on the list. They get into the file with the first change, or once you have opened and left the list
+- The old options `Ignore Alarms`, `Ignore Sensors`, `Ignore Princeton`, `Ignore ReversRB2` and `Ignore Nice Flor-S / Nice One` are replaced by this list
 
 
 <br>
