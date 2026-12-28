@@ -2,6 +2,7 @@
 #include "radio_device_loader.h"
 
 #include <lib/subghz/transmitter.h>
+#include <lib/subghz/blocks/custom_btn.h>
 #include <lib/subghz/devices/devices.h>
 #include <lib/subghz/devices/cc1101_int/cc1101_int_interconnect.h>
 #include <lib/subghz/protocols/protocol_items.h>
@@ -349,6 +350,7 @@ static void js_subghz_transmit_file(struct mjs* mjs) {
             repeat = 1;
         }
 
+        subghz_custom_btns_reset();
         transmitter = subghz_transmitter_alloc_init(environment, furi_string_get_cstr(temp_str));
         if(!transmitter) {
             mjs_prepend_errorf(mjs, MJS_INTERNAL_ERROR, "Failed to init transmitter");

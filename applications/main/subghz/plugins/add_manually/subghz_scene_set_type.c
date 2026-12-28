@@ -4,6 +4,7 @@
 #include <subghz/helpers/subghz_gen_info.h>
 #include <subghz/scenes/subghz_scene_start.h>
 #include <lib/subghz/blocks/math.h>
+#include <lib/subghz/blocks/custom_btn.h>
 
 #define TAG "SubGhzSetType"
 
@@ -138,6 +139,7 @@ void subghz_scene_set_type_on_enter(void* context) {
 bool subghz_scene_set_type_generate_protocol_from_infos(SubGhz* subghz) {
     GenInfo gen_info = *subghz->gen_info;
     bool generated_protocol = false;
+    subghz_custom_btns_reset();
     switch(gen_info.type) {
     case GenData:
         if(gen_info.data.te) {

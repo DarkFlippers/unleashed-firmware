@@ -1171,6 +1171,8 @@ static void subghz_cli_command_chat(PipeSide* pipe, FuriString* args) {
 static void execute(PipeSide* pipe, FuriString* args, void* context) {
     FuriString* cmd;
     cmd = furi_string_alloc();
+    // Commands leave the button of their signal behind
+    subghz_custom_btns_reset();
 
     do {
         if(!args_read_string_and_trim(args, cmd)) {
