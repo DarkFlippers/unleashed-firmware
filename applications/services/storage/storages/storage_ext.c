@@ -663,8 +663,8 @@ static SDError storage_ext_check_rename(const char* old_path, const char* new_pa
         if(*end != '/' && *end != '\\') continue;
         *end = '\0';
         result = f_opendir(&dir, parent);
-        if(result == FR_INVALID_NAME) {
-            result = FR_OK; // Between two slashes, f_rename() refuses all others
+        if(result == FR_INVALID_NAME || result == FR_INVALID_DRIVE) {
+            result = FR_OK; // f_rename() refuses bad names, but not "//"
         } else if(result == FR_OK && dir.obj.sclust == cluster) {
             result = FR_INVALID_NAME;
         }

@@ -64,6 +64,7 @@
 - iButton: **Fix a key reported as saved when the SD card is full** (by @mishamyte | PR #1399)
 - JS: **Add the `nfc` module, so scripts can read, emulate and save NFC cards** (by @mishamyte | PR #1400 | Closes #1398)
 - JS: **Fix scripts hanging when `subghz` is used while `spi` holds the bus** (by @mishamyte | PR #1400)
+- JS: **A failed `openFile()` or `readDirectory()` of the storage module no longer keeps the path locked until a reboot** (by @mishamyte | PR #1440)
 - NFC: **Fix FeliCa Lite emulation answering block 0xA0 with memory outside the card data** (by @mishamyte | PR #1402 | Fixes #1401)
 - NFC: **Fix a reboot when a reader writes to an emulated FeliCa Lite card that has a reserved value in MC[2]** (by @mishamyte | PR #1404 | Fixes #1403)
 - NFC: **Fix reboots when a reader writes to the REG block of an emulated FeliCa Lite card with a 3-byte list element, or asks for the systems of an emulated card with 58 or more of them** (by @mishamyte | PR #1407 | Fixes #1405 & #1406)
