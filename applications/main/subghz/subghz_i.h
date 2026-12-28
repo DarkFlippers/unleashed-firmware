@@ -103,7 +103,7 @@ struct SubGhz {
     // the LED ends up saying the opposite of the bar. Decided once, read everywhere
     bool history_full;
 
-    // Feature plugins, mapped on demand: the analyzer and the settings scenes while their scene
+    // Feature plugins, mapped on demand: the analyzer and the scene plugins while their scene
     // is current, Add Manually until the start scene is reached again. The resolver they share is
     // refcounted rather than owned by whichever loaded first.
     CompositeApiResolver* api_resolver;
@@ -128,13 +128,14 @@ struct SubGhz {
     // indexes. Never hold it across anything that stops RX: stopping joins the worker
     // thread, and that thread may be waiting for this very mutex
     FuriMutex* history_mutex;
-    // Set once Info has the signal at idx_menu_chosen open, until the list is shown again.
-    // Send and Save act on that signal, so while this is set it is never dropped to make
-    // room, and idx_menu_chosen follows it instead of following the list's cursor
+    // Set when Info, Config or the ignore list is opened at the signal idx_menu_chosen, until
+    // the list is shown again. Send, Save and the question about ignoring act on that signal,
+    // so while this is set it is never dropped to make room, and idx_menu_chosen follows it
+    // instead of following the list's cursor
     bool history_item_open;
     WheelInput* wheel_input;
     SubGhzViewReceiverInfo* subghz_receiver_info;
-    bool ignore_list_unsaved; // The last save failed: the card does not hold the list
+    bool ignore_list_unsaved; // The last save of the list or its switch failed: memory is newer
 };
 
 #ifdef __cplusplus

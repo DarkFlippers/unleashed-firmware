@@ -696,10 +696,10 @@ void subghz_scene_receiver_config_on_exit(void* context) {
     variable_item_list_set_selected_item(subghz->variable_item_list, 0);
     variable_item_list_reset(subghz->variable_item_list);
 
-    // The other settings fail in silence, but the old switch would hide signals at the next start
+    // With an ignore list a wrong switch hides signals at the next start. The rest can fail in silence
     if(!subghz_last_settings_save(subghz->last_settings) &&
-       (subghz->last_settings->ignore_list_on != subghz->last_settings->ignore_list_on_saved)) {
-        dialog_message_show_storage_error(subghz->dialogs, "Cannot save\nIgnore List");
+       !subghz_ignore_list_is_empty(subghz->ignore_list)) {
+        dialog_message_show_storage_error(subghz->dialogs, "Cannot save\nsettings");
     }
     scene_manager_set_scene_state(
         subghz->scene_manager, SubGhzSceneReadRAW, SubGhzCustomEventManagerNoSet);

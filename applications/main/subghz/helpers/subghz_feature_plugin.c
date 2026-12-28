@@ -34,8 +34,7 @@ const void* subghz_feature_plugin_load(
     const char* path) {
     furi_assert(!*manager);
 
-    // Before anything else: a signal that lands meanwhile could move the cursor of Read, and take
-    // the heap the plugin needs
+    // First, so that no new signal takes the heap the plugin needs
     subghz_txrx_stop(subghz->txrx);
 
     // Mapping is an SD read, and the scene being entered has already reset the menu drawn behind

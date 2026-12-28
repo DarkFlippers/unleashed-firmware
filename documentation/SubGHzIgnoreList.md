@@ -53,7 +53,7 @@
 ## The switch
 
 - `Read` -> `Config` -> `Ignore List` turns the whole list `ON` or `OFF` and keeps what is on it
-- Ignoring a protocol, in the list or with the question, also turns the switch on for the whole list. `Listen to all`, or an empty list, turns it off
+- Ignoring a protocol, in the list or with the question, also turns the switch on for the whole list. An empty list turns it off, so `Listen to all` does too
 - `Reset to default` turns it off too and keeps the list
 - The old options `Ignore Alarms`, `Ignore Sensors`, `Ignore Princeton`, `Ignore ReversRB2` and `Ignore Nice Flor-S / Nice One` are gone. The protocols you ignored with them are on the list. They get into the file with the first change, or once you have opened and left the list
 
@@ -65,6 +65,7 @@
 
 - `SD Card/subghz/assets/ignored_protocols.txt`, one protocol name per line, spelled exactly as in the list: `Nice FloR-S`
 - Names that this firmware does not know stay in the file, so a list from a newer version survives a downgrade. The switch does not survive a firmware without this list: turn it on again when you are back
+- If `Cannot read Ignore List` keeps coming back, delete the file and start a new list
 - You can copy the file to another Flipper. Close `Sub-GHz` before you replace it, then turn on `Read` -> `Config` -> `Ignore List`: the file does not hold the switch
 
 

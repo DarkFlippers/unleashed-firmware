@@ -1356,7 +1356,7 @@ MU_TEST(subghz_bin_raw_reset_while_recording_test) {
 
 static int32_t subghz_bin_raw_test_reset_thread(void* context) {
     SubGhzProtocolDecoderBase* decoder = context;
-    // Into the analysis of a full buffer, which is counted to take 4 ms or more
+    // Into the analysis of a full buffer, estimated to take 4 ms or more
     furi_delay_tick(2);
     decoder->protocol->decoder->reset(decoder);
     return 0;
@@ -1373,7 +1373,7 @@ static void subghz_bin_raw_test_feed_gaps(SubGhzProtocolDecoderBase* decoder, ui
         if(i < longest) {
             duration = gap;
             gap = gap * 13 / 10;
-        } else if((i - longest) % 50 == 49) {
+        } else if((i - longest) % 50 == 48) {
             duration = gap;
         }
         decoder->protocol->decoder->feed(decoder, level, duration);
@@ -1387,7 +1387,8 @@ MU_TEST(subghz_bin_raw_reset_while_analysing_test) {
     FuriThread* thread =
         furi_thread_alloc_ex("BinRawReset", 1024, subghz_bin_raw_test_reset_thread, decoder);
     furi_thread_set_priority(thread, FuriThreadPriorityHighest);
-    uint32_t after[4];
+    static const uint32_t expected[] = {1, 1, 2, 2};
+    uint32_t after[COUNT_OF(expected)] = {0};
     for(size_t i = 0; i < COUNT_OF(after); i++) {
         const bool gaps = i >= 2;
         const bool reset = i % 2 == 1;
@@ -1402,14 +1403,15 @@ MU_TEST(subghz_bin_raw_reset_while_analysing_test) {
         subghz_bin_raw_test_rssi(decoder, -100);
         if(reset) furi_thread_join(thread);
         after[i] = found;
+        // With the bug, the next one could read outside the buffer and reboot
+        if(found != expected[i]) break;
     }
     furi_thread_free(thread);
     decoder->protocol->decoder->free(decoder);
 
-    mu_assert_int_eq(1, after[0]);
-    mu_assert_int_eq(1, after[1]);
-    mu_assert_int_eq(2, after[2]);
-    mu_assert_int_eq(2, after[3]);
+    for(size_t i = 0; i < COUNT_OF(after); i++) {
+        mu_assert_int_eq(expected[i], after[i]);
+    }
 }
 
 MU_TEST_SUITE(subghz) {

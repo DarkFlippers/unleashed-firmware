@@ -25,7 +25,6 @@ typedef struct {
     bool protocol_file_names;
     bool enable_hopping;
     bool ignore_list_on;
-    bool ignore_list_on_saved; // The same in the file
     // The old "Ignore ..." options, kept until the ignore list is saved with their protocols
     uint32_t ignore_filter;
     uint32_t filter;

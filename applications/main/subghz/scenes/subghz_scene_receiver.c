@@ -123,8 +123,8 @@ static uint16_t subghz_scene_receiver_delete_old_signals(SubGhz* subghz, uint8_t
     size_t widest = 0;
     while((subghz_history_get_last_index(subghz->history) > 0) &&
           subghz_history_is_full(subghz->history, type)) {
-        // The signal that is open in Info is the one Send and Save act on, so it is never
-        // the one that goes. When it has become the oldest, the one after it goes instead
+        // The signal that is open is the one Send, Save and the ignore list act on, so it is
+        // never the one that goes. When it has become the oldest, the one after it goes instead
         const bool open_is_oldest = subghz->history_item_open && (subghz->idx_menu_chosen == 0);
         const uint16_t drop = open_is_oldest ? 1 : 0;
         if(drop >= subghz_history_get_last_index(subghz->history)) break;
@@ -366,11 +366,11 @@ bool subghz_scene_receiver_on_event(void* context, SceneManagerEvent event) {
         furi_mutex_acquire(subghz->history_mutex, FuriWaitForever);
         // Save cursor position before going to any other dialog
         subghz->idx_menu_chosen = subghz_view_receiver_get_idx_menu(subghz->subghz_receiver);
-        // Config and Hold OK open the ignore list at this signal
         if(event.event == SubGhzCustomEventViewReceiverOK ||
            event.event == SubGhzCustomEventViewReceiverConfig ||
            event.event == SubGhzCustomEventViewReceiverIgnore) {
-            // Opened from this moment, not from when Info is entered: a signal landing in
+            // Config is here because it opens the ignore list at this signal.
+            // Opened from this moment, not from when the scene is entered: a signal landing in
             // between moves the cursor off the last entry, and the index would follow it.
             // Not opened at all if making room has just emptied the list
             subghz->history_item_open =

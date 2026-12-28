@@ -2,9 +2,13 @@
 #include <subghz/subghz_i.h>
 #include <gui/elements.h>
 #include <lib/subghz/subghz_protocol_registry.h>
-#include <toolbox/stream/file_stream.h>
+#include <storage/storage.h>
 
-#define TAG "SubGhzIgnoreList"
+// The loader needs every section in one piece, with 1 KB to spare. A full Read with "Delete old
+// signals" on leaves about 3.6 KB, so a part of the code has its own section
+#define SECOND_SECTION __attribute__((section(".code2"), noinline))
+
+#define TMP_PATH SUBGHZ_IGNORE_LIST_PATH ".tmp"
 
 #define ROW_HEIGHT     12
 #define ROWS_ON_SCREEN 4
@@ -20,7 +24,7 @@
 typedef enum {
     RowListened,
     RowIgnored,
-    RowNewlyIgnored, // Turns the switch on: a mark that does nothing would look like a bug
+    RowMarked, // With OK. Turns the switch on: a mark that does nothing would look like a bug
 } RowState;
 
 typedef struct {
@@ -41,6 +45,9 @@ typedef struct {
 } Model;
 
 static View* view = NULL;
+
+// Names in the file that this firmware does not know. Saving the list keeps them
+static FuriString* unknown_names = NULL;
 
 // "iDo 117/111" starts with a small letter
 static char row_letter(const Model* model, uint8_t row) {
@@ -131,7 +138,7 @@ static void press_ok(Model* model) {
     model->changed = true;
 
     if(model->cursor >= ROW_FIRST) {
-        row->state = (row->state != RowListened) ? RowListened : RowNewlyIgnored;
+        row->state = (row->state != RowListened) ? RowListened : RowMarked;
         model->undo_row = ROW_NONE;
     } else if(model->cursor == model->undo_row) {
         for(uint8_t i = ROW_FIRST; i < model->count; i++) {
@@ -141,8 +148,7 @@ static void press_ok(Model* model) {
     } else {
         for(uint8_t i = ROW_FIRST; i < model->count; i++) {
             model->rows[i].undo = model->rows[i].state;
-            model->rows[i].state = (model->cursor == ROW_IGNORE_ALL) ? RowNewlyIgnored :
-                                                                       RowListened;
+            model->rows[i].state = (model->cursor == ROW_IGNORE_ALL) ? RowMarked : RowListened;
         }
         model->undo_row = model->cursor;
     }
@@ -197,6 +203,7 @@ static bool row_is_before(const Row* a, const Row* b) {
     return strcasecmp(a->protocol->name, b->protocol->name) < 0;
 }
 
+// Reads the history without its lock: RX is off while a plugin is open
 static const SubGhzProtocol* selected_signal_protocol(SubGhz* subghz) {
     if(!scene_manager_has_previous_scene(subghz->scene_manager, SubGhzSceneReceiver) ||
        (subghz->idx_menu_chosen >= subghz_history_get_item(subghz->history))) {
@@ -208,66 +215,78 @@ static const SubGhzProtocol* selected_signal_protocol(SubGhz* subghz) {
     return is_listed(protocol) ? protocol : NULL;
 }
 
-// Adds the protocols in the file to list, and the lines that have no row here to other_lines, such
-// as protocols of another firmware version. False if there may be more in the file
-static bool read_file(SubGhzIgnoreList* list, FuriString* other_lines) {
-    Storage* storage = furi_record_open(RECORD_STORAGE);
-    // Not a buffered stream: that takes 1 KB in one piece, and Read may have left none
-    Stream* stream = file_stream_alloc(storage);
+// Adds the protocols in the file to list. False if there may be more in the file
+SECOND_SECTION static bool read_file(SubGhzIgnoreList* list) {
+    File* file = storage_file_alloc(furi_record_open(RECORD_STORAGE));
     FuriString* line = furi_string_alloc();
 
-    if(file_stream_open(stream, SUBGHZ_IGNORE_LIST_PATH, FSAM_READ, FSOM_OPEN_EXISTING)) {
-        while(stream_read_line(stream, line)) {
+    bool more = storage_file_open(file, SUBGHZ_IGNORE_LIST_PATH, FSAM_READ, FSOM_OPEN_EXISTING);
+    while(more) {
+        // Not a buffered stream: that takes 1 KB in one piece, and Read may have left none
+        char text[32];
+        size_t size = storage_file_read(file, text, sizeof(text));
+        // Asked every time, because the next read can succeed and hide the error
+        if(storage_file_get_error(file) != FSE_OK) break;
+        more = size != 0;
+        // The last line can be without one
+        if(!more) text[size++] = '\n';
+
+        for(size_t i = 0; i < size; i++) {
+            if(text[i] != '\n') {
+                furi_string_push_back(line, text[i]);
+                continue;
+            }
             furi_string_trim(line);
             const SubGhzProtocol* protocol = subghz_protocol_registry_get_by_name(
                 &subghz_protocol_registry, furi_string_get_cstr(line));
-            if(list) subghz_ignore_list_set(list, protocol, true);
-            if(other_lines && !furi_string_empty(line) && !is_listed(protocol)) {
-                furi_string_cat_printf(other_lines, "%s\n", furi_string_get_cstr(line));
+            if(protocol) {
+                if(list) subghz_ignore_list_set(list, protocol, true);
+            } else if(!furi_string_empty(line)) {
+                furi_string_cat_printf(unknown_names, "%s\n", furi_string_get_cstr(line));
             }
+            furi_string_reset(line);
         }
     }
-    // A read error looks like the end of the file
-    const FS_Error error = file_stream_get_error(stream);
+    const FS_Error error = storage_file_get_error(file);
 
     furi_string_free(line);
-    stream_free(stream);
+    storage_file_free(file);
     furi_record_close(RECORD_STORAGE);
+    return (error == FSE_OK) || (error == FSE_NOT_EXIST);
+}
 
-    if((error == FSE_OK) || (error == FSE_NOT_EXIST)) return true;
-    FURI_LOG_E(TAG, "Read: %s", filesystem_api_error_get_desc(error));
-    return false;
+static bool write_text(File* file, const char* text) {
+    const size_t size = strlen(text);
+    return storage_file_write(file, text, size) == size;
 }
 
 static bool write_file(const SubGhzIgnoreList* list) {
-    FuriString* other_lines = furi_string_alloc();
-    bool written = read_file(NULL, other_lines);
-    if(written) {
-        Storage* storage = furi_record_open(RECORD_STORAGE);
-        Stream* stream = file_stream_alloc(storage);
-        written =
-            file_stream_open(stream, SUBGHZ_IGNORE_LIST_PATH, FSAM_WRITE, FSOM_CREATE_ALWAYS) &&
-            (stream_write_string(stream, other_lines) == furi_string_size(other_lines));
-        const size_t count = subghz_protocol_registry_count(&subghz_protocol_registry);
-        for(size_t i = 0; written && (i < count); i++) {
-            const SubGhzProtocol* protocol =
-                subghz_protocol_registry_get_by_index(&subghz_protocol_registry, i);
-            if(is_listed(protocol) && subghz_ignore_list_get(list, protocol)) {
-                written = stream_write_format(stream, "%s\n", protocol->name) ==
-                          strlen(protocol->name) + 1;
-            }
+    Storage* storage = furi_record_open(RECORD_STORAGE);
+    File* file = storage_file_alloc(storage);
+    // Not over the old file, or a failure here would lose the names in it
+    bool written = storage_file_open(file, TMP_PATH, FSAM_WRITE, FSOM_CREATE_ALWAYS) &&
+                   write_text(file, furi_string_get_cstr(unknown_names));
+    const size_t count = subghz_protocol_registry_count(&subghz_protocol_registry);
+    for(size_t i = 0; written && (i < count); i++) {
+        const SubGhzProtocol* protocol =
+            subghz_protocol_registry_get_by_index(&subghz_protocol_registry, i);
+        if(subghz_ignore_list_get(list, protocol)) {
+            written = write_text(file, protocol->name) && write_text(file, "\n");
         }
-        // The last bytes can fail here
-        written = file_stream_close(stream) && written;
-        if(!written) FURI_LOG_E(TAG, "Write failed");
-        stream_free(stream);
-        furi_record_close(RECORD_STORAGE);
     }
-    furi_string_free(other_lines);
+    // The last bytes can fail here
+    written = storage_file_close(file) && written;
+    storage_file_free(file);
+    if(written) {
+        written = storage_common_rename(storage, TMP_PATH, SUBGHZ_IGNORE_LIST_PATH) == FSE_OK;
+    } else {
+        storage_common_remove(storage, TMP_PATH);
+    }
+    furi_record_close(RECORD_STORAGE);
     return written;
 }
 
-static void save(SubGhz* subghz, bool on) {
+SECOND_SECTION static void save(SubGhz* subghz, bool on) {
     SubGhzLastSettings* settings = subghz->last_settings;
     settings->ignore_list_on = on && !subghz_ignore_list_is_empty(subghz->ignore_list);
 
@@ -281,7 +300,7 @@ static void save(SubGhz* subghz, bool on) {
     }
 }
 
-static void ask_about_signal(SubGhz* subghz, const SubGhzProtocol* protocol) {
+SECOND_SECTION static void ask_about_signal(SubGhz* subghz, const SubGhzProtocol* protocol) {
     // While the switch is off the protocol is heard, on the list or not
     const bool on = subghz->last_settings->ignore_list_on;
     const bool ignored = on && subghz_ignore_list_get(subghz->ignore_list, protocol);
@@ -359,10 +378,11 @@ static void open_list(SubGhz* subghz, const SubGhzProtocol* signal) {
 
 void subghz_scene_ignore_list_on_enter(void* context) {
     SubGhz* subghz = context;
+    unknown_names = furi_string_alloc();
     // The file can have more than the list in memory: the card was inserted late, or a read error
-    // cut the list short. Saving would lose that. Not after a failed save, when the file still has
-    // what the user took off the list
-    if(!subghz->ignore_list_unsaved && !read_file(subghz->ignore_list, NULL)) {
+    // cut the list short. Saving would lose that. Not after a failed save, when the list in memory
+    // is the newer one
+    if(!read_file(subghz->ignore_list_unsaved ? NULL : subghz->ignore_list)) {
         dialog_message_show_storage_error(subghz->dialogs, "Cannot read\nIgnore List");
         view_dispatcher_send_custom_event(subghz->view_dispatcher, SubGhzCustomEventSceneExit);
         return;
@@ -385,10 +405,7 @@ bool subghz_scene_ignore_list_on_event(void* context, SceneManagerEvent event) {
     return false;
 }
 
-void subghz_scene_ignore_list_on_exit(void* context) {
-    SubGhz* subghz = context;
-    if(!view) return;
-
+static void close_list(SubGhz* subghz) {
     // Off our view before it goes: a dispatcher left without one ends the app
     view_dispatcher_switch_to_view(subghz->view_dispatcher, SubGhzViewIdWidget);
     view_dispatcher_remove_view(subghz->view_dispatcher, SubGhzViewIdIgnoreList);
@@ -396,13 +413,11 @@ void subghz_scene_ignore_list_on_exit(void* context) {
     Model* model = view_get_model(view);
     Row* rows = model->rows;
     const bool changed = model->changed;
-    bool ignored = false;
-    bool newly_ignored = false;
+    bool marked = false;
     for(uint8_t i = ROW_FIRST; i < model->count; i++) {
         subghz_ignore_list_set(
             subghz->ignore_list, rows[i].protocol, rows[i].state != RowListened);
-        ignored |= rows[i].state == RowIgnored;
-        newly_ignored |= rows[i].state == RowNewlyIgnored;
+        marked |= rows[i].state == RowMarked;
     }
     view_commit_model(view, false);
     view_free(view);
@@ -410,9 +425,12 @@ void subghz_scene_ignore_list_on_exit(void* context) {
     free(rows);
 
     // Last, because on top of a full Read it needs the heap that was just freed
-    if(changed) {
-        save(subghz, newly_ignored || (ignored && subghz->last_settings->ignore_list_on));
-    }
+    if(changed) save(subghz, marked || subghz->last_settings->ignore_list_on);
+}
+
+void subghz_scene_ignore_list_on_exit(void* context) {
+    if(view) close_list(context);
+    furi_string_free(unknown_names);
 }
 
 SUBGHZ_SCENE_PLUGIN_DEFINE(ignore_list)
