@@ -15,7 +15,8 @@ extern "C" {
 #endif
 
 /** One protocol name per line. Names this firmware does not know are skipped: keep those lines if
- * you write the file. Read cannot edit a file with more than 512 bytes of them */
+ * you write the file. Read cannot edit a file with more than 512 bytes of them, or with
+ * a line over 128 bytes */
 #define SUBGHZ_IGNORE_LIST_PATH EXT_PATH("subghz/assets/ignored_protocols.txt")
 
 typedef struct SubGhzIgnoreList SubGhzIgnoreList;

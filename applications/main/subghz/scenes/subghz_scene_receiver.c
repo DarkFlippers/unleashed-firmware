@@ -370,8 +370,8 @@ bool subghz_scene_receiver_on_event(void* context, SceneManagerEvent event) {
            event.event == SubGhzCustomEventViewReceiverConfig ||
            event.event == SubGhzCustomEventViewReceiverIgnore) {
             // Config is here because it opens the ignore list at this signal.
-            // Opened from this moment, not from when the scene opens: a signal landing in
-            // between moves the cursor off the last entry, and the index would follow it.
+            // The signal counts as open from now on, not from when the next scene is entered: one
+            // landing in between moves the cursor off the last entry, and the index would follow.
             // Not opened at all if making room has just emptied the list
             subghz->history_item_open =
                 (subghz->idx_menu_chosen < subghz_history_get_item(subghz->history));

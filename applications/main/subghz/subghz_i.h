@@ -129,13 +129,15 @@ struct SubGhz {
     // thread, and that thread may be waiting for this very mutex
     FuriMutex* history_mutex;
     // Set when Info, Config or the ignore list is opened at the signal idx_menu_chosen, until
-    // Read shows its signals again. Send, Save and the question about ignoring act on that one,
-    // so while this is set it is never dropped to make room, and idx_menu_chosen follows it
-    // instead of following the list's cursor
+    // Read shows its signals again or the start menu drops them. Send, Save and the question
+    // about ignoring act on that one, so while this is set it is never dropped to make room, and
+    // idx_menu_chosen follows it instead of following the list's cursor
     bool history_item_open;
     WheelInput* wheel_input;
     SubGhzViewReceiverInfo* subghz_receiver_info;
-    bool ignore_list_unsaved; // The last save by the plugin failed: memory is newer
+    // The plugin could not save the list or the settings: do not add the file to the list in
+    // memory, and save again
+    bool ignore_list_unsaved;
 };
 
 #ifdef __cplusplus

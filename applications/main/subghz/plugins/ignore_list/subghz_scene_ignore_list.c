@@ -11,12 +11,14 @@
 #define SECOND_SECTION __attribute__((section(".code2"), noinline))
 
 #define TMP_PATH      SUBGHZ_IGNORE_LIST_PATH ".tmp"
-// Growing a text needs the old and the new buffer, and a full Read has little to spare
+// Growing a text needs the old and the new buffer, and a full Read has little to spare. Both
+// numbers are also in subghz_ignore_list.h and in the guide
 #define KEPT_SIZE_MAX 512
+#define LINE_SIZE_MAX 128
 
 #define ROW_HEIGHT     12
 #define ROWS_ON_SCREEN 4
-// What four rows leave free above the buttons. The line below the actions goes there
+// Four rows leave 4 px above the buttons: the line below the actions takes 3, one stays blank
 #define LINE_HEIGHT    3
 
 // The first two rows change every protocol at once
@@ -209,10 +211,7 @@ static bool row_is_before(const Row* a, const Row* b) {
 
 // Reads the history without its lock: RX is off while a plugin is open
 static const SubGhzProtocol* selected_signal_protocol(SubGhz* subghz) {
-    if(!scene_manager_has_previous_scene(subghz->scene_manager, SubGhzSceneReceiver) ||
-       !subghz->history_item_open) {
-        return NULL;
-    }
+    if(!subghz->history_item_open) return NULL;
     const SubGhzProtocol* protocol = subghz_protocol_registry_get_by_name(
         &subghz_protocol_registry,
         subghz_history_get_protocol_name(subghz->history, subghz->idx_menu_chosen));
@@ -230,7 +229,7 @@ SECOND_SECTION static bool read_file(SubGhzIgnoreList* list) {
     // A save that was cut off while it replaced the file has left the only copy here
     if(error == FSE_NOT_EXIST) {
         error = storage_common_rename(storage, TMP_PATH, SUBGHZ_IGNORE_LIST_PATH);
-        if(error == FSE_OK) FURI_LOG_W(TAG, "Took back " TMP_PATH);
+        if(error == FSE_OK) FURI_LOG_W(TAG, "Took back the last save");
     }
     if(error == FSE_OK) {
         storage_file_open(file, SUBGHZ_IGNORE_LIST_PATH, FSAM_READ, FSOM_OPEN_EXISTING);
@@ -238,7 +237,8 @@ SECOND_SECTION static bool read_file(SubGhzIgnoreList* list) {
     }
 
     bool more = error == FSE_OK;
-    while(more) {
+    bool too_much = false;
+    while(more && !too_much) {
         // Not a buffered stream: that takes 1 KB in one piece, and Read may have left none
         char text[32];
         size_t size = storage_file_read(file, text, sizeof(text));
@@ -249,9 +249,12 @@ SECOND_SECTION static bool read_file(SubGhzIgnoreList* list) {
         // The last line may lack its line end
         if(!more) text[size++] = '\n';
 
-        for(size_t i = 0; i < size; i++) {
+        // Checked at every character, not once per read: a list that was saved must open again,
+        // wherever the reads cut its lines
+        for(size_t i = 0; i < size && !too_much; i++) {
             if(text[i] != '\n') {
                 furi_string_push_back(line, text[i]);
+                too_much = furi_string_size(line) > LINE_SIZE_MAX;
                 continue;
             }
             furi_string_trim(line);
@@ -260,16 +263,11 @@ SECOND_SECTION static bool read_file(SubGhzIgnoreList* list) {
             if(protocol) {
                 if(list) subghz_ignore_list_set(list, protocol, true);
             } else if(!furi_string_empty(line)) {
-                furi_string_cat_printf(unknown_names, "%s\n", furi_string_get_cstr(line));
+                furi_string_push_back(line, '\n');
+                furi_string_cat(unknown_names, line);
+                too_much = furi_string_size(unknown_names) > KEPT_SIZE_MAX;
             }
             furi_string_reset(line);
-        }
-        // Not the size of the file: a list that was saved must open again
-        if((furi_string_size(unknown_names) > KEPT_SIZE_MAX) ||
-           (furi_string_size(line) > KEPT_SIZE_MAX)) {
-            FURI_LOG_E(TAG, "Too many unknown names");
-            error = FSE_INTERNAL;
-            break;
         }
     }
 
@@ -277,6 +275,10 @@ SECOND_SECTION static bool read_file(SubGhzIgnoreList* list) {
     storage_file_free(file);
     furi_record_close(RECORD_STORAGE);
 
+    if(too_much) {
+        FURI_LOG_E(TAG, "Too many unknown names, or a line is too long");
+        return false;
+    }
     if((error == FSE_OK) || (error == FSE_NOT_EXIST)) return true;
     FURI_LOG_E(TAG, "Cannot read: %s", filesystem_api_error_get_desc(error));
     return false;
