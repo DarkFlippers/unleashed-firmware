@@ -73,6 +73,7 @@ That list is only for default SubGHz app, apps like *Weather Station* have their
 - ZKTeco `430.5MHz` `AM650` (24 bits, Static - Princeton based) - (Button codes (already mapped to arrow keys): `0x30 (UP)`, `0x03 (STOP)`, `0x0C (DOWN)`) 
 
 ### Sensors & Smart home
+- A-OK `433.92MHz` `AM650` (64 bits, Static) - Blinds, curtains (AC114, AC123 remotes) - (Button codes: `0x0B Up / 0x43 Down / 0x23 Stop / 0x53 Program / 0x24 Release`; arrow keys: Up, Down, Left = Stop)
 - Dooya `AM650` (40 bits, Static) - Electric blinds
 - Feron `433.92MHz` `AM650` (32 bits, Static) - RGB LED remotes, other.
 - Honeywell `345MHz` `AM650` (64 bits, Static) - Alarm, Sensor - Add Manually: **Honeywell 5834-4** (4 button alarm fob)
