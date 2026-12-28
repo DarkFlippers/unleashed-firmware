@@ -271,11 +271,12 @@ bool subghz_last_settings_save(SubGhzLastSettings* instance) {
         saved = true;
     } while(0);
 
+    // The last bytes reach the card only here
+    if(!flipper_format_file_close(file)) saved = false;
     if(!saved) {
         FURI_LOG_E(TAG, "Error save file %s", SUBGHZ_LAST_SETTINGS_PATH);
     }
 
-    flipper_format_file_close(file);
     flipper_format_free(file);
     furi_record_close(RECORD_STORAGE);
 

@@ -17,6 +17,7 @@
 #include <ibutton/protocols/misc/protocol_group_misc_defs.h>
 #include <lfrfid/tools/hitags.h>
 #include <subghz/blocks/generic_i.h>
+#include <subghz/subghz_ignore_list_i.h>
 #include <rpc/rpc_i.h>
 #include <flipper.pb.h>
 #include <toolbox/cli/shell/cli_shell_line.h>
@@ -55,6 +56,7 @@ static constexpr auto unit_tests_api_table = sort(create_array_t<sym_entry>(
         iButtonBlankWriteResult,
         (OneWireHost*, iButtonBlankKeyType, const uint8_t*, const iButtonWriteTargetContext*)),
     API_VARIABLE(ibutton_protocols_misc_dict, const ProtocolBase* const*),
+    API_METHOD(subghz_ignore_list_alloc_from, SubGhzIgnoreList*, (const char*)),
     API_METHOD(subghz_block_generic_update_hex_u64, bool, (FlipperFormat*, const char*, uint64_t)),
     API_METHOD(
         subghz_block_generic_insert_or_update_hex_u64,

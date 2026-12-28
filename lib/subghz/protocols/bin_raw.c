@@ -969,7 +969,9 @@ void subghz_protocol_decoder_bin_raw_data_input_rssi(
             instance->generic.data_count_bit = 0;
             const size_t data_raw_ind = instance->data_raw_ind;
             if(data_raw_ind >= BIN_RAW_BUF_MIN_DATA_COUNT) {
-                if(subghz_protocol_bin_raw_check_remote_controller(instance, data_raw_ind)) {
+                // A reset by the radio thread meanwhile cancels the entry: it changes the step
+                if(subghz_protocol_bin_raw_check_remote_controller(instance, data_raw_ind) &&
+                   (instance->decoder.parser_step == BinRAWDecoderStepReset)) {
                     bin_raw_debug_tag(TAG, "Sequence found\r\n");
                     bin_raw_debug("\tind  byte_bias\tbit_count\t\tbin_data");
                     uint16_t i = 0;

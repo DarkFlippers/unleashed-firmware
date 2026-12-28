@@ -652,7 +652,7 @@ bool subghz_scene_signal_settings_on_event(void* context, SceneManagerEvent even
             // A failed send leaves the edit pending, it must not reach another signal
             subghz_block_generic_global_reset(NULL);
 
-            scene_manager_previous_scene(subghz->scene_manager);
+            view_dispatcher_send_custom_event(subghz->view_dispatcher, SubGhzCustomEventSceneExit);
             return true;
         } else if(event.event == SubGhzCustomEventWheelInputDone) {
             freq_input_open = false;

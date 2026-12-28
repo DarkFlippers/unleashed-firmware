@@ -260,7 +260,6 @@ void subghz_scene_receiver_on_enter(void* context) {
         subghz_txrx_receiver_set_filter(subghz->txrx, subghz->filter);
         subghz->tx_power = subghz->last_settings->tx_power;
 
-        subghz_history_reset(history);
         subghz_rx_key_state_set(subghz, SubGhzRxKeyStateStart);
         subghz->idx_menu_chosen = 0;
     } else {

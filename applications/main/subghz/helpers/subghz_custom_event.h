@@ -24,7 +24,6 @@ typedef enum {
     SubGhzCustomEventSceneShowOnlyRX,
     SubGhzCustomEventSceneAnalyzerLock,
     SubGhzCustomEventSceneAnalyzerUnlock,
-    SubGhzCustomEventSceneFeaturePluginMissing,
     SubGhzCustomEventSceneSettingLock,
     SubGhzCustomEventSceneSettingResetToDefault,
     SubGhzCustomEventSceneSettingIgnoreList,

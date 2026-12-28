@@ -1,10 +1,10 @@
-#include "subghz_ignore_list.h"
+#include "subghz_ignore_list_i.h"
 
 #include "subghz_protocol_registry.h"
 
 #include <furi.h>
 #include <storage/storage.h>
-#include <toolbox/stream/file_stream.h>
+#include <toolbox/stream/buffered_file_stream.h>
 
 // One flag per protocol, by its index in the registry
 struct SubGhzIgnoreList {
@@ -12,18 +12,18 @@ struct SubGhzIgnoreList {
     bool ignored[];
 };
 
-SubGhzIgnoreList* subghz_ignore_list_alloc(void) {
+SubGhzIgnoreList* subghz_ignore_list_alloc_from(const char* path) {
     const size_t count = subghz_protocol_registry_count(&subghz_protocol_registry);
     SubGhzIgnoreList* instance = malloc(sizeof(SubGhzIgnoreList) + count);
     instance->count = count;
 
     Storage* storage = furi_record_open(RECORD_STORAGE);
-    Stream* stream = file_stream_alloc(storage);
+    Stream* stream = buffered_file_stream_alloc(storage);
     FuriString* line = furi_string_alloc();
 
-    if(file_stream_open(stream, SUBGHZ_IGNORE_LIST_PATH, FSAM_READ, FSOM_OPEN_EXISTING)) {
+    if(buffered_file_stream_open(stream, path, FSAM_READ, FSOM_OPEN_EXISTING)) {
         while(stream_read_line(stream, line)) {
-            furi_string_trim(line, " \n");
+            furi_string_trim(line);
             subghz_ignore_list_set(
                 instance,
                 subghz_protocol_registry_get_by_name(
@@ -37,6 +37,10 @@ SubGhzIgnoreList* subghz_ignore_list_alloc(void) {
     furi_record_close(RECORD_STORAGE);
 
     return instance;
+}
+
+SubGhzIgnoreList* subghz_ignore_list_alloc(void) {
+    return subghz_ignore_list_alloc_from(SUBGHZ_IGNORE_LIST_PATH);
 }
 
 void subghz_ignore_list_free(SubGhzIgnoreList* instance) {

@@ -30,6 +30,7 @@
 
 - `Read` does not receive while the list or the question is open. After `Edit Ignore List` it starts again when you leave Config
 - `BinRAW` is not on the list, it has its own option `Bin RAW` in Config. Holding <kbd>OK</kbd> on it opens the whole list
+- With `Bin RAW` on, a signal of an ignored protocol can still show up as `BinRAW` if it is too weak to decode
 
 
 <br>
@@ -37,7 +38,7 @@
 
 ## The list
 
-- A cross in the box means ignored. Ignored protocols come first when the list opens, then the rest, both from A to Z
+- A cross in the box means ignored, while the switch is `ON`. Ignored protocols come first when the list opens, then the rest, both from A to Z
 - One entry covers every maker and variant of a protocol. `Read` may show another name for it: `KL DoorHan` is `KeeLoq`, `Nice One` is `Nice FloR-S`, and some `Prastel` signals are `CAME`. Holding <kbd>OK</kbd> on the signal always picks the right one
 - <kbd>OK</kbd> changes the protocol under the cursor. The button says what will happen: `Ignore` or `Listen`
 - <kbd>LEFT</kbd> and <kbd>RIGHT</kbd> jump to the previous and next letter
@@ -54,7 +55,7 @@
 - `Read` -> `Config` -> `Ignore List` turns the whole list `ON` or `OFF` and keeps what is on it
 - Ignoring a protocol, in the list or with the question, also turns the switch on for the whole list. `Listen to all`, or an empty list, turns it off
 - `Reset to default` turns it off too and keeps the list
-- The old options `Ignore Alarms`, `Ignore Sensors`, `Ignore Princeton`, `Ignore ReversRB2` and `Ignore Nice Flor-S / Nice One` are gone. The protocols you ignored with them are on the list, and in the file once you open the list
+- The old options `Ignore Alarms`, `Ignore Sensors`, `Ignore Princeton`, `Ignore ReversRB2` and `Ignore Nice Flor-S / Nice One` are gone. The protocols you ignored with them are on the list. They get into the file with the first change, or once you have opened and left the list
 
 
 <br>
@@ -63,7 +64,7 @@
 ## The file
 
 - `SD Card/subghz/assets/ignored_protocols.txt`, one protocol name per line, spelled exactly as in the list: `Nice FloR-S`
-- Names that this firmware does not know stay in the file, so a list from a newer version survives a downgrade
+- Names that this firmware does not know stay in the file, so a list from a newer version survives a downgrade. The switch does not survive a firmware without this list: turn it on again when you are back
 - You can copy the file to another Flipper. Close `Sub-GHz` before you replace it, then turn on `Read` -> `Config` -> `Ignore List`: the file does not hold the switch
 
 
@@ -73,4 +74,5 @@
 ## For app developers
 
 - `lib/subghz/subghz_ignore_list.h` loads the same list. Call `subghz_ignore_list_get()` from your receiver callback
+- It covers the protocols of the firmware, not decoders that your app brings along
 - Give your users a switch of their own. The one in `Read` belongs to `Read`

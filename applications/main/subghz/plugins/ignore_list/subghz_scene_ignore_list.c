@@ -1,7 +1,8 @@
+#include <ctype.h>
 #include <subghz/subghz_i.h>
 #include <gui/elements.h>
 #include <lib/subghz/subghz_protocol_registry.h>
-#include <toolbox/stream/file_stream.h>
+#include <toolbox/stream/buffered_file_stream.h>
 
 #define ROW_HEIGHT     12
 #define ROWS_ON_SCREEN 4
@@ -18,6 +19,7 @@ typedef struct {
     const SubGhzProtocol* protocol;
     bool ignored;
     bool undo;
+    bool marked; // On its own, not by "Ignore all"
 } Row;
 
 typedef struct {
@@ -38,8 +40,7 @@ static View* view = NULL;
 
 // "iDo 117/111" starts with a small letter
 static char row_letter(const Model* model, uint8_t row) {
-    const char letter = model->rows[row].protocol->name[0];
-    return ((letter >= 'a') && (letter <= 'z')) ? (letter - 'a' + 'A') : letter;
+    return toupper((int)model->rows[row].protocol->name[0]);
 }
 
 static bool row_starts_section(const Model* model, uint8_t row) {
@@ -88,10 +89,9 @@ static void subghz_ignore_list_draw(Canvas* canvas, void* _model) {
         const uint8_t index = model->top + i;
         const Row* row = &model->rows[index];
         int32_t y = i * ROW_HEIGHT;
-        if((index >= ROW_FIRST) && (model->top < ROW_FIRST)) y += LINE_HEIGHT;
-
-        if((index == ROW_FIRST) && (i != 0)) {
-            canvas_draw_line(canvas, 0, y - 2, 122, y - 2);
+        if((index >= ROW_FIRST) && (model->top < ROW_FIRST)) {
+            y += LINE_HEIGHT;
+            if(index == ROW_FIRST) canvas_draw_line(canvas, 0, y - 2, 122, y - 2);
         }
         if(index == model->cursor) {
             canvas_draw_rbox(canvas, 0, y, 123, ROW_HEIGHT, 1);
@@ -127,8 +127,7 @@ static void press_ok(Model* model) {
 
     if(model->cursor >= ROW_FIRST) {
         row->ignored = !row->ignored;
-        // A mark that does nothing would look like a bug
-        if(row->ignored) model->on = true;
+        row->marked = row->ignored;
         model->undo_row = ROW_NONE;
     } else if(model->cursor == model->undo_row) {
         for(uint8_t i = ROW_FIRST; i < model->count; i++) {
@@ -150,12 +149,8 @@ static void press_ok(Model* model) {
 
 static void scroll_to_cursor(Model* model) {
     // One row of context on both sides
-    if(model->cursor <= model->top) {
-        model->top = model->cursor ? (model->cursor - 1) : 0;
-    } else if(model->cursor >= model->top + ROWS_ON_SCREEN - 1) {
-        model->top = model->cursor - (ROWS_ON_SCREEN - 2);
-    }
-    model->top = MIN(model->top, model->count - ROWS_ON_SCREEN);
+    const int32_t top = CLAMP(model->top, model->cursor - 1, model->cursor - (ROWS_ON_SCREEN - 2));
+    model->top = CLAMP(top, model->count - ROWS_ON_SCREEN, 0);
 }
 
 static bool subghz_ignore_list_input(InputEvent* event, void* context) {
@@ -196,21 +191,25 @@ static bool is_listed(const SubGhzProtocol* protocol) {
                         (protocol->type == SubGhzProtocolTypeDynamic));
 }
 
-// Ignored protocols first, then by name
 static bool row_is_before(const Row* a, const Row* b) {
     if(a->ignored != b->ignored) return a->ignored;
     return strcasecmp(a->protocol->name, b->protocol->name) < 0;
 }
 
 static const SubGhzProtocol* selected_signal_protocol(SubGhz* subghz) {
-    if(subghz->idx_menu_chosen >= subghz_history_get_item(subghz->history)) return NULL;
+    if(!scene_manager_has_previous_scene(subghz->scene_manager, SubGhzSceneReceiver) ||
+       (subghz->idx_menu_chosen >= subghz_history_get_item(subghz->history))) {
+        return NULL;
+    }
     const SubGhzProtocol* protocol = subghz_protocol_registry_get_by_name(
         &subghz_protocol_registry,
         subghz_history_get_protocol_name(subghz->history, subghz->idx_menu_chosen));
     return is_listed(protocol) ? protocol : NULL;
 }
 
-// The card may be in only since the app started, and saving replaces what is on it
+// Saving replaces the file, and the list in memory can lack some of it: the card was inserted
+// late, or a read error cut the list short. Into a copy, because a new list that stays could land
+// in the room of the send block, which then could not be taken back
 static void add_entries_on_card(SubGhzIgnoreList* list) {
     SubGhzIgnoreList* on_card = subghz_ignore_list_alloc();
     for(size_t i = 0; i < subghz_protocol_registry_count(&subghz_protocol_registry); i++) {
@@ -225,14 +224,14 @@ static void add_entries_on_card(SubGhzIgnoreList* list) {
 
 static bool write_file(const SubGhzIgnoreList* list) {
     Storage* storage = furi_record_open(RECORD_STORAGE);
-    Stream* stream = file_stream_alloc(storage);
+    Stream* stream = buffered_file_stream_alloc(storage);
     FuriString* line = furi_string_alloc();
     FuriString* text = furi_string_alloc();
 
     // Keep the lines that have no row here, such as protocols of another firmware version
-    if(file_stream_open(stream, SUBGHZ_IGNORE_LIST_PATH, FSAM_READ, FSOM_OPEN_EXISTING)) {
+    if(buffered_file_stream_open(stream, SUBGHZ_IGNORE_LIST_PATH, FSAM_READ, FSOM_OPEN_EXISTING)) {
         while(stream_read_line(stream, line)) {
-            furi_string_trim(line, " \n");
+            furi_string_trim(line);
             const SubGhzProtocol* protocol = subghz_protocol_registry_get_by_name(
                 &subghz_protocol_registry, furi_string_get_cstr(line));
             if(!furi_string_empty(line) && !is_listed(protocol)) {
@@ -241,8 +240,8 @@ static bool write_file(const SubGhzIgnoreList* list) {
         }
     }
     // A read error looks like the end of the file, and the lines after it would be lost
-    const FS_Error error = file_stream_get_error(stream);
-    file_stream_close(stream);
+    const FS_Error error = buffered_file_stream_get_error(stream);
+    buffered_file_stream_close(stream);
 
     for(size_t i = 0; i < subghz_protocol_registry_count(&subghz_protocol_registry); i++) {
         const SubGhzProtocol* protocol =
@@ -252,10 +251,11 @@ static bool write_file(const SubGhzIgnoreList* list) {
         }
     }
 
-    const bool written =
-        ((error == FSE_OK) || (error == FSE_NOT_EXIST)) &&
-        file_stream_open(stream, SUBGHZ_IGNORE_LIST_PATH, FSAM_WRITE, FSOM_CREATE_ALWAYS) &&
-        (stream_write_string(stream, text) == furi_string_size(text)) && file_stream_close(stream);
+    const bool written = ((error == FSE_OK) || (error == FSE_NOT_EXIST)) &&
+                         buffered_file_stream_open(
+                             stream, SUBGHZ_IGNORE_LIST_PATH, FSAM_WRITE, FSOM_CREATE_ALWAYS) &&
+                         (stream_write_string(stream, text) == furi_string_size(text)) &&
+                         buffered_file_stream_close(stream);
 
     furi_string_free(text);
     furi_string_free(line);
@@ -269,6 +269,7 @@ static void save(SubGhz* subghz, bool on) {
     settings->ignore_list_on = on && !subghz_ignore_list_is_empty(subghz->ignore_list);
 
     const bool written = write_file(subghz->ignore_list);
+    subghz->ignore_list_unsaved = !written;
     // The old options are entries in the file now
     if(written) settings->ignore_filter = 0;
 
@@ -279,19 +280,18 @@ static void save(SubGhz* subghz, bool on) {
 
 static void ask_about_signal(SubGhz* subghz, const SubGhzProtocol* protocol) {
     // While the switch is off the protocol is heard, on the list or not
-    const bool ignored = subghz->last_settings->ignore_list_on &&
-                         subghz_ignore_list_get(subghz->ignore_list, protocol);
+    const bool on = subghz->last_settings->ignore_list_on;
+    const bool ignored = on && subghz_ignore_list_get(subghz->ignore_list, protocol);
+    const char* text = "Ignore all its signals?\nTo undo: Ignore List";
+    if(ignored) {
+        text = "Listen to it again?\nTo undo: Ignore List";
+    } else if(!on && !subghz_ignore_list_is_empty(subghz->ignore_list)) {
+        text = "Ignore all its signals?\nThe whole list turns ON";
+    }
 
     DialogMessage* message = dialog_message_alloc();
     dialog_message_set_header(message, protocol->name, 64, 3, AlignCenter, AlignTop);
-    dialog_message_set_text(
-        message,
-        ignored ? "Listen to it again?\nTo undo: Ignore List" :
-                  "Ignore all its signals?\nTo undo: Ignore List",
-        64,
-        32,
-        AlignCenter,
-        AlignCenter);
+    dialog_message_set_text(message, text, 64, 32, AlignCenter, AlignCenter);
     // Nothing on OK: whoever held it by mistake presses it again
     dialog_message_set_buttons(message, "Back", NULL, ignored ? "Listen" : "Ignore");
     const bool agreed = dialog_message_show(subghz->dialogs, message) == DialogMessageButtonRight;
@@ -337,8 +337,10 @@ static void open_list(SubGhz* subghz, const SubGhzProtocol* signal) {
             model->first_listened = first_listened;
             model->undo_row = ROW_NONE;
             model->on = subghz->last_settings->ignore_list_on;
-            // Move the old options into the file even if the user only looks
-            model->changed = subghz->last_settings->ignore_filter != 0;
+            // Even if the user only looks: the old options have to get into the file, and a
+            // failed save is tried again
+            model->changed = (subghz->last_settings->ignore_filter != 0) ||
+                             subghz->ignore_list_unsaved;
             // Not on an action, where a quick OK would change everything
             model->cursor = ROW_FIRST;
             for(uint8_t i = ROW_FIRST; i < count; i++) {
@@ -354,7 +356,8 @@ static void open_list(SubGhz* subghz, const SubGhzProtocol* signal) {
 
 void subghz_scene_ignore_list_on_enter(void* context) {
     SubGhz* subghz = context;
-    add_entries_on_card(subghz->ignore_list);
+    // After a failed save the file still has what the user took off the list
+    if(!subghz->ignore_list_unsaved) add_entries_on_card(subghz->ignore_list);
 
     const SubGhzProtocol* signal = selected_signal_protocol(subghz);
     // Config opens the list. Without it, OK was held on this signal in Read
@@ -383,11 +386,14 @@ void subghz_scene_ignore_list_on_exit(void* context) {
 
     Model* model = view_get_model(view);
     if(model->changed) {
+        bool on = model->on;
         for(uint8_t i = ROW_FIRST; i < model->count; i++) {
-            subghz_ignore_list_set(
-                subghz->ignore_list, model->rows[i].protocol, model->rows[i].ignored);
+            const Row* row = &model->rows[i];
+            subghz_ignore_list_set(subghz->ignore_list, row->protocol, row->ignored);
+            // A mark that does nothing would look like a bug
+            if(row->ignored && row->marked) on = true;
         }
-        save(subghz, model->on);
+        save(subghz, on);
     }
     free(model->rows);
     view_commit_model(view, false);

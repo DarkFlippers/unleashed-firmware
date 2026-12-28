@@ -14,20 +14,24 @@
 extern "C" {
 #endif
 
-/** One protocol name per line. Names this firmware does not know are allowed */
+/** One protocol name per line. Names this firmware does not know are skipped: keep those lines if
+ * you write the file */
 #define SUBGHZ_IGNORE_LIST_PATH EXT_PATH("subghz/assets/ignored_protocols.txt")
 
 typedef struct SubGhzIgnoreList SubGhzIgnoreList;
 
 /** Allocate the list and fill it from the file on the SD card
  *
- * No file means an empty list.
+ * No file or a read error is not reported: the list is then empty, or ends at the error. The five
+ * old "Ignore ..." options of Read are not in the file until Read has saved the list once.
  *
  * @return     SubGhzIgnoreList* instance
  */
 SubGhzIgnoreList* subghz_ignore_list_alloc(void);
 
 /** Free the list. Does not save it
+ *
+ * Stop RX first if your receiver callback uses the list.
  *
  * @param      instance  SubGhzIgnoreList* instance
  */
@@ -38,7 +42,7 @@ void subghz_ignore_list_free(SubGhzIgnoreList* instance);
  * Safe to call from the receiver callback while another thread changes the list.
  *
  * @param      instance  SubGhzIgnoreList* instance
- * @param      protocol  protocol from subghz_protocol_registry, any other is never on the list
+ * @param      protocol  protocol from subghz_protocol_registry. Any other, or NULL, is never on the list
  * @return     true if it is
  */
 bool subghz_ignore_list_get(const SubGhzIgnoreList* instance, const SubGhzProtocol* protocol);
@@ -46,7 +50,7 @@ bool subghz_ignore_list_get(const SubGhzIgnoreList* instance, const SubGhzProtoc
 /** Put a protocol on the list or take it off, in memory only
  *
  * @param      instance  SubGhzIgnoreList* instance
- * @param      protocol  protocol from subghz_protocol_registry
+ * @param      protocol  protocol from subghz_protocol_registry. Any other, or NULL, changes nothing
  * @param      ignored   true to put it on the list
  */
 void subghz_ignore_list_set(

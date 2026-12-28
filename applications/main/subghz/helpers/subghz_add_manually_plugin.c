@@ -25,7 +25,7 @@ bool subghz_add_manually_scene_on_event(
     SubGhzAddManuallyScene scene,
     SceneManagerEvent event) {
     if(!subghz->add_manually_plugin) {
-        return subghz_feature_plugin_handle_missing(subghz, event);
+        return subghz_feature_plugin_handle_exit(subghz, event);
     }
 
     return subghz->add_manually_plugin->scene[scene].on_event(subghz, event);

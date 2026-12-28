@@ -134,6 +134,7 @@ struct SubGhz {
     bool history_item_open;
     WheelInput* wheel_input;
     SubGhzViewReceiverInfo* subghz_receiver_info;
+    bool ignore_list_unsaved; // The last save failed, so the file is older than the list
 };
 
 #ifdef __cplusplus
