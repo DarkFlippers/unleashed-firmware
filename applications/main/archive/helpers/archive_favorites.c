@@ -51,7 +51,6 @@ static bool archive_favorites_read_line(File* file, FuriString* str_result) {
 // first threw every favourite away when the temp file never got written (card pulled, card full)
 static void archive_favorites_commit_temp(Storage* storage, bool list_is_empty) {
     if(storage_common_exists(storage, ARCHIVE_FAV_TEMP_PATH)) {
-        storage_common_remove(storage, ARCHIVE_FAV_PATH);
         storage_common_rename(storage, ARCHIVE_FAV_TEMP_PATH, ARCHIVE_FAV_PATH);
         storage_common_remove(storage, ARCHIVE_FAV_TEMP_PATH);
     } else if(list_is_empty) {

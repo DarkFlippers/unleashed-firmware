@@ -285,7 +285,7 @@ static NfcTraceWriter* nfc_trace_writer_alloc(Nfc* nfc, const NfcDevice* device)
 }
 
 // 20261227-125512_DEADBEEF_mf.trace -> 20261227-125512_DEADBEEF-lost35_mf.trace
-// Not with storage_common_rename(): on a full card it deletes the trace and keeps a cut copy
+// Not with storage_common_rename(): after a failed truncate the file ends with a cut frame
 static void nfc_trace_writer_mark_lost(NfcTraceWriter* instance, uint32_t lost) {
     const char* path = furi_string_get_cstr(instance->path);
     const size_t type_pos = furi_string_search_rchar(instance->path, '_');
