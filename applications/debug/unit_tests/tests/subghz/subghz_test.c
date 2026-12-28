@@ -1402,8 +1402,8 @@ MU_TEST(subghz_bin_raw_reset_while_analysing_test) {
         if(reset) furi_thread_start(thread);
         subghz_bin_raw_test_rssi(decoder, -100);
         if(reset) furi_thread_join(thread);
-        // If the analysis reads the length again after a reset, a later one can read outside the
-        // buffer and reboot
+        // The reset did not cancel the entry. Stop here: a round with gaps could then read outside
+        // the buffer and reboot
         if(found != expected[i]) break;
     }
     furi_thread_free(thread);

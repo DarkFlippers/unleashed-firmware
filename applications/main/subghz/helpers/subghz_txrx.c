@@ -566,8 +566,8 @@ SubGhzTxRxStartTxState subghz_txrx_tx_start(SubGhzTxRx* instance, FlipperFormat*
 void subghz_txrx_rx_start(SubGhzTxRx* instance) {
     furi_assert(instance);
     subghz_txrx_stop(instance);
-    // A send or a plugin that ended on a tight heap can leave the block untaken. Everything it used is
-    // back by now, so this is the moment to try again rather than go without it all session
+    // A send or a plugin that ended on a tight heap can leave the block untaken. Everything it used
+    // is back by now, so this is the moment to try again rather than go without it all session
     subghz_txrx_tx_block_take_back();
     uint8_t* preset_data = subghz_setting_get_preset_data_by_name(
         subghz_txrx_get_setting(instance), furi_string_get_cstr(instance->preset->name));

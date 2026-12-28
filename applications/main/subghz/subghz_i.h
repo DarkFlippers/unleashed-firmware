@@ -120,8 +120,8 @@ struct SubGhz {
     uint8_t tx_power;
     void* rpc_ctx;
 
-    // Kept at the end: the feature plugins are loaded from the SD card and read this struct,
-    // and fields added here leave every offset they know alone
+    // The feature plugins are loaded from the SD card and read this struct. A field added here or
+    // in a hole moves nothing, any other change needs a new SUBGHZ_FEATURE_PLUGIN_API_VERSION
 
     // The read list is written from two threads: by the radio worker, in the receive
     // callback, and by the GUI. This serialises them, and idx_menu_chosen with the list it

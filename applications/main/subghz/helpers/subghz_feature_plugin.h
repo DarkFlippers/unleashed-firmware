@@ -33,7 +33,8 @@ extern "C" {
  * @brief Map a feature plugin, with the loading animation up, and hand back its entry point.
  *
  * Stops RX and lends the send block to the plugin, until the next send, RX start or unload. Until
- * then allocate nothing that outlives the plugin: it can land in the block's place and keep it out.
+ * then allocate nothing that outlives the plugin: it can land in the block's place and keep it
+ * out.
  *
  * On failure it shows an error and sends the event of subghz_feature_plugin_handle_exit(), which
  * the caller's scene must call from its on_event: without it the user is left on an empty screen.
@@ -47,7 +48,8 @@ const void* subghz_feature_plugin_load(
     const char* app_id,
     const char* path);
 
-/** Unmap a feature plugin and take the send block back if it still fits. A no-op if nothing is mapped. */
+/** Unmap a feature plugin and take the send block back if it still fits. A no-op if nothing is
+ * mapped. */
 void subghz_feature_plugin_unload(SubGhz* subghz, PluginManager** manager);
 
 /** Go back a scene on SubGhzCustomEventSceneExit. True if it consumed the event. */
