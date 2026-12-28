@@ -27,6 +27,7 @@ void subghz_scene_start_on_enter(void* context) {
 
     // Read relies on this to start empty, and the plugins below need the heap its signals hold
     subghz_history_reset(subghz->history);
+    subghz->history_item_open = false;
 
     submenu_add_item(
         subghz->submenu, "Read", SubmenuIndexRead, subghz_scene_start_submenu_callback, subghz);

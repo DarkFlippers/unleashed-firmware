@@ -451,6 +451,10 @@ MU_TEST(storage_file_rename) {
     mu_assert_int_eq(FSE_OK, storage_common_stat(storage, UNIT_TESTS_PATH("file.new"), NULL));
     mu_check(check_file_13DA(storage, UNIT_TESTS_PATH("file.new")));
     mu_assert_int_eq(FSE_OK, storage_common_remove(storage, UNIT_TESTS_PATH("file.new")));
+    // The Sub-GHz ignore list tells "no file" from an error
+    mu_assert_int_eq(
+        FSE_NOT_EXIST,
+        storage_common_rename(storage, UNIT_TESTS_PATH("file.old"), UNIT_TESTS_PATH("file.new")));
 
     storage_file_free(file);
     furi_record_close(RECORD_STORAGE);

@@ -11,8 +11,8 @@
 #define SECOND_SECTION __attribute__((section(".code2"), noinline))
 
 #define TMP_PATH      SUBGHZ_IGNORE_LIST_PATH ".tmp"
-// All protocols take less than 1 KB. Unknown names are kept in memory, and a full Read has little
-#define FILE_SIZE_MAX 2048
+// Growing a text needs the old and the new buffer, and a full Read has little to spare
+#define KEPT_SIZE_MAX 512
 
 #define ROW_HEIGHT     12
 #define ROWS_ON_SCREEN 4
@@ -219,7 +219,7 @@ static const SubGhzProtocol* selected_signal_protocol(SubGhz* subghz) {
     return is_listed(protocol) ? protocol : NULL;
 }
 
-// Adds the protocols in the file to list, if there is one, and all other names to unknown_names.
+// Adds the protocols in the file to list (can be NULL), and all other names to unknown_names.
 // False if there may be more in the file
 SECOND_SECTION static bool read_file(SubGhzIgnoreList* list) {
     Storage* storage = furi_record_open(RECORD_STORAGE);
@@ -230,16 +230,14 @@ SECOND_SECTION static bool read_file(SubGhzIgnoreList* list) {
     // A save that was cut off while it replaced the file has left the only copy here
     if(error == FSE_NOT_EXIST) {
         error = storage_common_rename(storage, TMP_PATH, SUBGHZ_IGNORE_LIST_PATH);
+        if(error == FSE_OK) FURI_LOG_W(TAG, "Took back " TMP_PATH);
     }
-    bool more = error == FSE_OK;
-    if(more) {
-        more = storage_file_open(file, SUBGHZ_IGNORE_LIST_PATH, FSAM_READ, FSOM_OPEN_EXISTING);
+    if(error == FSE_OK) {
+        storage_file_open(file, SUBGHZ_IGNORE_LIST_PATH, FSAM_READ, FSOM_OPEN_EXISTING);
         error = storage_file_get_error(file);
-        if(more && (storage_file_size(file) > FILE_SIZE_MAX)) {
-            error = FSE_INTERNAL;
-            more = false;
-        }
     }
+
+    bool more = error == FSE_OK;
     while(more) {
         // Not a buffered stream: that takes 1 KB in one piece, and Read may have left none
         char text[32];
@@ -265,6 +263,13 @@ SECOND_SECTION static bool read_file(SubGhzIgnoreList* list) {
                 furi_string_cat_printf(unknown_names, "%s\n", furi_string_get_cstr(line));
             }
             furi_string_reset(line);
+        }
+        // Not the size of the file: a list that was saved must open again
+        if((furi_string_size(unknown_names) > KEPT_SIZE_MAX) ||
+           (furi_string_size(line) > KEPT_SIZE_MAX)) {
+            FURI_LOG_E(TAG, "Too many unknown names");
+            error = FSE_INTERNAL;
+            break;
         }
     }
 
@@ -401,9 +406,9 @@ static void open_list(SubGhz* subghz, const SubGhzProtocol* signal) {
 void subghz_scene_ignore_list_on_enter(void* context) {
     SubGhz* subghz = context;
     unknown_names = furi_string_alloc();
-    // The file can have more than the list in memory: the card was inserted late, or a read error
-    // cut the list short. Saving would lose that. Not after a failed save, when the list in memory
-    // is the newer one
+    // The file can have more than the list in memory: the card was inserted late, a read error cut
+    // the list short, or the last save was cut off. Saving would lose that. Not after a failed
+    // save, when the list in memory is the newer one
     if(!read_file(subghz->ignore_list_unsaved ? NULL : subghz->ignore_list)) {
         dialog_message_show_storage_error(subghz->dialogs, "Cannot read\nIgnore List");
         view_dispatcher_send_custom_event(subghz->view_dispatcher, SubGhzCustomEventSceneExit);

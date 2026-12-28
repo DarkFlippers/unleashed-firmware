@@ -1388,8 +1388,8 @@ MU_TEST(subghz_bin_raw_reset_while_analysing_test) {
         furi_thread_alloc_ex("BinRawReset", 1024, subghz_bin_raw_test_reset_thread, decoder);
     furi_thread_set_priority(thread, FuriThreadPriorityHighest);
     static const uint32_t expected[] = {1, 1, 2, 2};
-    size_t passed = 0;
-    for(size_t i = 0; i < COUNT_OF(expected); i++) {
+    size_t i = 0;
+    for(; i < COUNT_OF(expected); i++) {
         const bool gaps = i >= 2;
         const bool reset = i % 2 == 1;
         subghz_bin_raw_test_rssi(decoder, -100);
@@ -1404,12 +1404,11 @@ MU_TEST(subghz_bin_raw_reset_while_analysing_test) {
         if(reset) furi_thread_join(thread);
         // With the bug, a later one could read outside the buffer and reboot
         if(found != expected[i]) break;
-        passed++;
     }
     furi_thread_free(thread);
     decoder->protocol->decoder->free(decoder);
 
-    mu_assert_int_eq(COUNT_OF(expected), passed);
+    mu_assert_int_eq(COUNT_OF(expected), i);
 }
 
 MU_TEST_SUITE(subghz) {

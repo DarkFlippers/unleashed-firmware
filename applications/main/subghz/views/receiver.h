@@ -36,7 +36,8 @@ void subghz_view_receiver_add_data_statusbar(
     bool bin_raw_enabled,
     bool delete_old_enabled);
 
-/** Name an ignored protocol in the status bar for a second. Does nothing while locked
+/** Name an ignored protocol in the status bar for a second, from the next redraw on. Does nothing
+ * while locked
  *
  * @param      name  has to outlive the message, only the pointer is kept
  */
