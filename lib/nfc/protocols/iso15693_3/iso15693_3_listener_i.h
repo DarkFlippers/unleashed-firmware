@@ -26,6 +26,7 @@ typedef enum {
     Iso15693_3ListenerStateReady,
     Iso15693_3ListenerStateSelected,
     Iso15693_3ListenerStateQuiet,
+    Iso15693_3ListenerStateSilent, // No replies until the field goes off
 } Iso15693_3ListenerState;
 
 typedef struct {
