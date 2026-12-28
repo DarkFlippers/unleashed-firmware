@@ -133,11 +133,11 @@ struct SubGhz {
     // about ignoring act on that one, so while this is set it is never dropped to make room, and
     // idx_menu_chosen follows it instead of following the list's cursor
     bool history_item_open;
-    WheelInput* wheel_input;
-    SubGhzViewReceiverInfo* subghz_receiver_info;
     // The last save by the ignore list plugin failed: do not add the file to the list in memory,
     // and save again
     bool ignore_list_unsaved;
+    WheelInput* wheel_input;
+    SubGhzViewReceiverInfo* subghz_receiver_info;
 };
 
 #ifdef __cplusplus

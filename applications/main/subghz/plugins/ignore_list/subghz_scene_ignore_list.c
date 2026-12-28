@@ -199,8 +199,8 @@ static bool subghz_ignore_list_input(InputEvent* event, void* context) {
 
 // RAW and BinRAW are not protocols, and BinRAW has a switch of its own
 static bool is_listed(const SubGhzProtocol* protocol) {
-    return protocol && ((protocol->type == SubGhzProtocolTypeStatic) ||
-                        (protocol->type == SubGhzProtocolTypeDynamic));
+    return (protocol->type == SubGhzProtocolTypeStatic) ||
+           (protocol->type == SubGhzProtocolTypeDynamic);
 }
 
 static bool row_is_before(const Row* a, const Row* b) {

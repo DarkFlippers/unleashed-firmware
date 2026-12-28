@@ -130,8 +130,7 @@ uint16_t subghz_history_get_item(SubGhzHistory* instance);
  */
 uint8_t subghz_history_get_type_protocol(SubGhzHistory* instance, uint16_t idx);
 
-/** Get the protocol of history[idx]. Allocates nothing: on top of a full Read the ignore list
- * asks while the send block is dropped, and whatever stays behind in its place keeps it out
+/** Get the protocol of history[idx]. Must not allocate, see subghz_feature_plugin_load()
  *
  * @param instance  - SubGhzHistory instance
  * @param idx       - record index
