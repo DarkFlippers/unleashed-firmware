@@ -16,10 +16,10 @@
 typedef struct {
     FuriString* item_str;
     FlipperFormat* flipper_string;
-    uint16_t tx_block;
-    uint8_t type;
+    const SubGhzProtocol* protocol;
     SubGhzRadioPreset* preset;
     DateTime datetime;
+    uint8_t type;
 } SubGhzHistoryItem;
 
 ARRAY_DEF(SubGhzHistoryItemArray, SubGhzHistoryItem, M_POD_OPLIST) //-V658
@@ -38,13 +38,11 @@ struct SubGhzHistory {
     uint8_t code_last_hash_data;
     bool code_last_hash_data_set;
     bool full;
-    FuriString* tmp_string;
     SubGhzHistoryStruct* history;
 };
 
 SubGhzHistory* subghz_history_alloc(void) {
     SubGhzHistory* instance = malloc(sizeof(SubGhzHistory));
-    instance->tmp_string = furi_string_alloc();
     instance->history = malloc(sizeof(SubGhzHistoryStruct));
     SubGhzHistoryItemArray_init(instance->history->data);
     instance->full = false;
@@ -53,7 +51,6 @@ SubGhzHistory* subghz_history_alloc(void) {
 
 void subghz_history_free(SubGhzHistory* instance) {
     furi_assert(instance);
-    furi_string_free(instance->tmp_string);
     for
         M_EACH(item, instance->history->data, SubGhzHistoryItemArray_t) {
             furi_string_free(item->item_str);
@@ -87,7 +84,6 @@ const char* subghz_history_get_preset(SubGhzHistory* instance, uint16_t idx) {
 
 void subghz_history_reset(SubGhzHistory* instance) {
     furi_assert(instance);
-    furi_string_reset(instance->tmp_string);
     for
         M_EACH(item, instance->history->data, SubGhzHistoryItemArray_t) {
             furi_string_free(item->item_str);
@@ -134,20 +130,10 @@ uint8_t subghz_history_get_type_protocol(SubGhzHistory* instance, uint16_t idx) 
     return item->type;
 }
 
-const char* subghz_history_get_protocol_name(SubGhzHistory* instance, uint16_t idx) {
+const SubGhzProtocol* subghz_history_get_protocol(SubGhzHistory* instance, uint16_t idx) {
     furi_assert(instance);
     SubGhzHistoryItem* item = SubGhzHistoryItemArray_get(instance->history->data, idx);
-    if(!item || !item->flipper_string) {
-        FURI_LOG_E(TAG, "Missing Item");
-        furi_string_reset(instance->tmp_string);
-        return furi_string_get_cstr(instance->tmp_string);
-    }
-    flipper_format_rewind(item->flipper_string);
-    if(!flipper_format_read_string(item->flipper_string, "Protocol", instance->tmp_string)) {
-        FURI_LOG_E(TAG, "Missing Protocol");
-        furi_string_reset(instance->tmp_string);
-    }
-    return furi_string_get_cstr(instance->tmp_string);
+    return item->protocol;
 }
 
 DateTime subghz_history_get_datetime(SubGhzHistory* instance, uint16_t idx) {
@@ -174,8 +160,8 @@ FlipperFormat* subghz_history_get_raw_data(SubGhzHistory* instance, uint16_t idx
 static void subghz_history_tx_block_refresh(SubGhzHistory* instance) {
     size_t need = 0;
     for(size_t i = 0; i < SubGhzHistoryItemArray_size(instance->history->data); i++) {
-        const uint16_t item_need =
-            SubGhzHistoryItemArray_get(instance->history->data, i)->tx_block;
+        const size_t item_need = subghz_txrx_tx_block_need(
+            SubGhzHistoryItemArray_get(instance->history->data, i)->protocol->name);
         if(item_need > need) need = item_need;
     }
     subghz_txrx_tx_block_reserve((need != 0) ? need : SUBGHZ_TX_MIN_FREE_BLOCK_DEFAULT);
@@ -419,8 +405,8 @@ bool subghz_history_add_to_history(
     // Widen the held block so this signal stays sendable. A repeat that was just suppressed
     // never gets here, so it cannot widen it for a record nobody keeps. Failing is allowed:
     // the record is kept either way and the send says so if it comes to that, which beats
-    // turning away signals over a block no amount of deleting can produce. The size is
-    // remembered with the record so a later delete can try again
+    // turning away signals over a block no amount of deleting can produce. A later delete
+    // tries again
     const size_t tx_block = subghz_txrx_tx_block_need(decoder_base->protocol->name);
     if(tx_block > subghz_txrx_tx_block_size()) {
         subghz_txrx_tx_block_reserve(tx_block);
@@ -430,12 +416,13 @@ bool subghz_history_add_to_history(
     instance->code_last_hash_data_set = true;
     instance->last_update_air_time = air_time;
 
+    FuriString* name = furi_string_alloc_set(decoder_base->protocol->name);
     FuriString* text = furi_string_alloc();
     SubGhzHistoryItem* item = SubGhzHistoryItemArray_push_raw(instance->history->data);
     item->preset = malloc(sizeof(SubGhzRadioPreset));
     // Per-signal, so a protocol with more than one frame format gets the right icon
     item->type = subghz_protocol_decoder_base_get_type(decoder_base);
-    item->tx_block = (uint16_t)tx_block;
+    item->protocol = decoder_base->protocol;
     item->preset->frequency = preset->frequency;
     item->preset->name = furi_string_alloc();
     furi_string_set(item->preset->name, preset->name);
@@ -452,14 +439,6 @@ bool subghz_history_add_to_history(
             FURI_LOG_E(TAG, "Rewind error");
             break;
         }
-        if(!flipper_format_read_string(item->flipper_string, "Protocol", instance->tmp_string)) {
-            FURI_LOG_E(TAG, "Missing Protocol");
-            break;
-        }
-        if(!flipper_format_rewind(item->flipper_string)) {
-            FURI_LOG_E(TAG, "Rewind error");
-            break;
-        }
         uint8_t key_data[sizeof(uint64_t)] = {0};
         if(!flipper_format_read_hex(item->flipper_string, "Key", key_data, sizeof(uint64_t))) {
             FURI_LOG_D(TAG, "No Key");
@@ -468,36 +447,35 @@ bool subghz_history_add_to_history(
         for(uint8_t i = 0; i < sizeof(uint64_t); i++) {
             data = (data << 8) | key_data[i];
         }
-        subghz_history_name_variant(
-            instance->tmp_string, item->flipper_string, decoder_base, text);
+        subghz_history_name_variant(name, item->flipper_string, decoder_base, text);
         const bool show_sn = (item->type == SubGhzProtocolTypeDynamic) ||
                              !strcmp(decoder_base->protocol->name, SUBGHZ_PROTOCOL_CAME_TWEE_NAME);
-        if(show_sn &&
-           subghz_history_format_dynamic_item(
-               decoder_base, text, furi_string_get_cstr(instance->tmp_string), item->item_str)) {
+        if(show_sn && subghz_history_format_dynamic_item(
+                          decoder_base, text, furi_string_get_cstr(name), item->item_str)) {
             // Formatted as protocol name + Sn[/Btn]
         } else if(data != 0) {
             if(!(uint32_t)(data >> 32)) {
                 furi_string_printf(
                     item->item_str,
                     "%s %lX",
-                    furi_string_get_cstr(instance->tmp_string),
+                    furi_string_get_cstr(name),
                     (uint32_t)(data & 0xFFFFFFFF));
             } else {
                 furi_string_printf(
                     item->item_str,
                     "%s %lX%08lX",
-                    furi_string_get_cstr(instance->tmp_string),
+                    furi_string_get_cstr(name),
                     (uint32_t)(data >> 32),
                     (uint32_t)(data & 0xFFFFFFFF));
             }
         } else {
-            furi_string_printf(item->item_str, "%s", furi_string_get_cstr(instance->tmp_string));
+            furi_string_printf(item->item_str, "%s", furi_string_get_cstr(name));
         }
 
     } while(false);
 
     furi_string_free(text);
+    furi_string_free(name);
     instance->last_index_write++;
     return true;
 }

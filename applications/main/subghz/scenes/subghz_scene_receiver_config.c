@@ -696,8 +696,8 @@ void subghz_scene_receiver_config_on_exit(void* context) {
     variable_item_list_set_selected_item(subghz->variable_item_list, 0);
     variable_item_list_reset(subghz->variable_item_list);
 
-    // Not in silence: the old settings are back at the next start, and an old switch hides or
-    // shows the wrong signals
+    // Not in silence: the old settings, or the defaults if the write broke off, are back at the
+    // next start, and an old switch hides or shows the wrong signals
     if(!subghz_last_settings_save(subghz->last_settings)) {
         dialog_message_show_storage_error(subghz->dialogs, "Cannot save\nsettings");
     }

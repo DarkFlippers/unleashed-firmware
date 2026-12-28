@@ -78,7 +78,7 @@
 - `Cannot read Ignore List`: check the SD card and try again. If the message stays, the file has more than about 50 names that this firmware does not know, or it is not plain text: remove those names, or save it as UTF-8 without BOM. If that does not help, delete the file, and `ignored_protocols.txt.tmp` if it is there, and start a new list
 - `Cannot save Ignore List`: your change works until you close `Sub-GHz`. Check the SD card, then open and leave the list again
 - `Cannot save settings`: the same, but open and leave `Config` in `Read`
-- `Can't load plugin` in a full `Read`: delete a few signals, or open the list from the `Sub-GHz` menu, which drops all of them. Anywhere else: check the SD card, or update the firmware with its resources
+- `Can't load plugin`: check the SD card first. In a full `Read`, delete a few signals, or open the list from the `Sub-GHz` menu, which drops all of them. Anywhere else, update the firmware with its resources
 
 
 <br>

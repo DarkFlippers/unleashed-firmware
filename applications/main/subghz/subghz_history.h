@@ -130,13 +130,14 @@ uint16_t subghz_history_get_item(SubGhzHistory* instance);
  */
 uint8_t subghz_history_get_type_protocol(SubGhzHistory* instance, uint16_t idx);
 
-/** Get name protocol to history[idx]
- * 
+/** Get the protocol of history[idx]. Allocates nothing: on top of a full Read the ignore list
+ * asks while the send block is dropped, and whatever stays behind in its place keeps it out
+ *
  * @param instance  - SubGhzHistory instance
- * @param idx       - record index  
- * @return name      - const char* name protocol  
+ * @param idx       - record index
+ * @return protocol
  */
-const char* subghz_history_get_protocol_name(SubGhzHistory* instance, uint16_t idx);
+const SubGhzProtocol* subghz_history_get_protocol(SubGhzHistory* instance, uint16_t idx);
 
 /** Get datetime from history[idx]
  * 

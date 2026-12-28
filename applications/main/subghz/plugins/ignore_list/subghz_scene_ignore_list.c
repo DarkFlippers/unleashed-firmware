@@ -211,9 +211,8 @@ static bool row_is_before(const Row* a, const Row* b) {
 // Reads the history without its lock: RX is off while a plugin is open
 static const SubGhzProtocol* selected_signal_protocol(SubGhz* subghz) {
     if(!subghz->history_item_open) return NULL;
-    const SubGhzProtocol* protocol = subghz_protocol_registry_get_by_name(
-        &subghz_protocol_registry,
-        subghz_history_get_protocol_name(subghz->history, subghz->idx_menu_chosen));
+    const SubGhzProtocol* protocol =
+        subghz_history_get_protocol(subghz->history, subghz->idx_menu_chosen);
     return is_listed(protocol) ? protocol : NULL;
 }
 
