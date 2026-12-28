@@ -21,6 +21,7 @@ uint8_t subghz_custom_btn_get(void);
 
 uint8_t subghz_custom_btn_get_original(void);
 
+// Call before loading or creating a signal: the first button seen after a reset is kept
 void subghz_custom_btns_reset(void);
 
 bool subghz_custom_btn_is_allowed(void);

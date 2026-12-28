@@ -108,6 +108,8 @@ bool subghz_scene_rpc_on_event(void* context, SceneManagerEvent event) {
         } else if(event.event == SubGhzCustomEventSceneRpcLoad) {
             bool result = false;
             if(state == SubGhzRpcStateIdle) {
+                // The scene can load one file after another
+                subghz_txrx_reset_dynamic_and_custom_btns(subghz->txrx);
                 if(subghz_key_load(subghz, furi_string_get_cstr(subghz->file_path), false)) {
                     subghz_scene_rpc_emulation_show(subghz);
                     scene_manager_set_scene_state(

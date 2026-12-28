@@ -294,9 +294,8 @@ static bool synthesize_via_transmitter(
     int32_t cnt_mult = furi_hal_subghz_get_rolling_counter_mult();
     furi_hal_subghz_set_rolling_counter_mult(0);
 
+    subghz_custom_btns_reset();
     if(g_custom_btn_id != SUBGHZ_CUSTOM_BTN_OK) {
-        subghz_custom_btns_reset();
-
         FlipperFormat* prime = fff_load_copy(storage, path);
         if(prime) {
             SubGhzTransmitter* ptx = subghz_transmitter_alloc_init(env, protocol);

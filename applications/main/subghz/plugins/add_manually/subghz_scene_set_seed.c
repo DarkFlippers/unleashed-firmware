@@ -2,6 +2,7 @@
 #include "subghz_txrx_create_protocol_key.h"
 
 #include <machine/endian.h>
+#include <lib/subghz/blocks/custom_btn.h>
 
 #define TAG "SubGhzSetSeed"
 
@@ -126,6 +127,7 @@ bool subghz_scene_set_seed_on_event(void* context, SceneManagerEvent event) {
         if(event.event == SubGhzCustomEventByteInputDone) {
             subghz_scene_set_seed_swap(subghz, NULL);
 
+            subghz_custom_btns_reset();
             switch(subghz->gen_info->type) {
             case GenFaacSLH:
                 generated_protocol = subghz_txrx_gen_faac_slh_protocol(
