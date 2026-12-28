@@ -474,7 +474,7 @@ static bool subghz_protocol_bin_raw_check_remote_controller(
                 classes[k].count++;
                 break;
             } else if(
-                DURATION_DIFF((float)(abs(instance->data_raw[i])), (classes[k].data)) <
+                fabsf((float)(abs(instance->data_raw[i])) - classes[k].data) <
                 (classes[k].data / 4)) { //if the test value does not differ by more than 25%
                 classes[k].data += ((float)(abs(instance->data_raw[i])) - classes[k].data) *
                                    0.05f; //running average k=0.05

@@ -100,6 +100,7 @@
 - System: **Deleting a fragmented file on an exFAT SD card frees all of its space, and a large folder that still has files is no longer deleted as empty** (by @mishamyte | PR #1442 | Fixes #1441)
 - System: **Creating a folder inside a very large folder on an exFAT SD card no longer makes files in it disappear** (by @mishamyte | PR #1445 | Fixes #1444)
 - SubGHz: **Share one counter step between 12 rolling-code protocols, which frees about 750 bytes of flash** (by @mishamyte | PR #1369)
+- SubGHz: **Compare pulse lengths with less code, which frees about 3.6 KB of flash** (by @mishamyte | PR #1451)
 - SubGHz: **Apps can use the Ignore List of Read (`lib/subghz/subghz_ignore_list.h`)** (by @mishamyte | PR #1443)
 - Docs: **Add iButton blank compatibility and TM01x erase guide ([iButtonBlanks.md](https://github.com/DarkFlippers/unleashed-firmware/blob/dev/documentation/iButtonBlanks.md))** (by @mishamyte | PR #1333)
 - Docs: **`Allstar Firefly` also reads and sends Allstar remotes with an HT6026 chip, at about 311 MHz** (by @mishamyte | PR #1363 | Closes #1253)
