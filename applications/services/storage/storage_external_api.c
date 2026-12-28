@@ -1,6 +1,5 @@
 #include <core/log.h>
 #include <core/record.h>
-#include <strings.h>
 #include "storage.h"
 #include "storage_i.h" // IWYU pragma: keep
 #include "storage_message.h"
@@ -53,7 +52,7 @@ typedef enum {
 
 /****************** SHARED DISPATCH ******************/
 
-// These four carry the whole body of a dozen API calls that differ only in the command.
+// These carry the whole body of a dozen API calls that differ only in the command.
 
 static bool storage_file_command_bool(File* file, StorageCommand command) {
     S_FILE_API_PROLOGUE;
@@ -85,6 +84,27 @@ static FS_Error storage_path_command(Storage* storage, const char* path, Storage
     S_API_MESSAGE(command);
     S_API_EPILOGUE;
     return S_RETURN_ERROR;
+}
+
+static SAReturn storage_two_path_command(
+    Storage* storage,
+    const char* path1,
+    const char* path2,
+    bool check_subdir,
+    StorageCommand command) {
+    furi_check(storage);
+
+    S_API_PROLOGUE;
+    SAData data = {
+        .cequivpath = {
+            .path1 = path1,
+            .path2 = path2,
+            .check_subdir = check_subdir,
+            .thread_id = furi_thread_get_current_id(),
+        }};
+    S_API_MESSAGE(command);
+    S_API_EPILOGUE;
+    return return_data;
 }
 
 static FS_Error storage_sd_command(Storage* storage, StorageCommand command) {
@@ -481,35 +501,9 @@ FS_Error storage_common_remove(Storage* storage, const char* path) {
     return storage_path_command(storage, path, StorageCommandCommonRemove);
 }
 
-static FS_Error
-    storage_rename_entry(Storage* storage, const char* old_path, const char* new_path) {
-    S_API_PROLOGUE;
-
-    SAData data = {
-        .crename = {
-            .old_path = old_path,
-            .new_path = new_path,
-            .thread_id = furi_thread_get_current_id(),
-        }};
-
-    S_API_MESSAGE(StorageCommandCommonRename);
-    S_API_EPILOGUE;
-    return S_RETURN_ERROR;
-}
-
 FS_Error storage_common_rename(Storage* storage, const char* old_path, const char* new_path) {
-    furi_check(storage);
-
-    FS_Error error = storage_rename_entry(storage, old_path, new_path);
-
-    // Only a file can replace a file
-    if(error == FSE_EXIST && storage_file_exists(storage, old_path) &&
-       storage_file_exists(storage, new_path)) {
-        error = storage_common_remove(storage, new_path);
-        if(error == FSE_OK) error = storage_rename_entry(storage, old_path, new_path);
-    }
-
-    return error;
+    return storage_two_path_command(storage, old_path, new_path, false, StorageCommandCommonRename)
+        .error_value;
 }
 
 // Success must mean a complete copy: callers then delete the original
@@ -800,35 +794,16 @@ bool storage_common_exists(Storage* storage, const char* path) {
     return storage_common_stat(storage, path, &file_info) == FSE_OK;
 }
 
-static bool storage_internal_equivalent_path(
-    Storage* storage,
-    const char* path1,
-    const char* path2,
-    bool check_subdir) {
-    furi_check(storage);
-
-    S_API_PROLOGUE;
-
-    SAData data = {
-        .cequivpath = {
-            .path1 = path1,
-            .path2 = path2,
-            .check_subdir = check_subdir,
-            .thread_id = furi_thread_get_current_id(),
-        }};
-
-    S_API_MESSAGE(StorageCommandCommonEquivalentPath);
-    S_API_EPILOGUE;
-
-    return S_RETURN_BOOL;
-}
-
 bool storage_common_equivalent_path(Storage* storage, const char* path1, const char* path2) {
-    return storage_internal_equivalent_path(storage, path1, path2, false);
+    return storage_two_path_command(
+               storage, path1, path2, false, StorageCommandCommonEquivalentPath)
+        .bool_value;
 }
 
 bool storage_common_is_subdir(Storage* storage, const char* parent, const char* child) {
-    return storage_internal_equivalent_path(storage, parent, child, true);
+    return storage_two_path_command(
+               storage, parent, child, true, StorageCommandCommonEquivalentPath)
+        .bool_value;
 }
 
 /****************** ERROR ******************/

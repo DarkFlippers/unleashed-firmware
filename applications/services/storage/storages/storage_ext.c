@@ -648,21 +648,29 @@ static FS_Error storage_ext_common_remove(void* ctx, const char* path) {
 }
 
 #ifndef FURI_RAM_EXEC
-// Compares clusters, so it does not depend on how the paths are spelled
-static bool storage_ext_is_inside_dir(const char* dir_path, const char* path) {
+// f_rename() loses a directory that is moved into itself.
+// Compares clusters, so it does not depend on how the paths are spelled.
+static SDError storage_ext_check_rename(const char* old_path, const char* new_path) {
     SDDir dir;
-    if(f_opendir(&dir, dir_path) != FR_OK) return false;
+    SDError result = f_opendir(&dir, old_path);
+    if(result == FR_NO_PATH) return FR_OK; // Not a directory
+    if(result != FR_OK) return result;
 
     const DWORD cluster = dir.obj.sclust;
-    bool inside = false;
-    char* parent = strdup(path);
-    char* end;
-    while(!inside && (end = strrchr(parent, '/'))) {
+    char* parent = strdup(new_path);
+    char* end = parent + strlen(parent);
+    while(result == FR_OK && end-- > parent) {
+        if(*end != '/' && *end != '\\') continue;
         *end = '\0';
-        inside = f_opendir(&dir, parent) == FR_OK && dir.obj.sclust == cluster;
+        result = f_opendir(&dir, parent);
+        if(result == FR_INVALID_NAME) {
+            result = FR_OK; // Between two slashes, f_rename() refuses all others
+        } else if(result == FR_OK && dir.obj.sclust == cluster) {
+            result = FR_INVALID_NAME;
+        }
     }
     free(parent);
-    return inside;
+    return result;
 }
 #endif
 
@@ -673,10 +681,8 @@ static FS_Error storage_ext_common_rename(void* ctx, const char* old_path, const
     UNUSED(new_path);
     return FSE_NOT_READY;
 #else
-    // f_rename() does not check this, the directory would be lost
-    if(storage_ext_is_inside_dir(old_path, new_path)) return FSE_INVALID_NAME;
-
-    SDError result = f_rename(old_path, new_path);
+    SDError result = storage_ext_check_rename(old_path, new_path);
+    if(result == FR_OK) result = f_rename(old_path, new_path);
     return storage_ext_parse_error(result);
 #endif
 }
