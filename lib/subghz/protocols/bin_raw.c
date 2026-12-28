@@ -29,10 +29,10 @@
 // The capture buffers are 10k together and a receiver allocates every decoder, so they are
 // taken only when needed - a session that never uses BinRAW does not pay for them. Both have
 // to come out of one verified block. Opening a signal takes only the 2k one, but wants the
-// same block: sending it takes 10k in one piece
-#define BIN_RAW_BUF_MIN_FREE_BLOCK 13056
+// same block: sending it takes 11k in one piece
+#define BIN_RAW_BUF_MIN_FREE_BLOCK 13312
 // What the receive history stops at for a decoded signal, SUBGHZ_HISTORY_RESERVE_ITEM. With
-// less left it takes no more of them, and a send can run out of heap
+// less left it takes no more of them, and a send can be refused
 #define BIN_RAW_BUF_HEAP_LEFT      6144
 #define BIN_RAW_BUF_OVERHEAD       8 // what the allocator puts in front of a block
 
@@ -159,7 +159,7 @@ void* subghz_protocol_encoder_bin_raw_alloc(SubGhzEnvironment* environment) {
     instance->encoder.repeat = 3;
     instance->encoder.size_upload = BIN_RAW_UPLOAD_SIZE;
     instance->encoder.upload = malloc(BIN_RAW_UPLOAD_SIZE * sizeof(LevelDuration));
-    instance->data = malloc(BIN_RAW_UPLOAD_SIZE * sizeof(uint8_t));
+    instance->data = malloc(BIN_RAW_BUF_DATA_SIZE * sizeof(uint8_t));
     memset(instance->data_markup, 0x00, BIN_RAW_MAX_MARKUP_COUNT * sizeof(BinRAW_Markup));
     instance->encoder.is_running = false;
     return instance;

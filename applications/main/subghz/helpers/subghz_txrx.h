@@ -25,12 +25,12 @@ typedef void (*SubGhzTxRxNeedSaveCallback)(void* context);
  * the alignment, so no rounding is left to do */
 #define SUBGHZ_TX_BLOCK_OVERHEAD 8
 
-/** Free block a send needs when the protocol is not one of the few that reserve more.
+/** Free block an encoder needs when the protocol is not one of the few that need more.
  * The largest of the rest is Power Smart at 1040 timings of 4 bytes,
- * then CAME Atomo at 1024 and Beninca ARC at 800 */
+ * then CAME Atomo at 1024 and Alutech AT-4N at 1008 */
 #define SUBGHZ_TX_MIN_FREE_BLOCK_DEFAULT 4608
 
-/** Block a send of this protocol needs in one piece
+/** Block the encoder of this protocol needs in one piece
  *
  * @param   protocol  protocol name as stored with the signal
  * @return  size in bytes
@@ -39,16 +39,22 @@ size_t subghz_txrx_tx_block_need(const char* protocol);
 
 /** Hold a send block of this size, growing or shrinking what is already held. The history
  * calls this with the widest need among the signals it keeps, so every one of them stays
- * sendable without reserving for protocols that are not there. A send that is short of memory
- * asks for its own need, which can be less
+ * sendable without reserving for protocols that are not there
  *
  * @param   need  size in bytes, from subghz_txrx_tx_block_need()
  * @return  false when no such block exists, and the previous one is kept
  */
 bool subghz_txrx_tx_block_reserve(size_t need);
 
-/** Give the send block back to the heap, for something that needs the room while nothing is
- * sent or received */
+/** Hold no more than this, now and at the next RX start. Never takes more than is held, so a
+ * delete that makes room cannot lose it here
+ *
+ * @param   need  size in bytes, from subghz_txrx_tx_block_need()
+ */
+void subghz_txrx_tx_block_shrink(size_t need);
+
+/** Give the send block back to the heap, for something that needs the room. The next RX start
+ * tries to take it again */
 void subghz_txrx_tx_block_drop(void);
 
 /** Hold the send block again, if it still fits */
@@ -427,8 +433,6 @@ const char* subghz_txrx_radio_device_get_name(SubGhzTxRx* instance);
 * @return bool True if the frequency is valid
 */
 bool subghz_txrx_radio_device_is_frequency_valid(SubGhzTxRx* instance, uint32_t frequency);
-
-bool subghz_txrx_radio_device_is_tx_allowed(SubGhzTxRx* instance, uint32_t frequency);
 
 void subghz_txrx_set_debug_pin_state(SubGhzTxRx* instance, bool state);
 bool subghz_txrx_get_debug_pin_state(SubGhzTxRx* instance);

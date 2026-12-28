@@ -33,13 +33,14 @@ extern "C" {
  * and the new copy are live at once */
 #define SUBGHZ_HISTORY_RESERVE_RAW 14336
 
-/** Largest single allocation one record makes, which has to come out of one block. For a
+/** What the largest allocation of one record needs in one block. For a
  * decoded signal that is the string the protocol serializes itself into, a few hundred
  * bytes. Asking for more than it needs makes a delete free nothing until several freed
  * records happen to merge, which is what made one signal drop a whole run of them. The
- * string is grown by doubling, so the last step asks for as much again as it already holds */
+ * string grows by half of its size, so the last steps have the old and the new one live at
+ * once, next to holes too small for either: up to 7300 bytes for a BinRAW text */
 #define SUBGHZ_HISTORY_BLOCK_ITEM 1024
-#define SUBGHZ_HISTORY_BLOCK_RAW  6144
+#define SUBGHZ_HISTORY_BLOCK_RAW  7680
 
 /** What the allocator puts in front of a block, rounded up to its alignment. A free block
  * of exactly N bytes cannot serve a request for N, so every size checked here carries this
