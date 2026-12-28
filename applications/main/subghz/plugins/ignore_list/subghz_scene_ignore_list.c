@@ -11,10 +11,9 @@
 #define SECOND_SECTION __attribute__((section(".code2"), noinline))
 
 #define TMP_PATH      SUBGHZ_IGNORE_LIST_PATH ".tmp"
-// Growing a text needs the old and the new buffer, and a full Read has little to spare. Both
-// numbers are also in subghz_ignore_list.h and in the guide
+// Growing a text needs the old and the new buffer, and a full Read has little to spare. The
+// limit is also in subghz_ignore_list.h, and in the guide as "about 50 names"
 #define KEPT_SIZE_MAX 512
-#define LINE_SIZE_MAX 128
 
 #define ROW_HEIGHT     12
 #define ROWS_ON_SCREEN 4
@@ -219,6 +218,45 @@ static const SubGhzProtocol* selected_signal_protocol(SubGhz* subghz) {
 }
 
 // Adds the protocols in the file to list (can be NULL), and all other names to unknown_names.
+// NULL at the end of the file, or why there may be more in it
+SECOND_SECTION static const char*
+    read_names(File* file, SubGhzIgnoreList* list, FuriString* line) {
+    // Not a buffered stream: that takes 1 KB in one piece, and Read may have left none
+    char text[32];
+    size_t size;
+    do {
+        size = storage_file_read(file, text, sizeof(text));
+        // Asked every time, because the next read can succeed and hide the error
+        if(storage_file_get_error(file) != FSE_OK) return storage_file_get_error_desc(file);
+        // The last line may lack its line end
+        if(!size) text[0] = '\n';
+
+        for(size_t i = 0; i < MAX(size, 1U); i++) {
+            if(text[i] != '\n') {
+                // UTF-16 or a damaged file: saving would stop here and lose the rest
+                if(text[i] == '\0') return "not a plain text";
+                // Not only when the line ends: a long one takes memory too
+                if(furi_string_size(unknown_names) + furi_string_size(line) >= KEPT_SIZE_MAX) {
+                    return "too many unknown names";
+                }
+                furi_string_push_back(line, text[i]);
+                continue;
+            }
+            furi_string_trim(line);
+            const SubGhzProtocol* protocol = subghz_protocol_registry_get_by_name(
+                &subghz_protocol_registry, furi_string_get_cstr(line));
+            if(protocol) {
+                if(list) subghz_ignore_list_set(list, protocol, true);
+            } else if(!furi_string_empty(line)) {
+                furi_string_push_back(line, '\n');
+                furi_string_cat(unknown_names, line);
+            }
+            furi_string_reset(line);
+        }
+    } while(size);
+    return NULL;
+}
+
 // False if there may be more in the file
 SECOND_SECTION static bool read_file(SubGhzIgnoreList* list) {
     Storage* storage = furi_record_open(RECORD_STORAGE);
@@ -236,52 +274,18 @@ SECOND_SECTION static bool read_file(SubGhzIgnoreList* list) {
         error = storage_file_get_error(file);
     }
 
-    bool more = error == FSE_OK;
-    bool too_much = false;
-    while(more && !too_much) {
-        // Not a buffered stream: that takes 1 KB in one piece, and Read may have left none
-        char text[32];
-        size_t size = storage_file_read(file, text, sizeof(text));
-        // Asked every time, because the next read can succeed and hide the error
-        error = storage_file_get_error(file);
-        if(error != FSE_OK) break;
-        more = size != 0;
-        // The last line may lack its line end
-        if(!more) text[size++] = '\n';
-
-        // Checked at every character, not once per read: a list that was saved must open again,
-        // wherever the reads cut its lines
-        for(size_t i = 0; i < size && !too_much; i++) {
-            if(text[i] != '\n') {
-                furi_string_push_back(line, text[i]);
-                too_much = furi_string_size(line) > LINE_SIZE_MAX;
-                continue;
-            }
-            furi_string_trim(line);
-            const SubGhzProtocol* protocol = subghz_protocol_registry_get_by_name(
-                &subghz_protocol_registry, furi_string_get_cstr(line));
-            if(protocol) {
-                if(list) subghz_ignore_list_set(list, protocol, true);
-            } else if(!furi_string_empty(line)) {
-                furi_string_push_back(line, '\n');
-                furi_string_cat(unknown_names, line);
-                too_much = furi_string_size(unknown_names) > KEPT_SIZE_MAX;
-            }
-            furi_string_reset(line);
-        }
+    const char* problem = NULL;
+    if(error == FSE_OK) {
+        problem = read_names(file, list, line);
+    } else if(error != FSE_NOT_EXIST) {
+        problem = filesystem_api_error_get_desc(error);
     }
+    if(problem) FURI_LOG_E(TAG, "Cannot read: %s", problem);
 
     furi_string_free(line);
     storage_file_free(file);
     furi_record_close(RECORD_STORAGE);
-
-    if(too_much) {
-        FURI_LOG_E(TAG, "Too many unknown names, or a line is too long");
-        return false;
-    }
-    if((error == FSE_OK) || (error == FSE_NOT_EXIST)) return true;
-    FURI_LOG_E(TAG, "Cannot read: %s", filesystem_api_error_get_desc(error));
-    return false;
+    return problem == NULL;
 }
 
 static bool write_text(File* file, const char* text) {
@@ -293,8 +297,7 @@ static bool write_file(const SubGhzIgnoreList* list) {
     Storage* storage = furi_record_open(RECORD_STORAGE);
     File* file = storage_file_alloc(storage);
     // Not over the old file, or a failure here would lose the names in it
-    bool written = storage_file_open(file, TMP_PATH, FSAM_WRITE, FSOM_CREATE_ALWAYS) &&
-                   write_text(file, furi_string_get_cstr(unknown_names));
+    bool written = storage_file_open(file, TMP_PATH, FSAM_WRITE, FSOM_CREATE_ALWAYS);
     const size_t count = subghz_protocol_registry_count(&subghz_protocol_registry);
     for(size_t i = 0; written && (i < count); i++) {
         const SubGhzProtocol* protocol =
@@ -303,6 +306,8 @@ static bool write_file(const SubGhzIgnoreList* list) {
             written = write_text(file, protocol->name) && write_text(file, "\n");
         }
     }
+    // After the protocols: read_names counts them, and a list that was saved must open again
+    written = written && write_text(file, furi_string_get_cstr(unknown_names));
     // The last bytes can fail here
     written = storage_file_close(file) && written;
     storage_file_free(file);

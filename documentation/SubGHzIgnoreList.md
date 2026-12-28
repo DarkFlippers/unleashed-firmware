@@ -65,10 +65,16 @@
 
 - `SD Card/subghz/assets/ignored_protocols.txt`, one protocol name per line, spelled exactly as in the list: `Nice FloR-S`
 - Names that this firmware does not know stay in the file, so a list from a newer version survives a downgrade. The switch does not survive a firmware without this list: turn it on again when you are back
-- There is room for about 50 names that this firmware does not know, and for 128 characters in a line. A file with more than that gives `Cannot read Ignore List`: remove those lines
-- If the message keeps coming back, delete the file, and `ignored_protocols.txt.tmp` if it is there, and start a new list
-- If `Read` shows ignored protocols again after a power loss, open the list once: that brings back a save that was cut off. Then check that `Ignore List` in `Config` is `ON`
+- If `Read` shows ignored protocols again after a power loss, open the list once: that can bring back a save that was cut off. Then check that `Ignore List` in `Config` is `ON`
 - You can copy the file to another Flipper. Close `Sub-GHz` before you replace it, then turn on `Read` -> `Config` -> `Ignore List`: the file does not hold the switch
+
+<br>
+
+## Messages
+
+- `Cannot read Ignore List`: the file has more than about 50 names that this firmware does not know, or it is not plain text. Remove those names, or save it as UTF-8 without BOM. If that does not help, delete the file, and `ignored_protocols.txt.tmp` if it is there, and start a new list
+- `Cannot save Ignore List` or `Cannot save settings`: your change works until you close `Sub-GHz`. Check the SD card, then open and leave the list or `Config` again
+- `Can't load plugin` in a full `Read`: delete a few signals, or open the list from the `Sub-GHz` menu, which drops all of them. Anywhere else: update the firmware with its resources
 
 
 <br>

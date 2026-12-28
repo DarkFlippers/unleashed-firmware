@@ -283,7 +283,7 @@ void subghz_scene_receiver_on_enter(void* context) {
 
     subghz_view_receiver_set_mode(subghz->subghz_receiver, SubGhzViewReceiverModeLive);
 
-    // Load history to receiver. RX is still running when this scene is returned to from
+    // Load history to receiver. RX can still be running when this scene is returned to from
     // Info or Config, and the receive callback adds to both lists: a signal landing while
     // they are being matched up here would be listed twice, and every entry after it would
     // open the wrong signal
@@ -320,7 +320,7 @@ void subghz_scene_receiver_on_enter(void* context) {
         subghz_txrx_hopper_set_state(subghz->txrx, SubGhzHopperStateOFF);
     }
 
-    // Config leaves RX running, and its thread writes to the BinRAW buffer
+    // Config can leave RX running, and its thread writes to the BinRAW buffer
     subghz_txrx_stop(subghz->txrx);
     // The status bar below puts it back to idle if the history is full
     subghz->state_notifications = SubGhzNotificationStateRx;
