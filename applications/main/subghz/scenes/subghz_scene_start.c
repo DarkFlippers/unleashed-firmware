@@ -25,8 +25,7 @@ void subghz_scene_start_on_enter(void* context) {
     //place that can afford to go looking for a module plugged back in
     subghz_txrx_radio_device_poll_reacquire(subghz->txrx);
 
-    // What Read caught is out of reach from here on. Without this it fills the heap until the
-    // next Read, and the plugins below have to load into what is left
+    // Read relies on this to start empty, and the plugins below need the heap its signals hold
     subghz_history_reset(subghz->history);
 
     submenu_add_item(

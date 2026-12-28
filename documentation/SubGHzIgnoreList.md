@@ -13,7 +13,7 @@
 ## What it does
 
 - `Sub-GHz` -> `Read` drops every new signal of a protocol that is on the list: no entry, no beep, no vibration. Signals already in `Read` stay
-- The bottom line shows `Ignored Princeton` for a second instead, so you can tell the list from bad reception. Not while the keyboard is locked
+- The bottom line shows `Ignored Princeton` for a second instead, so you can tell the list from bad reception. Not while the keyboard is locked, or while Config or a signal is open
 - `Read RAW` and `Decode RAW` do not use the list
 
 

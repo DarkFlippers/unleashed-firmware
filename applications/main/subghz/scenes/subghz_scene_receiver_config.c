@@ -9,7 +9,6 @@ static uint8_t item_index_manual_freq = SETTING_INDEX_NONE;
 static uint8_t item_index_reset = SETTING_INDEX_NONE;
 static uint8_t item_index_lock = SETTING_INDEX_NONE;
 static uint8_t item_index_ignore_list = SETTING_INDEX_NONE;
-static bool ignore_list_was_on = false;
 
 static VariableItem* frequency_item = NULL;
 static VariableItem* manual_freq_item = NULL;
@@ -512,7 +511,6 @@ void subghz_scene_receiver_config_on_enter(void* context) {
     item_index_reset = SETTING_INDEX_NONE;
     item_index_lock = SETTING_INDEX_NONE;
     item_index_ignore_list = SETTING_INDEX_NONE;
-    ignore_list_was_on = subghz->last_settings->ignore_list_on;
     frequency_item = NULL;
     manual_freq_item = NULL;
     hopping_item = NULL;
@@ -698,9 +696,9 @@ void subghz_scene_receiver_config_on_exit(void* context) {
     variable_item_list_set_selected_item(subghz->variable_item_list, 0);
     variable_item_list_reset(subghz->variable_item_list);
 
-    // The other settings fail in silence, but this one hides signals at the next start
+    // The other settings fail in silence, but the old switch would hide signals at the next start
     if(!subghz_last_settings_save(subghz->last_settings) &&
-       (subghz->last_settings->ignore_list_on != ignore_list_was_on)) {
+       (subghz->last_settings->ignore_list_on != subghz->last_settings->ignore_list_on_saved)) {
         dialog_message_show_storage_error(subghz->dialogs, "Cannot save\nIgnore List");
     }
     scene_manager_set_scene_state(

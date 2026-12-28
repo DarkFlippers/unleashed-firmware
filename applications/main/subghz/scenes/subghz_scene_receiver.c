@@ -366,7 +366,10 @@ bool subghz_scene_receiver_on_event(void* context, SceneManagerEvent event) {
         furi_mutex_acquire(subghz->history_mutex, FuriWaitForever);
         // Save cursor position before going to any other dialog
         subghz->idx_menu_chosen = subghz_view_receiver_get_idx_menu(subghz->subghz_receiver);
-        if(event.event == SubGhzCustomEventViewReceiverOK) {
+        // Config and Hold OK open the ignore list at this signal
+        if(event.event == SubGhzCustomEventViewReceiverOK ||
+           event.event == SubGhzCustomEventViewReceiverConfig ||
+           event.event == SubGhzCustomEventViewReceiverIgnore) {
             // Opened from this moment, not from when Info is entered: a signal landing in
             // between moves the cursor off the last entry, and the index would follow it.
             // Not opened at all if making room has just emptied the list

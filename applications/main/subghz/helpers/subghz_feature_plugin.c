@@ -34,14 +34,17 @@ const void* subghz_feature_plugin_load(
     const char* path) {
     furi_assert(!*manager);
 
+    // Before anything else: a signal that lands meanwhile could move the cursor of Read, and take
+    // the heap the plugin needs
+    subghz_txrx_stop(subghz->txrx);
+
     // Mapping is an SD read, and the scene being entered has already reset the menu drawn behind
     // it. The loading view also swallows what is pressed at it, so a Back cannot leave the scene
     // before the exit event below does.
     view_dispatcher_show_loading(subghz->view_dispatcher);
 
-    // On top of Read the heap is full of signals: the send block makes room for the plugin, and
-    // RX stops so that no signal takes it first. Not before the loading view, which stays allocated
-    subghz_txrx_stop(subghz->txrx);
+    // On top of Read the heap is full of signals, and the send block makes room for the plugin. Only
+    // now, because the loading view stays allocated and must not land in that room
     subghz_txrx_tx_block_drop();
 
     *manager = plugin_manager_alloc(

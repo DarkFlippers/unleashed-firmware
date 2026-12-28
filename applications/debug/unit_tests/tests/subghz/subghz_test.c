@@ -1256,7 +1256,7 @@ MU_TEST(subghz_ignore_list_load_test) {
     mu_check(!other);
 }
 
-// "Ignore all" writes every name, so each one has to come back from the file
+// Every name has to come back from the file, or "Ignore all" would lose it
 MU_TEST(subghz_ignore_list_all_names_test) {
     const size_t count = subghz_protocol_registry_count(&subghz_protocol_registry);
     FuriString* text = furi_string_alloc();
@@ -1284,11 +1284,6 @@ MU_TEST(subghz_ignore_list_test) {
 
     // Each one alone, so that none of them marks another
     for(size_t i = 0; i < count; i++) {
-        // The file holds names, so a second protocol with the same one could not stay ignored
-        mu_check(
-            subghz_protocol_registry_get_by_name(
-                &subghz_protocol_registry, subghz_protocol_registry.items[i]->name) ==
-            subghz_protocol_registry.items[i]);
         subghz_ignore_list_set(list, subghz_protocol_registry.items[i], true);
         for(size_t j = 0; j < count; j++) {
             mu_assert_int_eq(
@@ -1344,6 +1339,9 @@ MU_TEST(subghz_bin_raw_reset_while_recording_test) {
         subghz_bin_raw_test_feed(decoder, 200, 400);
         if(i == 1) {
             decoder->protocol->decoder->reset(decoder);
+            // Still on the air: the rest of the signal must not be recorded
+            subghz_bin_raw_test_rssi(decoder, -40);
+            subghz_bin_raw_test_rssi(decoder, -40);
             subghz_bin_raw_test_feed(decoder, 200, 400);
         }
         subghz_bin_raw_test_rssi(decoder, -100);
@@ -1358,10 +1356,28 @@ MU_TEST(subghz_bin_raw_reset_while_recording_test) {
 
 static int32_t subghz_bin_raw_test_reset_thread(void* context) {
     SubGhzProtocolDecoderBase* decoder = context;
-    // Into the analysis of a full buffer, which takes a few ms
+    // Into the analysis of a full buffer, which is counted to take 4 ms or more
     furi_delay_tick(2);
     decoder->protocol->decoder->reset(decoder);
     return 0;
+}
+
+// Frames with a gap after them. The durations before them, each used once, fill the classes of the
+// analysis: sorting then takes so long that the reset lands before the search for the last gap
+static void subghz_bin_raw_test_feed_gaps(SubGhzProtocolDecoderBase* decoder, uint32_t count) {
+    const uint32_t longest = 17;
+    uint32_t gap = 3000;
+    for(uint32_t i = 0; i < count; i++) {
+        const bool level = i % 2 == 0;
+        uint32_t duration = level ? 400 : 1200;
+        if(i < longest) {
+            duration = gap;
+            gap = gap * 13 / 10;
+        } else if((i - longest) % 50 == 49) {
+            duration = gap;
+        }
+        decoder->protocol->decoder->feed(decoder, level, duration);
+    }
 }
 
 // The analysis runs on the thread of the app, and the radio thread can reset the decoder meanwhile
@@ -1371,21 +1387,29 @@ MU_TEST(subghz_bin_raw_reset_while_analysing_test) {
     FuriThread* thread =
         furi_thread_alloc_ex("BinRawReset", 1024, subghz_bin_raw_test_reset_thread, decoder);
     furi_thread_set_priority(thread, FuriThreadPriorityHighest);
-    uint32_t after[2];
+    uint32_t after[4];
     for(size_t i = 0; i < COUNT_OF(after); i++) {
+        const bool gaps = i >= 2;
+        const bool reset = i % 2 == 1;
         subghz_bin_raw_test_rssi(decoder, -100);
         subghz_bin_raw_test_rssi(decoder, -40);
-        subghz_bin_raw_test_feed(decoder, 2048, 1200);
-        if(i == 1) furi_thread_start(thread);
+        if(gaps) {
+            subghz_bin_raw_test_feed_gaps(decoder, 2048);
+        } else {
+            subghz_bin_raw_test_feed(decoder, 2048, 1200);
+        }
+        if(reset) furi_thread_start(thread);
         subghz_bin_raw_test_rssi(decoder, -100);
+        if(reset) furi_thread_join(thread);
         after[i] = found;
     }
-    furi_thread_join(thread);
     furi_thread_free(thread);
     decoder->protocol->decoder->free(decoder);
 
     mu_assert_int_eq(1, after[0]);
     mu_assert_int_eq(1, after[1]);
+    mu_assert_int_eq(2, after[2]);
+    mu_assert_int_eq(2, after[3]);
 }
 
 MU_TEST_SUITE(subghz) {

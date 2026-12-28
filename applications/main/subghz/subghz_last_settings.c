@@ -164,6 +164,7 @@ void subghz_last_settings_load(SubGhzLastSettings* instance, size_t preset_count
     } else {
         FURI_LOG_E(TAG, "Error open file %s", SUBGHZ_LAST_SETTINGS_PATH);
     }
+    instance->ignore_list_on_saved = instance->ignore_list_on;
 
     furi_string_free(temp_str);
 
@@ -273,7 +274,9 @@ bool subghz_last_settings_save(SubGhzLastSettings* instance) {
 
     // The last bytes reach the card only here
     if(!flipper_format_file_close(file)) saved = false;
-    if(!saved) {
+    if(saved) {
+        instance->ignore_list_on_saved = instance->ignore_list_on;
+    } else {
         FURI_LOG_E(TAG, "Error save file %s", SUBGHZ_LAST_SETTINGS_PATH);
     }
 
