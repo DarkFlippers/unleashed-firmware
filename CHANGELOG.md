@@ -83,6 +83,7 @@
 - System: **Report a plugin folder that cannot be opened as an error, and skip plugins without an entry point instead of crashing on them** (by @jtpydk5gyh-alt | PR #1341)
 - System: **Text and byte input keep their own copy of the header, so apps and plugins can free theirs** (by @mishamyte | PR #1361 | Closes #1136)
 - System: **Renaming, moving or copying files that do not fit on the SD card now fails with an error and keeps the original, instead of leaving a cut copy** (by @mishamyte | PR #1435 | Fixes #1423)
+- System: **Deleting a folder no longer reboots the Flipper if a file in it cannot be deleted, and pasting a copied folder into itself no longer fills the SD card** (by @mishamyte | PR #1439 | Fixes #1436 & #1437)
 - SubGHz: **Share one counter step between 12 rolling-code protocols, which frees about 750 bytes of flash** (by @mishamyte | PR #1369)
 - Docs: **Add iButton blank compatibility and TM01x erase guide ([iButtonBlanks.md](https://github.com/DarkFlippers/unleashed-firmware/blob/dev/documentation/iButtonBlanks.md))** (by @mishamyte | PR #1333)
 - Docs: **`Allstar Firefly` also reads and sends Allstar remotes with an HT6026 chip, at about 311 MHz** (by @mishamyte | PR #1363 | Closes #1253)

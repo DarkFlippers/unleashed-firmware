@@ -504,6 +504,43 @@ MU_TEST(storage_dir_rename) {
     furi_record_close(RECORD_STORAGE);
 }
 
+MU_TEST(storage_copy_to_itself) {
+    Storage* storage = furi_record_open(RECORD_STORAGE);
+    const char* dir = UNIT_TESTS_PATH("dir.self");
+    const char* file = UNIT_TESTS_PATH("dir.self/file");
+
+    mu_check(storage_simply_mkdir(storage, dir));
+    mu_check(write_file_13DA(storage, file));
+
+    mu_check(storage_common_copy(storage, file, file) != FSE_OK);
+    mu_check(storage_common_copy(storage, dir, dir) != FSE_OK);
+    mu_check(storage_common_copy(storage, dir, UNIT_TESTS_PATH("dir.self/copy")) != FSE_OK);
+    mu_check(!storage_common_exists(storage, UNIT_TESTS_PATH("dir.self/copy")));
+    mu_check(check_file_13DA(storage, file));
+
+    mu_check(storage_simply_remove_recursive(storage, dir));
+    furi_record_close(RECORD_STORAGE);
+}
+
+MU_TEST(storage_remove_recursive_open_file) {
+    Storage* storage = furi_record_open(RECORD_STORAGE);
+    File* file = storage_file_alloc(storage);
+    const char* dir = UNIT_TESTS_PATH("dir.open");
+
+    mu_check(storage_simply_mkdir(storage, dir));
+    mu_check(storage_simply_mkdir(storage, UNIT_TESTS_PATH("dir.open/sub")));
+    mu_check(storage_file_open(
+        file, UNIT_TESTS_PATH("dir.open/sub/file"), FSAM_WRITE, FSOM_CREATE_ALWAYS));
+
+    mu_check(!storage_simply_remove_recursive(storage, dir));
+    mu_check(storage_file_exists(storage, UNIT_TESTS_PATH("dir.open/sub/file")));
+
+    storage_file_free(file);
+    mu_check(storage_simply_remove_recursive(storage, dir));
+    mu_check(!storage_common_exists(storage, dir));
+    furi_record_close(RECORD_STORAGE);
+}
+
 MU_TEST(storage_equiv_and_subdir) {
     Storage* storage = furi_record_open(RECORD_STORAGE);
 
@@ -542,6 +579,8 @@ MU_TEST_SUITE(storage_rename) {
     MU_RUN_TEST(storage_file_rename);
     MU_RUN_TEST(storage_file_rename_case_only);
     MU_RUN_TEST(storage_dir_rename);
+    MU_RUN_TEST(storage_copy_to_itself);
+    MU_RUN_TEST(storage_remove_recursive_open_file);
     MU_RUN_TEST(storage_equiv_and_subdir);
 
     Storage* storage = furi_record_open(RECORD_STORAGE);

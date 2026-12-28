@@ -559,12 +559,6 @@ FS_Error storage_common_rename(Storage* storage, const char* old_path, const cha
                 error = FSE_INVALID_NAME;
                 break;
             }
-
-            // Cannot rename a directory to itself or to a nested directory
-            if(storage_common_is_subdir(storage, old_path, new_path)) {
-                error = FSE_INVALID_NAME;
-                break;
-            }
         }
 
         if(storage_common_stat(storage, new_path, &replaced_info) == FSE_OK &&
@@ -689,7 +683,11 @@ FS_Error storage_common_copy(Storage* storage, const char* old_path, const char*
     error = storage_common_stat(storage, old_path, &fileinfo);
 
     if(error == FSE_OK) {
-        if(file_info_is_dir(&fileinfo)) {
+        // A directory would be copied into its own copy until the card is full, a file would
+        // wait for itself to be closed
+        if(storage_common_is_subdir(storage, old_path, new_path)) {
+            error = FSE_INVALID_NAME;
+        } else if(file_info_is_dir(&fileinfo)) {
             error = storage_copy_recursive(storage, old_path, new_path);
         } else {
             error = storage_copy_file(storage, old_path, new_path);
@@ -1022,6 +1020,7 @@ bool storage_simply_remove_recursive(Storage* storage, const char* path) {
     File* dir = storage_file_alloc(storage);
     cur_dir = furi_string_alloc_set(path);
     bool go_deeper = false;
+    FS_Error error = FSE_OK;
 
     while(1) {
         if(!storage_dir_open(dir, furi_string_get_cstr(cur_dir))) {
@@ -1037,19 +1036,20 @@ bool storage_simply_remove_recursive(Storage* storage, const char* path) {
             }
 
             fullname = furi_string_alloc_printf("%s/%s", furi_string_get_cstr(cur_dir), name);
-            FS_Error error = storage_common_remove(storage, furi_string_get_cstr(fullname));
-            furi_check(error == FSE_OK);
+            error = storage_common_remove(storage, furi_string_get_cstr(fullname));
             furi_string_free(fullname);
+            if(error != FSE_OK) break;
         }
         storage_dir_close(dir);
+        if(error != FSE_OK) break;
 
         if(go_deeper) {
             go_deeper = false;
             continue;
         }
 
-        FS_Error error = storage_common_remove(storage, furi_string_get_cstr(cur_dir));
-        furi_check(error == FSE_OK);
+        error = storage_common_remove(storage, furi_string_get_cstr(cur_dir));
+        if(error != FSE_OK) break;
 
         if(furi_string_cmp(cur_dir, path)) {
             size_t last_char = furi_string_search_rchar(cur_dir, '/');

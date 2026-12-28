@@ -68,13 +68,17 @@ bool archive_scene_delete_on_event(void* context, SceneManagerEvent event) {
             view_dispatcher_switch_to_view(app->view_dispatcher, ArchiveViewStack);
             archive_show_loading_popup(app, true);
 
+            bool deleted = true;
             if(selected->is_app) {
                 archive_app_delete_file(browser, name);
             } else {
-                archive_delete_file(browser, "%s", name);
+                deleted = archive_delete_file(browser, "%s", name);
             }
             archive_show_loading_popup(app, false);
             archive_show_file_menu(browser, false);
+            if(!deleted) {
+                dialog_message_show_storage_error(app->dialogs, "Cannot delete");
+            }
             return scene_manager_previous_scene(app->scene_manager);
         } else if(event.event == GuiButtonTypeLeft) {
             return scene_manager_previous_scene(app->scene_manager);
