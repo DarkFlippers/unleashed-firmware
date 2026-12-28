@@ -2,7 +2,6 @@
 
 #include <furi/core/log.h>
 #include <subghz/types.h>
-#include <subghz/subghz_protocol_registry.h>
 #include <lib/toolbox/path.h>
 #include <float_tools.h>
 #include "subghz_i.h"
@@ -56,15 +55,6 @@ static void subghz_rpc_command_callback(const RpcAppSystemEvent* event, void* co
     } else {
         rpc_system_app_confirm(subghz->rpc_ctx, false);
     }
-}
-
-static SubGhzIgnoreList* subghz_load_ignore_list(SubGhzProtocolFlag old_options) {
-    SubGhzIgnoreList* list = subghz_ignore_list_alloc();
-    for(size_t i = 0; i < subghz_protocol_registry_count(&subghz_protocol_registry); i++) {
-        const SubGhzProtocol* protocol = subghz_protocol_registry.items[i];
-        if(protocol->flag & old_options) subghz_ignore_list_set(list, protocol, true);
-    }
-    return list;
 }
 
 /*
@@ -237,7 +227,12 @@ SubGhz* subghz_alloc(bool alloc_for_tx_only) {
     subghz->gen_info = malloc(sizeof(GenInfo));
 
     if(!alloc_for_tx_only) {
-        subghz->ignore_list = subghz_load_ignore_list(subghz->last_settings->ignore_filter);
+        if(!float_is_equal(subghz->last_settings->rssi, 0)) {
+            subghz_threshold_rssi_set(subghz->threshold_rssi, subghz->last_settings->rssi);
+        } else {
+            subghz->last_settings->rssi = SUBGHZ_LAST_SETTING_FREQUENCY_ANALYZER_TRIGGER;
+        }
+        subghz->ignore_list = subghz_ignore_list_alloc();
         subghz->filter = subghz->last_settings->filter;
         subghz->tx_power = subghz->last_settings->tx_power;
     } else {
@@ -247,14 +242,6 @@ SubGhz* subghz_alloc(bool alloc_for_tx_only) {
 
     subghz_txrx_receiver_set_filter(subghz->txrx, subghz->filter);
     subghz_txrx_set_need_save_callback(subghz->txrx, subghz_save_to_file, subghz);
-
-    if(!alloc_for_tx_only) {
-        if(!float_is_equal(subghz->last_settings->rssi, 0)) {
-            subghz_threshold_rssi_set(subghz->threshold_rssi, subghz->last_settings->rssi);
-        } else {
-            subghz->last_settings->rssi = SUBGHZ_LAST_SETTING_FREQUENCY_ANALYZER_TRIGGER;
-        }
-    }
 #if SUBGHZ_MEASURE_LOADING
     load_ticks = furi_get_tick() - load_ticks;
     FURI_LOG_I(TAG, "Loaded: %ld ms.", load_ticks);
