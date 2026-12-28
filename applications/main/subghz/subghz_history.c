@@ -204,7 +204,8 @@ static void subghz_history_tx_block_widen(SubGhzHistory* instance, size_t need, 
         if(held != 0) {
             subghz_txrx_tx_block_reserve(held);
         } else {
-            // The next RX start tries again without measuring, so only for the default
+            // The next RX start tries again and does not check that a signal still fits next to
+            // it, so only for the default
             subghz_txrx_tx_block_drop();
             subghz_txrx_tx_block_shrink(SUBGHZ_TX_MIN_FREE_BLOCK_DEFAULT);
         }
