@@ -508,14 +508,17 @@ MU_TEST(storage_copy_to_itself) {
     Storage* storage = furi_record_open(RECORD_STORAGE);
     const char* dir = UNIT_TESTS_PATH("dir.self");
     const char* file = UNIT_TESTS_PATH("dir.self/file");
+    const char* nested = UNIT_TESTS_PATH("dir.self/copy");
 
+    storage_simply_remove_recursive(storage, dir);
     mu_check(storage_simply_mkdir(storage, dir));
     mu_check(write_file_13DA(storage, file));
 
-    mu_check(storage_common_copy(storage, file, file) != FSE_OK);
-    mu_check(storage_common_copy(storage, dir, dir) != FSE_OK);
-    mu_check(storage_common_copy(storage, dir, UNIT_TESTS_PATH("dir.self/copy")) != FSE_OK);
-    mu_check(!storage_common_exists(storage, UNIT_TESTS_PATH("dir.self/copy")));
+    mu_assert_int_eq(FSE_INVALID_NAME, storage_common_copy(storage, file, file));
+    mu_assert_int_eq(FSE_INVALID_NAME, storage_common_copy(storage, dir, dir));
+    mu_assert_int_eq(FSE_INVALID_NAME, storage_common_copy(storage, dir, nested));
+    mu_assert_int_eq(FSE_INVALID_NAME, storage_common_rename(storage, dir, nested));
+    mu_check(!storage_common_exists(storage, nested));
     mu_check(check_file_13DA(storage, file));
 
     mu_check(storage_simply_remove_recursive(storage, dir));
@@ -532,10 +535,12 @@ MU_TEST(storage_remove_recursive_open_file) {
     mu_check(storage_file_open(
         file, UNIT_TESTS_PATH("dir.open/sub/file"), FSAM_WRITE, FSOM_CREATE_ALWAYS));
 
-    mu_check(!storage_simply_remove_recursive(storage, dir));
-    mu_check(storage_file_exists(storage, UNIT_TESTS_PATH("dir.open/sub/file")));
-
+    const bool removed = storage_simply_remove_recursive(storage, dir);
+    const bool kept = storage_file_exists(storage, UNIT_TESTS_PATH("dir.open/sub/file"));
     storage_file_free(file);
+    mu_check(!removed);
+    mu_check(kept);
+
     mu_check(storage_simply_remove_recursive(storage, dir));
     mu_check(!storage_common_exists(storage, dir));
     furi_record_close(RECORD_STORAGE);

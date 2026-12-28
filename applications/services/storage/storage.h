@@ -322,7 +322,7 @@ FS_Error storage_common_rename(Storage* storage, const char* old_path, const cha
  * @brief Copy the file to a new location.
  *
  * The file must NOT be open at the time of calling this function.
- * Copying a file or a directory to itself, or a directory to a subdirectory of itself, always fails.
+ * Fails if the new path is the same as the old one or inside it.
  *
  * @param storage pointer to a storage API instance.
  * @param old_path pointer to a zero-terminated string containing the source path.
