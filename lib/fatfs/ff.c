@@ -1035,7 +1035,7 @@ DWORD get_fat (	/* 0xFFFFFFFF:Disk error, 1:Internal error, 2..0x7FFFFFFF:Cluste
 			break;
 #if _FS_EXFAT
 		case FS_EXFAT :
-			if (obj->objsize) {
+			if ((obj->objsize && obj->sclust) || obj->stat == 0) {	/* Object except root directory must have valid data length */
 				DWORD cofs = clst - obj->sclust;	/* Offset from start cluster */
 				DWORD clen = (DWORD)((obj->objsize - 1) / SS(fs)) / fs->csize;	/* Number of clusters - 1 */
 
@@ -4665,7 +4665,7 @@ FRESULT f_mkdir (
 		if (res == FR_NO_FILE) {				/* Can create a new directory */
 			sobj.fs = fs;						/* New object ID to create a new chain */
 			dcl = create_chain(&sobj, 0);		/* Allocate a cluster for the new directory table */
-			sobj.sclust = dcl;
+			sobj.sclust = dcl;					/* Start and size are needed by remove_chain() */
 			sobj.objsize = (DWORD)fs->csize * SS(fs);
 			res = FR_OK;
 			if (dcl == 0) res = FR_DENIED;		/* No space to allocate a new cluster */
