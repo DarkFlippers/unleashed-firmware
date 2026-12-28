@@ -111,6 +111,9 @@ bool subghz_scene_more_raw_on_event(void* context, SceneManagerEvent event) {
         scene_manager_next_scene(subghz->scene_manager, SubGhzSceneDeleteRAW);
     } else if(event.event == SubmenuIndexEdit) {
         furi_string_reset(subghz->file_path_tmp);
+        // Decode and a cancelled Delete set NoSet, and Read RAW would look for the old name
+        scene_manager_set_scene_state(
+            subghz->scene_manager, SubGhzSceneReadRAW, SubGhzCustomEventManagerSet);
         scene_manager_next_scene(subghz->scene_manager, SubGhzSceneSaveName);
     } else {
         scene_manager_next_scene(subghz->scene_manager, SubGhzSceneDecodeRAW);

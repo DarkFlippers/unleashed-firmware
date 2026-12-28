@@ -29,6 +29,9 @@ bool subghz_txrx_tx_memory_available(size_t need);
  * then CAME Atomo at 1024 and Alutech AT-4N at 1008 */
 #define SUBGHZ_TX_MIN_FREE_BLOCK_DEFAULT 4608
 
+/** Heap that has to stay free next to the send block when it is taken back */
+#define SUBGHZ_TX_BLOCK_LEAVE 2048
+
 /** Block the encoder of this protocol needs in one piece
  *
  * @param   protocol  protocol name as stored with the signal
@@ -56,7 +59,7 @@ void subghz_txrx_tx_block_shrink(size_t need);
  * tries to take it again */
 void subghz_txrx_tx_block_drop(void);
 
-/** Hold the send block again, if it still fits */
+/** Hold the send block again, if it fits and leaves SUBGHZ_TX_BLOCK_LEAVE free */
 void subghz_txrx_tx_block_take_back(void);
 
 /** Size of the send block currently held, 0 when none is

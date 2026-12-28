@@ -29,7 +29,6 @@ static bool subghz_tx_make_room(SubGhz* subghz) {
     if(!subghz->last_settings->delete_old_signals || (subghz->idx_menu_chosen == 0)) return false;
 
     subghz_history_delete_item(subghz->history, 0);
-    subghz_view_receiver_delete_item(subghz->subghz_receiver, 0);
     subghz->idx_menu_chosen--;
     return true;
 }
@@ -465,7 +464,8 @@ void subghz_file_name_clear(SubGhz* subghz) {
 }
 
 bool subghz_path_is_file(FuriString* path) {
-    return furi_string_end_with(path, SUBGHZ_APP_FILENAME_EXTENSION);
+    // The file browser also lists .SUB
+    return furi_string_end_withi(path, SUBGHZ_APP_FILENAME_EXTENSION);
 }
 
 void subghz_lock(SubGhz* subghz) {

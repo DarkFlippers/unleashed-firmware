@@ -84,6 +84,11 @@
 - SubGHz: **Fix Send deleting more signals than it needs when `Delete old signals` is on and the list also has a protocol that needs more memory, such as Nice FloR-S or `BinRAW`** (by @mishamyte | PR #1447)
 - SubGHz: **Fix reboots when sending from or receiving into a nearly full Read, mostly with `BinRAW` signals** (by @mishamyte | PR #1449)
 - SubGHz: **Fix `Delete old signals` deleting signals for a send that is then refused because sending is blocked on that frequency** (by @mishamyte | PR #1449)
+- SubGHz: **Fix a reboot when going back to a nearly full Read after more signals came in while a signal or Config was open** (by @mishamyte | PR #1457)
+- SubGHz: **Fix a long Back in Read closing it without asking about unsaved signals and with reception still on, and in Decode RAW leaving the next file undecoded** (by @mishamyte | PR #1457)
+- SubGHz: **Fix Rename of files that end in `.SUB`, and sending one not saving its new counter** (by @mishamyte | PR #1457)
+- SubGHz: **Fix Rename of a RAW file after Decode or a cancelled Delete: Read RAW kept looking for the old name, or a decoded signal was saved instead. Fix Delete of it after a cancelled Save of a decoded signal** (by @mishamyte | PR #1457)
+- SubGHz: **Fix a long Back on the "Saved" and "Deleted" messages reopening the name input or the delete question of a file that is already saved or gone** (by @mishamyte | PR #1457)
 - Updater: **New update screen icon and "UNLEASHING" header** (icon by pr3)
 - OFW: LFRFID: add `AVID` protocol for AVID encrypted pet tags (read, emulate, T5577 write)
 ## Other changes

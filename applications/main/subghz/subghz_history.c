@@ -36,6 +36,7 @@ struct SubGhzHistory {
     uint8_t code_last_hash_data;
     bool code_last_hash_data_set;
     bool full;
+    bool listed;
     SubGhzHistoryStruct* history;
 };
 
@@ -128,6 +129,25 @@ void subghz_history_delete_item(SubGhzHistory* instance, uint16_t idx) {
     }
 }
 
+void subghz_history_set_listed(SubGhzHistory* instance, bool listed) {
+    furi_assert(instance);
+    instance->listed = listed;
+    if(!listed) return;
+    // A send can have taken the send block back out of the memory kept for the menu. Twice the
+    // margin, because long names need more than was kept
+    const size_t menu = instance->last_index_write * SUBGHZ_HISTORY_RESERVE_MENU;
+    if(memmgr_get_free_heap() < menu + 2 * SUBGHZ_TX_BLOCK_LEAVE) {
+        subghz_txrx_tx_block_drop();
+    }
+    // The screen over Read is closed and its memory is free again, so check without the slack
+    instance->full = false;
+}
+
+bool subghz_history_is_listed(SubGhzHistory* instance) {
+    furi_assert(instance);
+    return instance->listed;
+}
+
 uint16_t subghz_history_get_item(SubGhzHistory* instance) {
     furi_assert(instance);
     return instance->last_index_write;
@@ -169,11 +189,11 @@ FlipperFormat* subghz_history_get_raw_data(SubGhzHistory* instance, uint16_t idx
 static bool subghz_history_has_block_for(SubGhzHistory* instance, uint8_t type, size_t slack) {
     size_t block = (type == SubGhzProtocolTypeBinRAW) ? SUBGHZ_HISTORY_BLOCK_RAW :
                                                         SUBGHZ_HISTORY_BLOCK_ITEM;
-    // A list without a free slot is copied to one of twice the size, and so is the list of the
-    // receiver menu, which is less than half as big. All of it can end up in the same block
+    // A list without a free slot is copied to one of twice the size, which can end up in the
+    // same block
     const size_t slots = SubGhzHistoryItemArray_capacity(instance->history->data);
     if(SubGhzHistoryItemArray_size(instance->history->data) == slots) {
-        block += 3 * slots * sizeof(SubGhzHistoryItem);
+        block += 2 * slots * sizeof(SubGhzHistoryItem);
     }
     // Only what the record itself asks for is measured here. Whether a send is still
     // possible is the send block's business and the popup's: a receiver that stops
@@ -182,15 +202,17 @@ static bool subghz_history_has_block_for(SubGhzHistory* instance, uint8_t type, 
     return subghz_txrx_tx_memory_available(block + slack);
 }
 
-static size_t subghz_history_reserve_for(uint8_t type) {
-    return (type == SubGhzProtocolTypeBinRAW) ? SUBGHZ_HISTORY_RESERVE_RAW :
-                                                SUBGHZ_HISTORY_RESERVE_ITEM;
+static size_t subghz_history_reserve_for(SubGhzHistory* instance, uint8_t type) {
+    size_t reserve = (type == SubGhzProtocolTypeBinRAW) ? SUBGHZ_HISTORY_RESERVE_RAW :
+                                                          SUBGHZ_HISTORY_RESERVE_ITEM;
+    if(!instance->listed) reserve += instance->last_index_write * SUBGHZ_HISTORY_RESERVE_MENU;
+    return reserve;
 }
 
 // Is there heap left for one more signal of this type. The slack is what a history that
 // already reads full has to get back before it reads otherwise
 static bool subghz_history_has_room_for(SubGhzHistory* instance, uint8_t type, size_t slack) {
-    return (memmgr_get_free_heap() >= subghz_history_reserve_for(type) + slack) &&
+    return (memmgr_get_free_heap() >= subghz_history_reserve_for(instance, type) + slack) &&
            subghz_history_has_block_for(instance, type, slack);
 }
 
@@ -199,7 +221,7 @@ static bool subghz_history_has_room_for(SubGhzHistory* instance, uint8_t type, s
 static void subghz_history_tx_block_widen(SubGhzHistory* instance, size_t need, uint8_t type) {
     const size_t held = subghz_txrx_tx_block_size();
     if((need > held) && subghz_txrx_tx_block_reserve(need) &&
-       ((memmgr_get_free_heap() < SUBGHZ_HISTORY_RESERVE_ITEM) ||
+       (subghz_history_needs_heap(instance, SubGhzProtocolTypeStatic) ||
         !subghz_history_has_block_for(instance, type, 0))) {
         if(held != 0) {
             subghz_txrx_tx_block_reserve(held);
@@ -222,7 +244,7 @@ bool subghz_history_is_full(SubGhzHistory* instance, uint8_t type) {
 
 bool subghz_history_needs_heap(SubGhzHistory* instance, uint8_t type) {
     furi_assert(instance);
-    return memmgr_get_free_heap() < subghz_history_reserve_for(type);
+    return memmgr_get_free_heap() < subghz_history_reserve_for(instance, type);
 }
 
 bool subghz_history_get_text_space_left(
