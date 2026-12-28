@@ -42,8 +42,8 @@ const void* subghz_feature_plugin_load(
     // before the exit event below does.
     view_dispatcher_show_loading(subghz->view_dispatcher);
 
-    // On top of Read the heap is full of signals, and the send block makes room for the plugin. Only
-    // now, because the loading view stays allocated and must not land in that room
+    // On top of Read the heap is full of signals, and the send block makes room for the plugin.
+    // Only now, because the loading view stays allocated and must not land in that room
     subghz_txrx_tx_block_drop();
 
     *manager = plugin_manager_alloc(

@@ -4,11 +4,15 @@
 #include <lib/subghz/subghz_protocol_registry.h>
 #include <storage/storage.h>
 
+#define TAG "SubGhzIgnoreList"
+
 // The loader needs every section in one piece, with 1 KB to spare. A full Read with "Delete old
-// signals" on leaves about 3.6 KB, so a part of the code has its own section
+// signals" on can leave only about 3.6 KB, so a part of the code has its own section
 #define SECOND_SECTION __attribute__((section(".code2"), noinline))
 
-#define TMP_PATH SUBGHZ_IGNORE_LIST_PATH ".tmp"
+#define TMP_PATH      SUBGHZ_IGNORE_LIST_PATH ".tmp"
+// All protocols take less than 1 KB. Unknown names are kept in memory, and a full Read has little
+#define FILE_SIZE_MAX 2048
 
 #define ROW_HEIGHT     12
 #define ROWS_ON_SCREEN 4
@@ -206,7 +210,7 @@ static bool row_is_before(const Row* a, const Row* b) {
 // Reads the history without its lock: RX is off while a plugin is open
 static const SubGhzProtocol* selected_signal_protocol(SubGhz* subghz) {
     if(!scene_manager_has_previous_scene(subghz->scene_manager, SubGhzSceneReceiver) ||
-       (subghz->idx_menu_chosen >= subghz_history_get_item(subghz->history))) {
+       !subghz->history_item_open) {
         return NULL;
     }
     const SubGhzProtocol* protocol = subghz_protocol_registry_get_by_name(
@@ -215,20 +219,36 @@ static const SubGhzProtocol* selected_signal_protocol(SubGhz* subghz) {
     return is_listed(protocol) ? protocol : NULL;
 }
 
-// Adds the protocols in the file to list. False if there may be more in the file
+// Adds the protocols in the file to list, if there is one, and all other names to unknown_names.
+// False if there may be more in the file
 SECOND_SECTION static bool read_file(SubGhzIgnoreList* list) {
-    File* file = storage_file_alloc(furi_record_open(RECORD_STORAGE));
+    Storage* storage = furi_record_open(RECORD_STORAGE);
+    File* file = storage_file_alloc(storage);
     FuriString* line = furi_string_alloc();
 
-    bool more = storage_file_open(file, SUBGHZ_IGNORE_LIST_PATH, FSAM_READ, FSOM_OPEN_EXISTING);
+    FS_Error error = storage_common_stat(storage, SUBGHZ_IGNORE_LIST_PATH, NULL);
+    // A save that was cut off while it replaced the file has left the only copy here
+    if(error == FSE_NOT_EXIST) {
+        error = storage_common_rename(storage, TMP_PATH, SUBGHZ_IGNORE_LIST_PATH);
+    }
+    bool more = error == FSE_OK;
+    if(more) {
+        more = storage_file_open(file, SUBGHZ_IGNORE_LIST_PATH, FSAM_READ, FSOM_OPEN_EXISTING);
+        error = storage_file_get_error(file);
+        if(more && (storage_file_size(file) > FILE_SIZE_MAX)) {
+            error = FSE_INTERNAL;
+            more = false;
+        }
+    }
     while(more) {
         // Not a buffered stream: that takes 1 KB in one piece, and Read may have left none
         char text[32];
         size_t size = storage_file_read(file, text, sizeof(text));
         // Asked every time, because the next read can succeed and hide the error
-        if(storage_file_get_error(file) != FSE_OK) break;
+        error = storage_file_get_error(file);
+        if(error != FSE_OK) break;
         more = size != 0;
-        // The last line can be without one
+        // The last line may lack its line end
         if(!more) text[size++] = '\n';
 
         for(size_t i = 0; i < size; i++) {
@@ -247,12 +267,14 @@ SECOND_SECTION static bool read_file(SubGhzIgnoreList* list) {
             furi_string_reset(line);
         }
     }
-    const FS_Error error = storage_file_get_error(file);
 
     furi_string_free(line);
     storage_file_free(file);
     furi_record_close(RECORD_STORAGE);
-    return (error == FSE_OK) || (error == FSE_NOT_EXIST);
+
+    if((error == FSE_OK) || (error == FSE_NOT_EXIST)) return true;
+    FURI_LOG_E(TAG, "Cannot read: %s", filesystem_api_error_get_desc(error));
+    return false;
 }
 
 static bool write_text(File* file, const char* text) {

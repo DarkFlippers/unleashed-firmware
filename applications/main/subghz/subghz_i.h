@@ -120,8 +120,8 @@ struct SubGhz {
     uint8_t tx_power;
     void* rpc_ctx;
 
-    // Kept at the end: the Add Manually and Frequency Analyzer plugins are loaded from the
-    // SD card and read this struct, and fields added here leave every offset they know alone
+    // Kept at the end: the feature plugins are loaded from the SD card and read this struct,
+    // and fields added here leave every offset they know alone
 
     // The read list is written from two threads: by the radio worker, in the receive
     // callback, and by the GUI. This serialises them, and idx_menu_chosen with the list it
@@ -129,13 +129,13 @@ struct SubGhz {
     // thread, and that thread may be waiting for this very mutex
     FuriMutex* history_mutex;
     // Set when Info, Config or the ignore list is opened at the signal idx_menu_chosen, until
-    // the list is shown again. Send, Save and the question about ignoring act on that signal,
+    // Read shows its signals again. Send, Save and the question about ignoring act on that one,
     // so while this is set it is never dropped to make room, and idx_menu_chosen follows it
     // instead of following the list's cursor
     bool history_item_open;
     WheelInput* wheel_input;
     SubGhzViewReceiverInfo* subghz_receiver_info;
-    bool ignore_list_unsaved; // The last save of the list or its switch failed: memory is newer
+    bool ignore_list_unsaved; // The last save by the plugin failed: memory is newer
 };
 
 #ifdef __cplusplus

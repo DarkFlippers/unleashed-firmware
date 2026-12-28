@@ -436,7 +436,7 @@ void subghz_protocol_decoder_bin_raw_feed(void* context, bool level, uint32_t du
 /** 
  * Analysis of received data
  * @param instance Pointer to a SubGhzProtocolDecoderBinRAW* instance
- * @param data_raw_ind Durations received, read once: a decoded signal resets the decoder from the radio thread
+ * @param data_raw_ind Durations received, read once: the radio thread can reset the decoder
  */
 static bool subghz_protocol_bin_raw_check_remote_controller(
     SubGhzProtocolDecoderBinRAW* instance,

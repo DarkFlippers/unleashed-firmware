@@ -136,18 +136,14 @@ void subghz_view_receiver_show_ignored(SubGhzViewReceiver* subghz_receiver, cons
     furi_assert(subghz_receiver);
     // The bar and its timer belong to the lock screen
     if(subghz_receiver->lock) return;
-    // A held button repeats the signal: no need to draw the same again
-    bool changed = false;
     with_view_model(
         subghz_receiver->view,
         SubGhzViewReceiverModel * model,
         {
-            changed = (model->bar_show != SubGhzViewReceiverBarShowIgnored) ||
-                      (model->ignored_name != name);
             model->ignored_name = name;
             model->bar_show = SubGhzViewReceiverBarShowIgnored;
         },
-        changed);
+        false); // Read redraws on every tick
     furi_timer_start(subghz_receiver->timer, 1000);
 }
 
