@@ -689,7 +689,10 @@ FS_Error storage_common_copy(Storage* storage, const char* old_path, const char*
     error = storage_common_stat(storage, old_path, &fileinfo);
 
     if(error == FSE_OK) {
-        if(file_info_is_dir(&fileinfo)) {
+        // Would fill the card (directory) or wait forever for itself to be closed (file)
+        if(storage_common_is_subdir(storage, old_path, new_path)) {
+            error = FSE_INVALID_NAME;
+        } else if(file_info_is_dir(&fileinfo)) {
             error = storage_copy_recursive(storage, old_path, new_path);
         } else {
             error = storage_copy_file(storage, old_path, new_path);
@@ -867,8 +870,8 @@ FS_Error storage_common_migrate(Storage* storage, const char* source, const char
 
     FS_Error error = storage_common_merge(storage, source, dest);
 
-    if(error == FSE_OK) {
-        storage_simply_remove_recursive(storage, source);
+    if(error == FSE_OK && !storage_simply_remove_recursive(storage, source)) {
+        error = FSE_INTERNAL;
     }
 
     return error;
@@ -1038,8 +1041,9 @@ bool storage_simply_remove_recursive(Storage* storage, const char* path) {
 
             fullname = furi_string_alloc_printf("%s/%s", furi_string_get_cstr(cur_dir), name);
             FS_Error error = storage_common_remove(storage, furi_string_get_cstr(fullname));
-            furi_check(error == FSE_OK);
             furi_string_free(fullname);
+            // The directory is not empty then, so its remove below fails too
+            if(error != FSE_OK) break;
         }
         storage_dir_close(dir);
 
@@ -1049,7 +1053,7 @@ bool storage_simply_remove_recursive(Storage* storage, const char* path) {
         }
 
         FS_Error error = storage_common_remove(storage, furi_string_get_cstr(cur_dir));
-        furi_check(error == FSE_OK);
+        if(error != FSE_OK) break;
 
         if(furi_string_cmp(cur_dir, path)) {
             size_t last_char = furi_string_search_rchar(cur_dir, '/');
