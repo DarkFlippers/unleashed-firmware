@@ -375,6 +375,32 @@ static FS_Error storage_process_common_remove(Storage* app, FuriString* path) {
     return ret;
 }
 
+static FS_Error
+    storage_process_common_rename(Storage* app, FuriString* old_path, FuriString* new_path) {
+    StorageData* storage;
+    FS_Error ret = storage_get_data(app, new_path, &storage);
+    if(ret == FSE_OK) ret = storage_get_data(app, old_path, &storage);
+
+    do {
+        if(ret != FSE_OK) break;
+
+        if(storage_path_in_use(old_path, storage)) {
+            ret = FSE_ALREADY_OPEN;
+            break;
+        }
+
+        storage_data_timestamp(storage);
+        FS_CALL(
+            storage,
+            common.rename(
+                storage,
+                cstr_path_without_vfs_prefix(old_path),
+                cstr_path_without_vfs_prefix(new_path)));
+    } while(false);
+
+    return ret;
+}
+
 static FS_Error storage_process_common_mkdir(Storage* app, FuriString* path) {
     StorageData* storage;
     FS_Error ret = storage_get_data(app, path, &storage);
@@ -720,6 +746,16 @@ void storage_process_message_internal(Storage* app, StorageMessage* message) {
             storage_process_common_equivalent_path(app, path1, path2);
         furi_string_free(path1);
         furi_string_free(path2);
+        break;
+    }
+
+    case StorageCommandCommonRename: {
+        path = furi_string_alloc_set(message->data->crename.old_path);
+        FuriString* new_path = furi_string_alloc_set(message->data->crename.new_path);
+        storage_process_alias(app, path, message->data->crename.thread_id, false);
+        storage_process_alias(app, new_path, message->data->crename.thread_id, true);
+        message->return_data->error_value = storage_process_common_rename(app, path, new_path);
+        furi_string_free(new_path);
         break;
     }
 

@@ -481,114 +481,33 @@ FS_Error storage_common_remove(Storage* storage, const char* path) {
     return storage_path_command(storage, path, StorageCommandCommonRemove);
 }
 
-static bool storage_common_is_case_only_rename(const char* old_path, const char* new_path) {
-    const char* old_name = strrchr(old_path, '/');
-    const char* new_name = strrchr(new_path, '/');
-    old_name = old_name ? old_name + 1 : old_path;
-    new_name = new_name ? new_name + 1 : new_path;
-
-    // The directory part must be identical byte-wise, otherwise this is a move, not a case change
-    const size_t old_dir_len = old_name - old_path;
-    const size_t new_dir_len = new_name - new_path;
-    if(old_dir_len != new_dir_len || strncmp(old_path, new_path, old_dir_len) != 0) {
-        return false;
-    }
-
-    if(strcmp(old_name, new_name) == 0) {
-        return false;
-    }
-
-    return strcasecmp(old_name, new_name) == 0;
-}
-
 static FS_Error
-    storage_common_rename_case_only(Storage* storage, const char* old_path, const char* new_path) {
-    FuriString* temp_path = furi_string_alloc();
-    FS_Error error = FSE_INTERNAL;
+    storage_rename_entry(Storage* storage, const char* old_path, const char* new_path) {
+    S_API_PROLOGUE;
 
-    // Case-insensitive filesystems consider both names to be the same entry, so the rename
-    // has to go through a free temporary name in the same directory.
-    for(size_t i = 0; i < 16; i++) {
-        furi_string_printf(temp_path, "%s.rnm%zu", old_path, i);
-        if(storage_common_stat(storage, furi_string_get_cstr(temp_path), NULL) == FSE_NOT_EXIST) {
-            error = FSE_OK;
-            break;
-        }
-    }
+    SAData data = {
+        .crename = {
+            .old_path = old_path,
+            .new_path = new_path,
+            .thread_id = furi_thread_get_current_id(),
+        }};
 
-    do {
-        if(error != FSE_OK) break;
-
-        error = storage_common_rename(storage, old_path, furi_string_get_cstr(temp_path));
-        if(error != FSE_OK) break;
-
-        error = storage_common_rename(storage, furi_string_get_cstr(temp_path), new_path);
-        if(error != FSE_OK) {
-            // Restore the original name if the second step failed
-            storage_common_rename(storage, furi_string_get_cstr(temp_path), old_path);
-        }
-    } while(false);
-
-    furi_string_free(temp_path);
-    return error;
+    S_API_MESSAGE(StorageCommandCommonRename);
+    S_API_EPILOGUE;
+    return S_RETURN_ERROR;
 }
 
 FS_Error storage_common_rename(Storage* storage, const char* old_path, const char* new_path) {
     furi_check(storage);
-    FS_Error error;
-    FileInfo old_info, replaced_info;
 
-    do {
-        if(storage_common_stat(storage, old_path, &old_info) != FSE_OK) {
-            error = FSE_INVALID_NAME;
-            break;
-        }
+    FS_Error error = storage_rename_entry(storage, old_path, new_path);
 
-        // Equivalent paths are the same entry for the filesystem, so they must be handled
-        // before the file/directory branching below
-        if(storage_common_equivalent_path(storage, old_path, new_path)) {
-            error = storage_common_is_case_only_rename(old_path, new_path) ?
-                        storage_common_rename_case_only(storage, old_path, new_path) :
-                        FSE_OK;
-            break;
-        }
-
-        if(file_info_is_dir(&old_info)) {
-            // Cannot overwrite a file with a directory
-            if(storage_file_exists(storage, new_path)) {
-                error = FSE_INVALID_NAME;
-                break;
-            }
-
-            // Cannot rename a directory to itself or to a nested directory
-            if(storage_common_is_subdir(storage, old_path, new_path)) {
-                error = FSE_INVALID_NAME;
-                break;
-            }
-        }
-
-        if(storage_common_stat(storage, new_path, &replaced_info) == FSE_OK &&
-           !file_info_is_dir(&replaced_info)) {
-            // Callers may delete old_path after an error, so do not lose both. In bytes, not in
-            // clusters: may refuse a file that would just fit
-            uint64_t free_space = 0;
-            storage_common_fs_info(storage, new_path, NULL, &free_space);
-            if(old_info.size > SIZE_MAX || old_info.size > replaced_info.size + free_space) {
-                error = FSE_DENIED;
-                break;
-            }
-            storage_common_remove(storage, new_path);
-        }
-
-        error = storage_common_copy(storage, old_path, new_path);
-        if(error != FSE_OK) {
-            break;
-        }
-
-        if(!storage_simply_remove_recursive(storage, old_path)) {
-            error = FSE_INTERNAL;
-        }
-    } while(false);
+    // Only a file can replace a file
+    if(error == FSE_EXIST && storage_file_exists(storage, old_path) &&
+       storage_file_exists(storage, new_path)) {
+        error = storage_common_remove(storage, new_path);
+        if(error == FSE_OK) error = storage_rename_entry(storage, old_path, new_path);
+    }
 
     return error;
 }

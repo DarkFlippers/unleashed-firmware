@@ -542,12 +542,12 @@ bool mf_ultralight_c_recovery_save(const MfUltralightCRecoveryData* data) {
 
     bool saved = false;
     if(written) {
-        // No remove() of the live file first. storage_common_rename() is copy-then-remove
-        // (storage_external_api.c), so it is not atomic and it removes an existing destination
-        // itself - the extra remove bought nothing and opened the window this used to lose cards
-        // through: live file gone, copy fails part way, and the only complete set of nonces was
-        // the temporary that the failure path then deleted. By then do_wipe() has already zeroed
-        // a key page, so the key existed nowhere at all.
+        // No remove() of the live file first. storage_common_rename() removes an existing
+        // destination itself (storage_external_api.c), so it is not atomic - the extra remove
+        // bought nothing and opened the window this used to lose cards through: live file gone,
+        // rename fails, and the only complete set of nonces was the temporary that the failure
+        // path then deleted. By then do_wipe() has already zeroed a key page, so the key existed
+        // nowhere at all.
         const FS_Error error = storage_common_rename(
             storage, furi_string_get_cstr(tmp_path), furi_string_get_cstr(path));
         saved = (error == FSE_OK);

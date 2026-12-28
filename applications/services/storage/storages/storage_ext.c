@@ -647,6 +647,40 @@ static FS_Error storage_ext_common_remove(void* ctx, const char* path) {
 #endif
 }
 
+#ifndef FURI_RAM_EXEC
+// Compares clusters, so it does not depend on how the paths are spelled
+static bool storage_ext_is_inside_dir(const char* dir_path, const char* path) {
+    SDDir dir;
+    if(f_opendir(&dir, dir_path) != FR_OK) return false;
+
+    const DWORD cluster = dir.obj.sclust;
+    bool inside = false;
+    char* parent = strdup(path);
+    char* end;
+    while(!inside && (end = strrchr(parent, '/'))) {
+        *end = '\0';
+        inside = f_opendir(&dir, parent) == FR_OK && dir.obj.sclust == cluster;
+    }
+    free(parent);
+    return inside;
+}
+#endif
+
+static FS_Error storage_ext_common_rename(void* ctx, const char* old_path, const char* new_path) {
+    UNUSED(ctx);
+#ifdef FURI_RAM_EXEC
+    UNUSED(old_path);
+    UNUSED(new_path);
+    return FSE_NOT_READY;
+#else
+    // f_rename() does not check this, the directory would be lost
+    if(storage_ext_is_inside_dir(old_path, new_path)) return FSE_INVALID_NAME;
+
+    SDError result = f_rename(old_path, new_path);
+    return storage_ext_parse_error(result);
+#endif
+}
+
 static FS_Error storage_ext_common_mkdir(void* ctx, const char* path) {
     UNUSED(ctx);
 #ifdef FURI_RAM_EXEC
@@ -736,6 +770,7 @@ static const FS_Api fs_api = {
             .stat = storage_ext_common_stat,
             .mkdir = storage_ext_common_mkdir,
             .remove = storage_ext_common_remove,
+            .rename = storage_ext_common_rename,
             .fs_info = storage_ext_common_fs_info,
             .equivalent_path = storage_ext_common_equivalent_path,
         },
