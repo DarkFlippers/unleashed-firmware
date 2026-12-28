@@ -78,8 +78,8 @@
 - NFC: **Emulated ISO15693 and SLIX cards answer inventory with a mask and in the right slot, stay reachable by address in the Quiet state, and accept AFI and DSFID writes. ISO15693 cards also accept multiple block writes** (by @mishamyte | PR #1430 | Fixes #1429)
 - NFC: **Emulated ISO15693 and SLIX cards notice that the reader's field was off, as real ones do: a card in the Quiet state is found again, a selected one is no longer selected, and SLIX cards ask for their passwords again** (by @mishamyte | PR #1432 | Fixes #1431)
 - NFC: **Emulated SLIX cards stay silent after a wrong password until the reader's field goes off, as real ones do** (if you do not know the password, set `Capabilities: AcceptAllPasswords` in the file) (by @mishamyte | PR #1434 | Fixes #1433)
-- SubGHz: **Ignore any protocol in Read, not only the five fixed groups: pick them in `Sub-GHz` > `Ignore List` or in Config, or hold OK on a signal. One switch in Config turns the whole list on and off, the bottom line names what was ignored, and the old Ignore options are moved into the list** ([SubGHzIgnoreList.md](https://github.com/DarkFlippers/unleashed-firmware/blob/dev/documentation/SubGHzIgnoreList.md)) (by @mishamyte | PR #1441 | Closes #1034)
-- SubGHz: **Fix ignored signals coming back as `BinRAW` in Read when Bin RAW is on, and a possible crash when a signal is decoded while Bin RAW analyses the recording** (by @mishamyte | PR #1441)
+- SubGHz: **Ignore any protocol in Read, not only the five fixed groups: pick them in `Sub-GHz` > `Ignore List` or in Config, or hold OK on a signal. One switch in Config turns the whole list on and off, the bottom line names what was ignored, and the old Ignore options are moved into the list** ([SubGHzIgnoreList.md](https://github.com/DarkFlippers/unleashed-firmware/blob/dev/documentation/SubGHzIgnoreList.md)) (by @mishamyte | PR #1443 | Closes #1034)
+- SubGHz: **Fix ignored signals coming back as `BinRAW` in Read when Bin RAW is on, and a possible crash when a signal is decoded while Bin RAW analyses the recording** (by @mishamyte | PR #1443)
 - OFW: LFRFID: add `AVID` protocol for AVID encrypted pet tags (read, emulate, T5577 write)
 ## Other changes
 - System: **Expand random name generator with more words and themed pairs**
@@ -90,7 +90,7 @@
 - System: **Deleting a fragmented file on an exFAT SD card frees all of its space, and a large folder that still has files is no longer deleted as empty** (by @mishamyte | PR #1442 | Fixes #1441)
 - System: **Creating a folder inside a very large folder on an exFAT SD card no longer makes files in it disappear** (by @mishamyte | PR #1445 | Fixes #1444)
 - SubGHz: **Share one counter step between 12 rolling-code protocols, which frees about 750 bytes of flash** (by @mishamyte | PR #1369)
-- SubGHz: **Apps can use the Ignore List of Read (`lib/subghz/subghz_ignore_list.h`)** (by @mishamyte | PR #1441)
+- SubGHz: **Apps can use the Ignore List of Read (`lib/subghz/subghz_ignore_list.h`)** (by @mishamyte | PR #1443)
 - Docs: **Add iButton blank compatibility and TM01x erase guide ([iButtonBlanks.md](https://github.com/DarkFlippers/unleashed-firmware/blob/dev/documentation/iButtonBlanks.md))** (by @mishamyte | PR #1333)
 - Docs: **`Allstar Firefly` also reads and sends Allstar remotes with an HT6026 chip, at about 311 MHz** (by @mishamyte | PR #1363 | Closes #1253)
 - OFW: Storage: expose each file's modification time in `FileInfo.mtime` (`stat`/`dir_read` and `storage stat`), and fix post-2038 timestamp overflow
