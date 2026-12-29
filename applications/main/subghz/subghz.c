@@ -41,7 +41,8 @@ static void subghz_rpc_command_callback(const RpcAppSystemEvent* event, void* co
         view_dispatcher_send_custom_event(subghz->view_dispatcher, SubGhzCustomEventSceneExit);
     } else if(event->type == RpcAppEventTypeLoadFile) {
         furi_assert(event->data.type == RpcAppSystemEventDataTypeString);
-        furi_string_set(subghz->file_path, event->data.string);
+        // The scene may refuse the load, and file_path is where a send saves its new counter
+        furi_string_set(subghz->file_path_tmp, event->data.string);
         view_dispatcher_send_custom_event(subghz->view_dispatcher, SubGhzCustomEventSceneRpcLoad);
     } else if(event->type == RpcAppEventTypeButtonPress) {
         view_dispatcher_send_custom_event(
