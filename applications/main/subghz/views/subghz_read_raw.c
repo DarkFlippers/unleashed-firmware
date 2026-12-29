@@ -108,30 +108,27 @@ void subghz_read_raw_update_sample_write(SubGhzReadRAW* instance, size_t sample)
         false);
 }
 
-void subghz_read_raw_stop_send(SubGhzReadRAW* instance) {
+void subghz_read_raw_stop_send(SubGhzReadRAW* instance, bool repeat_if_held) {
     furi_assert(instance);
 
     with_view_model(
         instance->view,
         SubGhzReadRAWModel * model,
         {
-            switch(model->status) {
-            case SubGhzReadRAWStatusTXRepeat:
-            case SubGhzReadRAWStatusLoadKeyTXRepeat:
+            const bool held = (model->status == SubGhzReadRAWStatusTXRepeat) ||
+                              (model->status == SubGhzReadRAWStatusLoadKeyTXRepeat);
+            if(held && repeat_if_held) {
                 instance->callback(SubGhzCustomEventViewReadRAWSendStart, instance->context);
-                break;
-            case SubGhzReadRAWStatusTX:
+            } else if(
+                (model->status == SubGhzReadRAWStatusTX) ||
+                (model->status == SubGhzReadRAWStatusTXRepeat)) {
                 model->status = SubGhzReadRAWStatusIDLE;
-                break;
-            case SubGhzReadRAWStatusLoadKeyTX:
+            } else if(
+                (model->status == SubGhzReadRAWStatusLoadKeyTX) ||
+                (model->status == SubGhzReadRAWStatusLoadKeyTXRepeat)) {
                 model->status = SubGhzReadRAWStatusLoadKeyIDLE;
-                break;
-
-            default:
-                FURI_LOG_W(TAG, "unknown status");
-                model->status = SubGhzReadRAWStatusIDLE;
-                break;
             }
+            // Other statuses stay: Back or an earlier SendStop has already ended this send
         },
         true);
 }

@@ -228,12 +228,8 @@ bool subghz_scene_read_raw_on_event(void* context, SceneManagerEvent event) {
                 //TX start is also where a lost external module is noticed
                 subghz_scene_read_raw_update_statusbar(subghz);
                 if(!sending) {
-                    subghz_rx_key_state_set(subghz, SubGhzRxKeyStateBack);
-                    subghz_read_raw_set_status(
-                        subghz->subghz_read_raw,
-                        SubGhzReadRAWStatusIDLE,
-                        "",
-                        subghz_threshold_rssi_get(subghz->threshold_rssi));
+                    // Keep the key state: Exit and Erase delete a file marked as unsaved
+                    subghz_read_raw_stop_send(subghz->subghz_read_raw, false);
                 } else {
                     if(scene_manager_has_previous_scene(subghz->scene_manager, SubGhzSceneSaved) ||
                        !scene_manager_has_previous_scene(subghz->scene_manager, SubGhzSceneStart)) {
@@ -257,7 +253,7 @@ bool subghz_scene_read_raw_on_event(void* context, SceneManagerEvent event) {
         case SubGhzCustomEventViewReadRAWSendStop:
             subghz->state_notifications = SubGhzNotificationStateIDLE;
             subghz_txrx_stop(subghz->txrx);
-            subghz_read_raw_stop_send(subghz->subghz_read_raw);
+            subghz_read_raw_stop_send(subghz->subghz_read_raw, true);
             consumed = true;
             break;
 
