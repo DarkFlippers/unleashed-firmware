@@ -738,6 +738,12 @@ MU_TEST(subghz_decoder_dooya_test) {
         "Test decoder " SUBGHZ_PROTOCOL_DOOYA_NAME " error\r\n");
 }
 
+MU_TEST(subghz_decoder_aok_test) {
+    mu_assert(
+        subghz_decoder_test(EXT_PATH("unit_tests/subghz/aok_raw.sub"), SUBGHZ_PROTOCOL_AOK_NAME),
+        "Test decoder " SUBGHZ_PROTOCOL_AOK_NAME " error\r\n");
+}
+
 MU_TEST(subghz_decoder_alutech_at_4n_test) {
     mu_assert(
         subghz_decoder_test(
@@ -1046,6 +1052,12 @@ MU_TEST(subghz_encoder_dooya_test) {
     mu_assert(
         subghz_encoder_test(EXT_PATH("unit_tests/subghz/dooya.sub")),
         "Test encoder " SUBGHZ_PROTOCOL_DOOYA_NAME " error\r\n");
+}
+
+MU_TEST(subghz_encoder_aok_test) {
+    mu_assert(
+        subghz_encoder_test(EXT_PATH("unit_tests/subghz/aok.sub")),
+        "Test encoder " SUBGHZ_PROTOCOL_AOK_NAME " error\r\n");
 }
 
 MU_TEST(subghz_encoder_mastercode_test) {
@@ -1517,6 +1529,7 @@ MU_TEST_SUITE(subghz) {
     MU_RUN_TEST(subghz_decoder_smc5326_test);
     MU_RUN_TEST(subghz_decoder_holtek_ht12x_test);
     MU_RUN_TEST(subghz_decoder_dooya_test);
+    MU_RUN_TEST(subghz_decoder_aok_test);
     MU_RUN_TEST(subghz_decoder_alutech_at_4n_test);
     MU_RUN_TEST(subghz_decoder_nice_one_test);
     MU_RUN_TEST(subghz_decoder_kinggates_stylo4k_test);
@@ -1562,6 +1575,7 @@ MU_TEST_SUITE(subghz) {
     MU_RUN_TEST(subghz_encoder_smc5326_test);
     MU_RUN_TEST(subghz_encoder_holtek_ht12x_test);
     MU_RUN_TEST(subghz_encoder_dooya_test);
+    MU_RUN_TEST(subghz_encoder_aok_test);
     MU_RUN_TEST(subghz_encoder_mastercode_test);
     MU_RUN_TEST(subghz_encoder_dickert_test);
     MU_RUN_TEST(subghz_encoder_feron_test);

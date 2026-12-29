@@ -46,6 +46,7 @@
 - SubGHz: **Fix a failed Send in Decode RAW starting to receive, which added live signals to the decoded list** (by @mishamyte | PR #1375 | Fixes #1373)
 - RFID: **Fix the T5577 app showing and setting a wrong bit rate for extended mode configurations, such as Keri** (by @mishamyte | PR #1375 | Fixes #1374)
 - SubGHz: **Add Manually: Honeywell 5834-4 alarm fob on `345 MHz`, one file per button (Arm Away, Arm Stay, Disarm, Panic), serials above `FFFFF` are refused** (by @mishamyte & @csptechnologies | PR #1376 & #1378 | Closes #1015)
+- SubGHz: **A-OK blind and curtain remotes (AC114, AC123) are decoded, saved and sent back, with Up, Down and Stop on the arrow keys** (by @mishamyte | PR #1450 | Closes #950)
 - RFID: **Read and Add Manually: HID Corporate 1000 48-bit cards (`Corp1000-48`), and facility code and card number of HID cards no longer cut in the middle of a number** (by @mishamyte | PR #1377 | Closes #1203)
 - NFC: **MIFARE Ultralight AES cards with Random ID: emulation shows a new ID at every power-up and hides the real UID and signature until authentication, and `Reveal Real UID` saves the real signature** (by @mishamyte | PR #1380 | Closes #1311)
 - SubGHz: **Fix Add Manually [Advanced] rebooting the Flipper on BelKorn when the serial is saved, and showing its serial in the wrong order** (by @mishamyte | PR #1382 | Fixes #1381)
