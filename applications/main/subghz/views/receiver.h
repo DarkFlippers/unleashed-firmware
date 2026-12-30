@@ -61,11 +61,19 @@ uint16_t subghz_view_receiver_get_idx_menu(SubGhzViewReceiver* subghz_receiver);
 
 void subghz_view_receiver_set_idx_menu(SubGhzViewReceiver* subghz_receiver, uint16_t idx);
 
+/** End the hold of Right if its bar is full. Call it on every tick. From then on new signals
+ * move the cursor again, so call it with history_mutex held and read the cursor before letting go
+ *
+ * @return     true if the signal under the cursor is to be deleted, false if the hold ended
+ *             first or is not full yet
+ */
+bool subghz_view_receiver_take_held(SubGhzViewReceiver* subghz_receiver);
+
 void subghz_view_receiver_delete_item(SubGhzViewReceiver* subghz_receiver, uint16_t idx);
 
 void subghz_view_receiver_enable_draw_callback(SubGhzViewReceiver* subghz_receiver);
 
 void subghz_view_receiver_disable_draw_callback(SubGhzViewReceiver* subghz_receiver);
 
-/** Empty the menu and the status bar */
+/** Empty the menu and the status bar, and end a hold */
 void subghz_view_receiver_reset(SubGhzViewReceiver* subghz_receiver);

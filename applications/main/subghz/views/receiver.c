@@ -18,6 +18,12 @@
 
 #define FLIP_TIMEOUT (650)
 
+// Ink's hold timing and key row (INK_HOLD_MS, INK_KEYS_Y), so the bar matches ink_keys_hold
+#define HOLD_FRAME_MS (50)
+#define HOLD_FRAMES   (1200 / HOLD_FRAME_MS)
+#define HOLD_BAR_Y    (52)
+#define HOLD_BAR_H    (12)
+
 // Counter sits right aligned, never left of where the old "NN/NN" one started
 #define HISTORY_STAT_X_2DIGIT 105
 #define HISTORY_STAT_X_3DIGIT 99
@@ -60,11 +66,13 @@ typedef enum {
 struct SubGhzViewReceiver {
     bool lock;
     uint8_t lock_count;
+    InputKey cancel_key; // ended a hold, so its events do nothing until it goes down again
     FuriTimer* timer;
     View* view;
     SubGhzViewReceiverCallback callback;
     void* context;
     FuriTimer* flip_time_timer;
+    FuriTimer* hold_timer;
 };
 
 typedef struct {
@@ -89,7 +97,18 @@ typedef struct {
     bool show_time;
 
     bool nodraw;
+
+    bool hold_down; // the cursor stays on the held signal while true
+    uint8_t hold_frames; // full at HOLD_FRAMES
 } SubGhzViewReceiverModel;
+
+// Model locked: the radio thread ends holds too, and the timer has to follow hold_down in order
+static void subghz_view_receiver_hold_stop(
+    SubGhzViewReceiver* subghz_receiver,
+    SubGhzViewReceiverModel* model) {
+    model->hold_down = false;
+    furi_timer_stop(subghz_receiver->hold_timer);
+}
 
 void subghz_view_receiver_set_mode(
     SubGhzViewReceiver* subghz_receiver,
@@ -212,7 +231,8 @@ void subghz_view_receiver_add_item_to_menu(
             item_menu->time = furi_string_alloc_set(time);
             item_menu->item_str = furi_string_alloc_set(name);
             item_menu->type = type;
-            if(model->idx == model->history_item - 1) {
+            // The cursor follows new signals from the last row, but not off a held one
+            if(!model->hold_down && (model->idx == model->history_item - 1)) {
                 model->history_item++;
                 model->idx++;
                 subghz_view_receiver_show_time_moment(subghz_receiver);
@@ -395,13 +415,29 @@ static const char* subghz_view_receiver_fit_item_str(
     return NULL;
 }
 
+// Drawn like Ink's ink_keys_hold, last, in the font the list left set
+static void subghz_view_receiver_draw_hold(Canvas* canvas, const SubGhzViewReceiverModel* model) {
+    elements_button_left(canvas, "Cancel");
+    // 13 px of button, its 3 px slope and a 2 px gap
+    const int32_t x = canvas_string_width(canvas, "Cancel") + 18;
+    const int32_t width = 128 - x;
+    canvas_draw_frame(canvas, x, HOLD_BAR_Y, width, HOLD_BAR_H);
+    canvas_draw_str(canvas, x + 4, HOLD_BAR_Y + 9, "Hold: Delete");
+    canvas_draw_icon(canvas, 128 - 7, HOLD_BAR_Y + 2, &I_ButtonRight_4x7);
+
+    const int32_t fill = model->hold_frames * (width - 2) / HOLD_FRAMES;
+    // XOR keeps the label readable on both sides of the moving edge
+    canvas_set_color(canvas, ColorXOR);
+    canvas_draw_box(canvas, x + 1, HOLD_BAR_Y + 1, fill, HOLD_BAR_H - 2);
+}
+
 void subghz_view_receiver_draw(Canvas* canvas, SubGhzViewReceiverModel* model) {
     canvas_clear(canvas);
     canvas_set_color(canvas, ColorBlack);
     canvas_set_font(canvas, FontSecondary);
 
     if(model->mode == SubGhzViewReceiverModeLive) {
-        elements_button_left(canvas, "Config");
+        if(!model->hold_down) elements_button_left(canvas, "Config");
         //canvas_draw_line(canvas, 46, 51, 125, 51);
     } else {
         canvas_draw_line(canvas, 2, 52, 125, 52);
@@ -502,6 +538,13 @@ void subghz_view_receiver_draw(Canvas* canvas, SubGhzViewReceiverModel* model) {
         }
     }
 
+    // The bar takes the whole bottom row
+    if(model->hold_down) {
+        subghz_view_receiver_draw_hold(canvas, model);
+        furi_string_free(str_buff);
+        return;
+    }
+
     if(model->mode == SubGhzViewReceiverModeLive) {
         subghz_view_rssi_draw(canvas, model);
     }
@@ -567,6 +610,51 @@ static void subghz_view_receiver_timer_callback(void* context) {
     subghz_receiver->lock_count = 0;
 }
 
+// Fills the bar 20 times a second, as Ink does. Read's 100 ms tick takes a full one
+static void subghz_view_receiver_hold_callback(void* context) {
+    furi_assert(context);
+    SubGhzViewReceiver* subghz_receiver = context;
+    bool step = false;
+    with_view_model(
+        subghz_receiver->view,
+        SubGhzViewReceiverModel * model,
+        {
+            step = model->hold_down && (model->hold_frames < HOLD_FRAMES);
+            if(step) model->hold_frames++;
+        },
+        step);
+}
+
+// Right going down starts a hold on the signal under the cursor, Right coming up ends it.
+// Any other key that acts during a hold only ends it, also one held from before that would
+// move the cursor. Returns true for an event to drop
+static bool
+    subghz_view_receiver_input_hold(SubGhzViewReceiver* subghz_receiver, InputEvent* event) {
+    const InputKey key = event->key;
+    const bool press = event->type == InputTypePress;
+    const bool release = event->type == InputTypeRelease;
+    if(press && (key == subghz_receiver->cancel_key)) subghz_receiver->cancel_key = InputKeyMAX;
+    bool changed = false;
+    with_view_model(
+        subghz_receiver->view,
+        SubGhzViewReceiverModel * model,
+        {
+            if((key == InputKeyRight) && press && (model->mode == SubGhzViewReceiverModeLive) &&
+               (model->history_item != 0)) {
+                model->hold_down = true;
+                model->hold_frames = 0;
+                furi_timer_start(subghz_receiver->hold_timer, HOLD_FRAME_MS);
+                changed = true;
+            } else if(model->hold_down && ((key == InputKeyRight) ? release : !release)) {
+                subghz_view_receiver_hold_stop(subghz_receiver, model);
+                if(key != InputKeyRight) subghz_receiver->cancel_key = key;
+                changed = true;
+            }
+        },
+        changed);
+    return key == subghz_receiver->cancel_key;
+}
+
 bool subghz_view_receiver_input(InputEvent* event, void* context) {
     furi_assert(context);
     SubGhzViewReceiver* subghz_receiver = context;
@@ -589,6 +677,8 @@ bool subghz_view_receiver_input(InputEvent* event, void* context) {
 
         return true;
     }
+
+    if(subghz_view_receiver_input_hold(subghz_receiver, event)) return true;
 
     bool consumed = false;
     // The long one too, or the scene would be left without stopping RX or asking about the signals
@@ -624,19 +714,6 @@ bool subghz_view_receiver_input(InputEvent* event, void* context) {
         consumed = true;
     } else if(event->key == InputKeyLeft && event->type == InputTypeShort) {
         subghz_receiver->callback(SubGhzCustomEventViewReceiverConfig, subghz_receiver->context);
-        consumed = true;
-    } else if(event->key == InputKeyRight && event->type == InputTypeLong) {
-        with_view_model(
-            subghz_receiver->view,
-            SubGhzViewReceiverModel * model,
-            {
-                if(model->history_item != 0) {
-                    // Callback
-                    subghz_receiver->callback(
-                        SubGhzCustomEventViewReceiverDeleteItem, subghz_receiver->context);
-                }
-            },
-            false);
         consumed = true;
     } else if(
         event->key == InputKeyOk &&
@@ -691,6 +768,7 @@ void subghz_view_receiver_reset(SubGhzViewReceiver* subghz_receiver) {
                 model->hopping_enabled = false;
                 model->bin_raw_enabled = false;
                 model->bar_show = SubGhzViewReceiverBarShowDefault;
+                subghz_view_receiver_hold_stop(subghz_receiver, model);
         },
         false);
     furi_timer_stop(subghz_receiver->timer);
@@ -727,6 +805,9 @@ SubGhzViewReceiver* subghz_view_receiver_alloc(void) {
 
     subghz_receiver->flip_time_timer = furi_timer_alloc(
         subghz_view_receiver_flip_string_callback, FuriTimerTypeOnce, subghz_receiver);
+    subghz_receiver->hold_timer = furi_timer_alloc(
+        subghz_view_receiver_hold_callback, FuriTimerTypePeriodic, subghz_receiver);
+    subghz_receiver->cancel_key = InputKeyMAX;
 
     with_view_model(
         subghz_receiver->view,
@@ -755,6 +836,7 @@ void subghz_view_receiver_free(SubGhzViewReceiver* subghz_receiver) {
     furi_assert(subghz_receiver);
 
     furi_timer_free(subghz_receiver->flip_time_timer);
+    furi_timer_free(subghz_receiver->hold_timer);
 
     with_view_model(
         subghz_receiver->view,
@@ -792,6 +874,20 @@ uint16_t subghz_view_receiver_get_idx_menu(SubGhzViewReceiver* subghz_receiver) 
     return idx;
 }
 
+bool subghz_view_receiver_take_held(SubGhzViewReceiver* subghz_receiver) {
+    furi_assert(subghz_receiver);
+    bool held = false;
+    with_view_model(
+        subghz_receiver->view,
+        SubGhzViewReceiverModel * model,
+        {
+            held = model->hold_down && (model->hold_frames == HOLD_FRAMES);
+            if(held) subghz_view_receiver_hold_stop(subghz_receiver, model);
+        },
+        held);
+    return held;
+}
+
 void subghz_view_receiver_delete_item(SubGhzViewReceiver* subghz_receiver, uint16_t idx) {
     furi_assert(subghz_receiver);
 
@@ -800,6 +896,10 @@ void subghz_view_receiver_delete_item(SubGhzViewReceiver* subghz_receiver, uint1
         SubGhzViewReceiverModel * model,
         {
             if(idx < SubGhzReceiverMenuItemArray_size(model->history->data)) {
+                // The ring dropped the held signal: end the hold, or it finishes on the next one
+                if(model->hold_down && (model->idx == idx)) {
+                    subghz_view_receiver_hold_stop(subghz_receiver, model);
+                }
                 SubGhzReceiverMenuItem* item =
                     SubGhzReceiverMenuItemArray_get(model->history->data, idx);
                 furi_string_free(item->item_str);

@@ -95,6 +95,7 @@
 - SubGHz: **Fix Rename of a RAW file after Decode or a cancelled Delete: Read RAW kept looking for the old name, or a decoded signal was saved instead. Fix Delete of it after a cancelled Save of a decoded signal** (by @mishamyte | PR #1457)
 - SubGHz: **Fix a long Back on the "Saved" and "Deleted" messages reopening the name input or the delete question of a file that is already saved or gone** (by @mishamyte | PR #1457)
 - SubGHz: **Fix `Exit` and `Erase` in Read RAW deleting a saved RAW file after its send was refused** (blocked frequency or not enough memory) (by @mishamyte | PR #1458)
+- SubGHz: **Delete a signal in Read by holding Right until the bar fills, like in apps built on Ink. The old short hold showed nothing and could delete a signal that had just come in** (by @mishamyte | PR #1461)
 - Updater: **New update screen icon and "UNLEASHING" header** (icon by pr3)
 - OFW: LFRFID: add `AVID` protocol for AVID encrypted pet tags (read, emulate, T5577 write)
 ## Other changes
