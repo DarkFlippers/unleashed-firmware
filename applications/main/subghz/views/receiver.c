@@ -106,8 +106,8 @@ typedef struct {
 
 // Call with the model locked, after reading the held index and before any index arithmetic:
 // the radio thread ends holds too, and timer start and stop must queue in the order hold_down
-// changes. Without a hold it does nothing: the ring would queue a timer stop for each signal
-// it drops, and hold_follow is left over from the last hold
+// changes. Without a hold it does nothing: the ring calls it for each signal it drops from
+// under the cursor, and hold_follow is left over from the last hold
 static void subghz_view_receiver_hold_stop(
     SubGhzViewReceiver* subghz_receiver,
     SubGhzViewReceiverModel* model) {
