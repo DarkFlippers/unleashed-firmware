@@ -64,8 +64,8 @@ void subghz_view_receiver_set_idx_menu(SubGhzViewReceiver* subghz_receiver, uint
 /** End the hold of Right if its bar is full. Call it on every tick, with history_mutex held
  * until both lists lost the signal, so the ring can't shift it
  *
- * @param      idx   set to the held signal only when it returns true; the cursor may have
- *                   left it already
+ * @param      idx   set to the held signal only when it returns true. Delete by it, not by the
+ *                   cursor, which may be back on the newest by then
  *
  * @return     true if the bar was full, false if there is no hold or its bar is not full yet
  */

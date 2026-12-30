@@ -100,14 +100,14 @@ typedef struct {
     bool nodraw;
 
     bool hold_down; // Right is down, or its full bar waits for the tick; the cursor stays put
-    bool hold_follow; // the hold began on the newest signal, which new ones follow
+    bool hold_follow; // began on the newest signal, so its end moves the cursor to the newest
     uint8_t hold_frames; // full at HOLD_FRAMES
 } SubGhzViewReceiverModel;
 
 // Call with the model locked, after reading the held index and before any index arithmetic:
 // the radio thread ends holds too, and timer start and stop must queue in the order hold_down
-// changes. Without a hold it does nothing: the ring can drop many signals at once, and
-// hold_follow is stale by then
+// changes. Without a hold it does nothing: the ring would queue a timer stop for each signal
+// it drops, and hold_follow is left over from the last hold
 static void subghz_view_receiver_hold_stop(
     SubGhzViewReceiver* subghz_receiver,
     SubGhzViewReceiverModel* model) {
