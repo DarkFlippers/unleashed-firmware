@@ -360,11 +360,16 @@ void subghz_scene_receiver_on_enter(void* context) {
     view_dispatcher_switch_to_view(subghz->view_dispatcher, SubGhzViewIdReceiver);
 }
 
-// Taken under the lock, so no signal lands between the hold ending and the delete
+// The hold ends under history_mutex, or a signal landing before the delete would move the
+// cursor off the held one
 static void subghz_scene_receiver_delete_held(SubGhz* subghz) {
     furi_mutex_acquire(subghz->history_mutex, FuriWaitForever);
     if(subghz_view_receiver_take_held(subghz->subghz_receiver)) {
-        subghz->state_notifications = SubGhzNotificationStateRx;
+        // Only lift the idle a full history left behind: a signal that landed since the last
+        // tick still waits on RxDone for its beep
+        if(subghz->state_notifications == SubGhzNotificationStateIDLE) {
+            subghz->state_notifications = SubGhzNotificationStateRx;
+        }
         // Used for both lists: the history and the view have to lose the same entry
         subghz->idx_menu_chosen = subghz_view_receiver_get_idx_menu(subghz->subghz_receiver);
 
