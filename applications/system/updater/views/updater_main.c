@@ -93,12 +93,12 @@ static void updater_main_draw_callback(Canvas* canvas, void* _model) {
         canvas_draw_icon(canvas, 7, 54, &I_Ok_btn_9x9);
         canvas_draw_icon(canvas, 75, 55, &I_Pin_back_arrow_10x8);
     } else {
-        canvas_draw_str_aligned(canvas, 80, 14, AlignCenter, AlignTop, "UNLEASHING");
+        canvas_draw_str_aligned(canvas, 86, 14, AlignCenter, AlignTop, "UNLEASHING");
         canvas_set_font(canvas, FontSecondary);
         canvas_draw_str_aligned(
             canvas, 64, 51, AlignCenter, AlignTop, furi_string_get_cstr(model->status));
-        canvas_draw_icon(canvas, 4, 5, &I_Updating_32x40);
-        elements_progress_bar(canvas, 42, 29, 80, (float)model->progress / 100);
+        canvas_draw_icon(canvas, 1, 1, &I_Updating_45x47);
+        elements_progress_bar(canvas, 48, 29, 76, (float)model->progress / 100);
     }
 }
 

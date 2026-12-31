@@ -96,7 +96,7 @@
 - SubGHz: **Fix a long Back on the "Saved" and "Deleted" messages reopening the name input or the delete question of a file that is already saved or gone** (by @mishamyte | PR #1457)
 - SubGHz: **Fix `Exit` and `Erase` in Read RAW deleting a saved RAW file after its send was refused** (blocked frequency or not enough memory) (by @mishamyte | PR #1458)
 - SubGHz: **Delete a signal in Read by holding Right until the bar fills. The old 0.3 s hold showed nothing and could delete a signal that had just come in** (by @mishamyte | PR #1461)
-- Updater: **New update screen icon and "UNLEASHING" header** (icon by pr3)
+- Updater: **New update screen icon with the Unleashed logo and "UNLEASHING" header** (by @xMasterX & @mishamyte, original icon by pr3 | PR #1463 | Closes #1462)
 - OFW: LFRFID: add `AVID` protocol for AVID encrypted pet tags (read, emulate, T5577 write)
 ## Other changes
 - System: **Expand random name generator with more words and themed pairs**
