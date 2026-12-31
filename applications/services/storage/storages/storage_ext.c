@@ -6,6 +6,7 @@
 #include "storage_ext.h"
 
 #include "../filesystem_api_internal.h"
+#include <datetime/datetime.h>
 #include "../storage_internal_dirname_i.h"
 
 typedef FIL SDFile;
@@ -385,6 +386,27 @@ static FS_Error storage_ext_parse_error(SDError error) {
     return result;
 }
 
+/** Convert a FAT date/time pair to UNIX seconds in RTC time (2 s steps), 0 if the date is invalid */
+static uint32_t storage_ext_fattime_to_timestamp(WORD fdate, WORD ftime) {
+    DateTime datetime = {
+        .year = (fdate >> 9) + 1980,
+        .month = (fdate >> 5) & 0x0F,
+        .day = fdate & 0x1F,
+        .hour = ftime >> 11,
+        .minute = (ftime >> 5) & 0x3F,
+        .second = (ftime & 0x1F) * 2,
+    };
+
+    // Decode out-of-range time fields arithmetically, as PCs do (stamps written before the
+    // get_fattime() fix can hold 60 or 62 s); only reject what would break the conversion:
+    // a month outside 1-12, day 0, or a year past what uint32_t seconds can hold.
+    if(datetime.month < 1 || datetime.month > 12 || datetime.day < 1 || datetime.year > 2105) {
+        return 0;
+    }
+
+    return datetime_datetime_to_timestamp(&datetime);
+}
+
 /******************* File Functions *******************/
 
 static bool storage_ext_file_open(
@@ -561,10 +583,16 @@ static bool storage_ext_dir_read(
     SDFileInfo _fileinfo;
     file->internal_error_id = f_readdir(file_data, &_fileinfo);
     file->error_id = storage_ext_parse_error(file->internal_error_id);
+    // Must not look like the end of the directory
+    if(file->error_id != FSE_OK) return false;
 
     if(fileinfo != NULL) {
         fileinfo->size = _fileinfo.fsize;
         fileinfo->flags = 0;
+        // At the end of the directory f_readdir() returns FR_OK with an empty name and no time
+        fileinfo->mtime = (file->internal_error_id == FR_OK && _fileinfo.fname[0]) ?
+                              storage_ext_fattime_to_timestamp(_fileinfo.fdate, _fileinfo.ftime) :
+                              0;
 
         if(_fileinfo.fattrib & AM_DIR) fileinfo->flags |= FSF_DIRECTORY;
     }
@@ -598,6 +626,9 @@ static FS_Error storage_ext_common_stat(void* ctx, const char* path, FileInfo* f
     if(fileinfo != NULL) {
         fileinfo->size = _fileinfo.fsize;
         fileinfo->flags = 0;
+        fileinfo->mtime = result == FR_OK ?
+                              storage_ext_fattime_to_timestamp(_fileinfo.fdate, _fileinfo.ftime) :
+                              0;
 
         if(_fileinfo.fattrib & AM_DIR) fileinfo->flags |= FSF_DIRECTORY;
     }
@@ -612,6 +643,46 @@ static FS_Error storage_ext_common_remove(void* ctx, const char* path) {
     return FSE_NOT_READY;
 #else
     SDError result = f_unlink(path);
+    return storage_ext_parse_error(result);
+#endif
+}
+
+#ifndef FURI_RAM_EXEC
+// f_rename() loses a directory that is moved into itself.
+// Compares clusters, so it does not depend on how the paths are spelled.
+static SDError storage_ext_check_rename(const char* old_path, const char* new_path) {
+    SDDir dir;
+    SDError result = f_opendir(&dir, old_path);
+    if(result == FR_NO_PATH) return FR_OK; // Not a directory
+    if(result != FR_OK) return result;
+
+    const DWORD cluster = dir.obj.sclust;
+    char* parent = strdup(new_path);
+    char* end = parent + strlen(parent);
+    while(result == FR_OK && end-- > parent) {
+        if(*end != '/' && *end != '\\') continue;
+        *end = '\0';
+        result = f_opendir(&dir, parent);
+        if(result == FR_INVALID_NAME || result == FR_INVALID_DRIVE) {
+            result = FR_OK; // f_rename() refuses bad names, but not "//"
+        } else if(result == FR_OK && dir.obj.sclust == cluster) {
+            result = FR_INVALID_NAME;
+        }
+    }
+    free(parent);
+    return result;
+}
+#endif
+
+static FS_Error storage_ext_common_rename(void* ctx, const char* old_path, const char* new_path) {
+    UNUSED(ctx);
+#ifdef FURI_RAM_EXEC
+    UNUSED(old_path);
+    UNUSED(new_path);
+    return FSE_NOT_READY;
+#else
+    SDError result = storage_ext_check_rename(old_path, new_path);
+    if(result == FR_OK) result = f_rename(old_path, new_path);
     return storage_ext_parse_error(result);
 #endif
 }
@@ -705,6 +776,7 @@ static const FS_Api fs_api = {
             .stat = storage_ext_common_stat,
             .mkdir = storage_ext_common_mkdir,
             .remove = storage_ext_common_remove,
+            .rename = storage_ext_common_rename,
             .fs_info = storage_ext_common_fs_info,
             .equivalent_path = storage_ext_common_equivalent_path,
         },

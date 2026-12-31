@@ -244,7 +244,7 @@ static void
                 break;
             default:
                 furi_string_cat_printf(
-                    parsed_data, "Type: Unknown, 0x%02X\n", ticket->first_ticket_marker);
+                    parsed_data, "Type: Unknown, 0x%02X", ticket->first_ticket_marker);
             }
         } else {
             furi_string_cat_printf(parsed_data, "\e#Second Ticket:\n");
@@ -314,7 +314,7 @@ static void
         default:
             furi_string_cat_printf(
                 parsed_data,
-                "Status:> UNKNOWN (%02X)\nPPK CNT: %03d",
+                "Status:> UNKNOWN (%02X)\nPPK CNT: %03d\n",
                 ticket->current_status,
                 ticket->ppk_cnt);
             break;

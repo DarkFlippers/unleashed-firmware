@@ -1,10 +1,7 @@
 #include <furi.h>
 #include <furi_hal.h>
-#include <bit_lib/bit_lib.h>
 
 #include "protocol_cyfral.h"
-
-#include "../blanks/tm01x.h"
 
 #define CYFRAL_DATA_SIZE sizeof(uint16_t)
 #define CYFRAL_PERIOD    (125 * furi_hal_cortex_instructions_per_microsecond())
@@ -233,7 +230,7 @@ static bool protocol_cyfral_decoder_feed(ProtocolCyfral* proto, bool level, uint
     return decoded;
 }
 
-static uint32_t protocol_cyfral_encoder_encode(const uint16_t data) {
+uint32_t protocol_cyfral_encode(const uint16_t data) {
     uint32_t value = 0;
     for(int8_t i = 0; i <= 7; i++) {
         switch((data >> (i * 2)) & 0b00000011) {
@@ -263,7 +260,7 @@ static uint32_t protocol_cyfral_encoder_encode(const uint16_t data) {
 
 static bool protocol_cyfral_encoder_start(ProtocolCyfral* proto) {
     proto->encoder.index = 0;
-    proto->encoder.data = protocol_cyfral_encoder_encode(proto->data);
+    proto->encoder.data = protocol_cyfral_encode(proto->data);
     return true;
 }
 
@@ -339,20 +336,6 @@ static void protocol_cyfral_render_brief_data(ProtocolCyfral* proto, FuriString*
     protocol_cyfral_render_uid(proto, result);
 }
 
-static bool protocol_cyfral_write_id(
-    OneWireHost* host,
-    iButtonWriteTarget target,
-    const iButtonProtocolData* data) {
-    if(target != iButtonWriteTargetTM01x) return false;
-
-    const ProtocolCyfral* proto = data;
-
-    // The encoder yields the code in the order the emulated device sends it, least
-    // significant bit first; a blank takes the 32 code bits most significant first.
-    return tm01x_write_cyfral(
-        host, bit_lib_reverse_32_fast(protocol_cyfral_encoder_encode(proto->data)));
-}
-
 const iButtonProtocolMiscBase ibutton_protocol_misc_cyfral = {
     .base =
         {
@@ -375,10 +358,8 @@ const iButtonProtocolMiscBase ibutton_protocol_misc_cyfral = {
             .render_uid = (ProtocolRenderData)protocol_cyfral_render_uid,
             .render_brief_data = (ProtocolRenderData)protocol_cyfral_render_brief_data,
         },
-    .write_targets = IBUTTON_WRITE_TARGET_BIT(iButtonWriteTargetTM01x),
-    .write_id = protocol_cyfral_write_id,
+    .blank_key_type = iButtonBlankKeyTypeCyfral,
     // A Cyfral code carries no check digit, so every value that can be typed is a valid key.
     .is_valid = NULL,
-    .is_writable = NULL,
     .render_error = NULL,
 };

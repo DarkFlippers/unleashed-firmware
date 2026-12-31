@@ -24,7 +24,7 @@ typedef struct {
     float frequency_analyzer_trigger;
     bool protocol_file_names;
     bool enable_hopping;
-    uint32_t ignore_filter;
+    bool ignore_list_on;
     uint32_t filter;
     float rssi;
     bool delete_old_signals;

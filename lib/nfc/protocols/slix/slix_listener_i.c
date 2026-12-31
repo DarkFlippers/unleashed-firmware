@@ -100,7 +100,8 @@ static SlixError slix_listener_write_password(
             // Require another SET_PASSWORD command with the new password
             session_state->password_match[password_type] = false;
         } else {
-            error = SlixErrorWrongPassword;
+            // Not SlixErrorWrongPassword: that silences the card
+            error = SlixErrorInternal;
             break;
         }
     } while(false);

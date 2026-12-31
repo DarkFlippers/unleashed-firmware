@@ -4,6 +4,10 @@
 
 #include <lib/subghz/protocols/base.h>
 #include <lib/subghz/protocols/nero_radio.h>
+#include <lib/subghz/protocols/nice_flor_s.h>
+#include <lib/subghz/protocols/public_api.h>
+#include <lib/flipper_format/flipper_format_i.h>
+#include <lib/toolbox/stream/stream.h>
 #include <furi_hal_power.h>
 #include <string.h>
 
@@ -183,7 +187,25 @@ void remote_analyzer_format_signal(
     if(kind) *kind = remote_analyzer_signal_kind(decoder_base);
 }
 
-/** Runs on the capture worker's thread. Keep it to building the text and waking the GUI. */
+/** True when @p decoder_base comes from the firmware and can be saved 1:1 like SubGHz Read. */
+static bool remote_analyzer_protocol_is_saveable(SubGhzProtocolDecoderBase* decoder_base) {
+    const SubGhzProtocol* protocol = decoder_base->protocol;
+    if(protocol == NULL || protocol->name == NULL || ra_protocol_is_own(protocol)) {
+        return false;
+    }
+    if((protocol->flag & SubGhzProtocolFlag_Save) != SubGhzProtocolFlag_Save) {
+        return false;
+    }
+    /* Same guard as SubGHz Receiver Info: Nice O-Code without an installer code carries no
+     * usable serial or counter, so it is shown raw-only and not saved. */
+    if((strcmp(protocol->name, SUBGHZ_PROTOCOL_NICE_FLOR_S_NAME) == 0) &&
+       subghz_protocol_decoder_nice_flor_s_is_o_code_no_ic(decoder_base)) {
+        return false;
+    }
+    return true;
+}
+
+/** Runs on the capture worker's thread. Keep it to serializing, building text and waking GUI. */
 static void remote_analyzer_rx_callback(
     SubGhzReceiver* receiver,
     SubGhzProtocolDecoderBase* decoder_base,
@@ -192,6 +214,24 @@ static void remote_analyzer_rx_callback(
     RemoteAnalyzer* app = context;
 
     furi_mutex_acquire(app->signal_mutex, FuriWaitForever);
+    /* Serialize before get_string() and before receiver_reset(), matching SubGhzHistory order so
+     * the captured FlipperFormat payload is 1:1 with what the SubGHz app produces. */
+    stream_clean(flipper_format_get_raw_stream(app->signal_fff));
+    furi_string_reset(app->signal_protocol);
+    app->signal_saveable = false;
+
+    if(remote_analyzer_protocol_is_saveable(decoder_base)) {
+        SubGhzRadioPreset preset = ra_radio_get_preset(app->radio);
+        if(subghz_protocol_decoder_base_serialize(decoder_base, app->signal_fff, &preset) ==
+           SubGhzProtocolStatusOk) {
+            furi_string_set_str(app->signal_protocol, decoder_base->protocol->name);
+            furi_hal_rtc_get_datetime(&app->signal_datetime);
+            app->signal_saveable = true;
+        } else {
+            stream_clean(flipper_format_get_raw_stream(app->signal_fff));
+        }
+    }
+
     remote_analyzer_format_signal(decoder_base, app->signal_text, &app->signal_kind);
     /* The text carries the key and any counter, so an identical one is the same press
      * repeating rather than a code worth buzzing about again. Sticky until the screen clears
@@ -215,6 +255,9 @@ void remote_analyzer_forget_last_signal(RemoteAnalyzer* app) {
     furi_assert(app);
     furi_mutex_acquire(app->signal_mutex, FuriWaitForever);
     furi_string_reset(app->signal_prev);
+    furi_string_reset(app->signal_protocol);
+    stream_clean(flipper_format_get_raw_stream(app->signal_fff));
+    app->signal_saveable = false;
     app->signal_fresh = false;
     furi_mutex_release(app->signal_mutex);
 }
@@ -264,11 +307,23 @@ static RemoteAnalyzer* remote_analyzer_alloc(void) {
         RaViewIdVarItemList,
         variable_item_list_get_view(app->var_item_list));
 
+    app->text_input = text_input_alloc();
+    view_dispatcher_add_view(
+        app->view_dispatcher, RaViewIdTextInput, text_input_get_view(app->text_input));
+
+    app->popup = popup_alloc();
+    view_dispatcher_add_view(app->view_dispatcher, RaViewIdPopup, popup_get_view(app->popup));
+
     app->read_view = ra_read_view_alloc();
     view_dispatcher_add_view(
         app->view_dispatcher, RaViewIdRead, ra_read_view_get_view(app->read_view));
 
     app->signal_text = furi_string_alloc();
+    app->signal_fff = flipper_format_string_alloc();
+    app->signal_protocol = furi_string_alloc();
+    app->signal_saveable = false;
+    memset(&app->signal_datetime, 0, sizeof(app->signal_datetime));
+    app->save_name[0] = '\0';
     app->signal_prev = furi_string_alloc();
     app->signal_fresh = false;
     app->signal_kind = RaReadViewKindNone;
@@ -308,6 +363,10 @@ static void remote_analyzer_free(RemoteAnalyzer* app) {
 
     view_dispatcher_remove_view(app->view_dispatcher, RaViewIdRead);
     ra_read_view_free(app->read_view);
+    view_dispatcher_remove_view(app->view_dispatcher, RaViewIdPopup);
+    popup_free(app->popup);
+    view_dispatcher_remove_view(app->view_dispatcher, RaViewIdTextInput);
+    text_input_free(app->text_input);
     view_dispatcher_remove_view(app->view_dispatcher, RaViewIdVarItemList);
     variable_item_list_free(app->var_item_list);
     view_dispatcher_remove_view(app->view_dispatcher, RaViewIdSubmenu);
@@ -319,6 +378,8 @@ static void remote_analyzer_free(RemoteAnalyzer* app) {
     furi_timer_free(app->tick_timer);
     furi_mutex_free(app->signal_mutex);
     furi_string_free(app->signal_text);
+    furi_string_free(app->signal_protocol);
+    flipper_format_free(app->signal_fff);
     furi_string_free(app->signal_prev);
 
     furi_record_close(RECORD_DIALOGS);

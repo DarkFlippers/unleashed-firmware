@@ -403,36 +403,51 @@ static bool subghz_protocol_keeloq_gen_data(
         } else if(prog_mode == PROG_MODE_KEELOQ_ERREKA) {
             instance->manufacture_name = "Erreka";
         }
-        // Custom button (programming mode button) for BFT, Aprimatic, Dea_Mio, Erreka
-        uint8_t klq_last_custom_btn = 0xA;
-        if((strcmp(instance->manufacture_name, "BFT") == 0) ||
-           (strcmp(instance->manufacture_name, "Aprimatic") == 0) ||
-           (strcmp(instance->manufacture_name, "Dea_Mio") == 0) ||
-           (strcmp(instance->manufacture_name, "Erreka") == 0) ||
-           (strcmp(instance->manufacture_name, "NICE_MHOUSE") == 0)) {
-            klq_last_custom_btn = 0xF;
-        } else if(
-            (strcmp(instance->manufacture_name, "FAAC_RC,XT") == 0) ||
-            (strcmp(instance->manufacture_name, "Monarch") == 0) ||
-            (strcmp(instance->manufacture_name, "NICE_Smilo") == 0) ||
-            (strcmp(instance->manufacture_name, "Genius_Bravo") == 0)) {
-            klq_last_custom_btn = 0xB;
-        } else if(
-            (strcmp(instance->manufacture_name, "Novoferm") == 0) ||
-            (strcmp(instance->manufacture_name, "FAAC_FIX") == 0) ||
-            (strcmp(instance->manufacture_name, "Stilmatic") == 0)) {
-            klq_last_custom_btn = 0x9;
-        } else if(
-            (strcmp(instance->manufacture_name, "EcoStar") == 0) ||
-            (strcmp(instance->manufacture_name, "Sommer") == 0)) {
-            klq_last_custom_btn = 0x6;
-        } else if((strcmp(instance->manufacture_name, "AN-Motors") == 0)) {
-            klq_last_custom_btn = 0xC;
-        } else if((strcmp(instance->manufacture_name, "Cardin_S449") == 0)) {
-            klq_last_custom_btn = 0xD;
-        }
+        if(strcmp(instance->manufacture_name, "NICE_Smilo") == 0) {
+            const uint8_t orig = subghz_custom_btn_get_original();
+            const uint8_t custom_btn_id = subghz_custom_btn_get();
+            if(orig != 0) btn = orig;
+            if((custom_btn_id != SUBGHZ_CUSTOM_BTN_OK) && (orig != 0)) {
+                static const uint8_t smilo_btns[5] = {0x2, 0x4, 0x9, 0xD, 0xB};
+                for(uint8_t i = 0, k = 0; i < COUNT_OF(smilo_btns); i++) {
+                    if(smilo_btns[i] == orig) continue;
+                    if(k++ == custom_btn_id - 1u) {
+                        btn = smilo_btns[i];
+                        break;
+                    }
+                }
+            }
+        } else {
+            // Custom button (programming mode button) for BFT, Aprimatic, Dea_Mio, Erreka
+            uint8_t klq_last_custom_btn = 0xA;
+            if((strcmp(instance->manufacture_name, "BFT") == 0) ||
+               (strcmp(instance->manufacture_name, "Aprimatic") == 0) ||
+               (strcmp(instance->manufacture_name, "Dea_Mio") == 0) ||
+               (strcmp(instance->manufacture_name, "Erreka") == 0) ||
+               (strcmp(instance->manufacture_name, "NICE_MHOUSE") == 0)) {
+                klq_last_custom_btn = 0xF;
+            } else if(
+                (strcmp(instance->manufacture_name, "FAAC_RC,XT") == 0) ||
+                (strcmp(instance->manufacture_name, "Monarch") == 0) ||
+                (strcmp(instance->manufacture_name, "Genius_Bravo") == 0)) {
+                klq_last_custom_btn = 0xB;
+            } else if(
+                (strcmp(instance->manufacture_name, "Novoferm") == 0) ||
+                (strcmp(instance->manufacture_name, "FAAC_FIX") == 0) ||
+                (strcmp(instance->manufacture_name, "Stilmatic") == 0)) {
+                klq_last_custom_btn = 0x9;
+            } else if(
+                (strcmp(instance->manufacture_name, "EcoStar") == 0) ||
+                (strcmp(instance->manufacture_name, "Sommer") == 0)) {
+                klq_last_custom_btn = 0x6;
+            } else if((strcmp(instance->manufacture_name, "AN-Motors") == 0)) {
+                klq_last_custom_btn = 0xC;
+            } else if((strcmp(instance->manufacture_name, "Cardin_S449") == 0)) {
+                klq_last_custom_btn = 0xD;
+            }
 
-        btn = subghz_protocol_keeloq_get_btn_code(klq_last_custom_btn);
+            btn = subghz_protocol_keeloq_get_btn_code(klq_last_custom_btn);
+        }
     }
     // end gendata part
     // override button if we change it with signal settings button editor
@@ -500,39 +515,13 @@ static bool subghz_protocol_keeloq_gen_data(
     if(counter_up && prog_mode == PROG_MODE_OFF) {
         // Counter increment conditions
 
-        if(keeloq_counter_mode == 0 || bypass) {
-            // Check for OFEX (overflow experimental) mode
-            if(furi_hal_subghz_get_rolling_counter_mult() != -0x7FFFFFFF || bypass) {
-                bypass = false;
-                // standart counter mode. PULL data from subghz_block_generic_global variables
-                if(!subghz_block_generic_global_counter_override_get(&instance->generic.cnt)) {
-                    // if counter_override_get return FALSE then counter was not changed and we increase counter by standart mult value
-                    if((instance->generic.cnt + furi_hal_subghz_get_rolling_counter_mult()) >
-                       0xFFFF) {
-                        instance->generic.cnt = 0;
-                    } else {
-                        instance->generic.cnt += furi_hal_subghz_get_rolling_counter_mult();
-                    }
-                }
-            } else {
-                if((instance->generic.cnt + 0x1) > 0xFFFF) {
-                    instance->generic.cnt = 0;
-                } else if(instance->generic.cnt >= 0x1 && instance->generic.cnt != 0xFFFE) {
-                    instance->generic.cnt = 0xFFFE;
-                } else {
-                    instance->generic.cnt++;
-                }
-            }
+        // Multiplier 0 keeps the counter in every mode, the app restores the original button that way
+        if(keeloq_counter_mode == 0 || bypass || furi_hal_subghz_get_rolling_counter_mult() == 0) {
+            subghz_block_generic_step_counter(&instance->generic.cnt, 0xFFFF);
         } else if(keeloq_counter_mode == 1) {
             // Mode 1
             // 0000 / 0001 / FFFE / FFFF
-            if((instance->generic.cnt + 0x1) > 0xFFFF) {
-                instance->generic.cnt = 0;
-            } else if(instance->generic.cnt >= 0x1 && instance->generic.cnt != 0xFFFE) {
-                instance->generic.cnt = 0xFFFE;
-            } else {
-                instance->generic.cnt++;
-            }
+            subghz_block_generic_step_counter_ofex(&instance->generic.cnt, 0xFFFF);
         } else if(keeloq_counter_mode == 2) {
             // Mode 2
             // + 0x3333 each time
@@ -754,14 +743,6 @@ static bool subghz_protocol_keeloq_gen_data(
                             man = subghz_protocol_keeloq_common_magic_serial_type3_learning(
                                 instance->generic.serial, manufacture_code->key);
                             hop = subghz_protocol_keeloq_common_encrypt(decrypt, man);
-                            break;
-                        case KEELOQ_LEARNING_AERF:
-                            man = subghz_protocol_keeloq_common_learning_aerf(
-                                fix, manufacture_code->key);
-                            /* The decoder undoes this with the round-limited variant, so the
-                             * encoder has to use the matching limited encryption. */
-                            hop = subghz_protocol_keeloq_common_encrypt_derived(
-                                decrypt, man, KEELOQ_NL_EXTEND_LIMIT_AERF_ENC);
                             break;
                         case KEELOQ_LEARNING_JCM_GEN2:
                             man = subghz_protocol_keeloq_common_learning_jcm_gen2(
@@ -995,9 +976,8 @@ static bool
     size_t upindex = 0;
 
     // if we change counter/button in SignalSettings menu then we must bypass counter_modes, just gen and save signal file.
-    if(subghz_block_generic_global.cnt_need_override ||
-       subghz_block_generic_global.btn_need_override)
-        bypass = true;
+    bypass = subghz_block_generic_global.cnt_need_override ||
+             subghz_block_generic_global.btn_need_override;
 
     // Create pack upload only if counter and button was not changed by SignalSettings menu
     if(keeloq_counter_mode_is_pack() && !bypass) {
@@ -1673,27 +1653,6 @@ static uint32_t subghz_protocol_keeloq_check_remote_controller_selector(
                 case KEELOQ_LEARNING_MAGIC_SERIAL_TYPE_3:
                     man = subghz_protocol_keeloq_common_magic_serial_type3_learning(
                         fix, manufacture_code->key);
-                    decrypt = subghz_protocol_keeloq_common_decrypt(hop, man);
-                    if(subghz_protocol_keeloq_check_decrypt(instance, decrypt, btn, end_serial)) {
-                        *manufacture_name = furi_string_get_cstr(manufacture_code->name);
-                        keystore->mfname = *manufacture_name;
-                        return decrypt;
-                    }
-                    break;
-                case KEELOQ_LEARNING_AERF:
-                    man = subghz_protocol_keeloq_common_learning_aerf(fix, manufacture_code->key);
-                    decrypt = subghz_protocol_keeloq_common_decrypt_derived(hop, man, 0x240u);
-                    if(subghz_protocol_keeloq_check_decrypt(instance, decrypt, btn, end_serial)) {
-                        *manufacture_name = furi_string_get_cstr(manufacture_code->name);
-                        keystore->mfname = *manufacture_name;
-                        return decrypt;
-                    }
-                    decrypt = subghz_protocol_keeloq_common_decrypt_derived(hop, man, 0x210u);
-                    if(subghz_protocol_keeloq_check_decrypt(instance, decrypt, btn, end_serial)) {
-                        *manufacture_name = furi_string_get_cstr(manufacture_code->name);
-                        keystore->mfname = *manufacture_name;
-                        return decrypt;
-                    }
                     decrypt = subghz_protocol_keeloq_common_decrypt(hop, man);
                     if(subghz_protocol_keeloq_check_decrypt(instance, decrypt, btn, end_serial)) {
                         *manufacture_name = furi_string_get_cstr(manufacture_code->name);

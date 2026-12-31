@@ -38,7 +38,7 @@ bool parse_datetime(uint16_t date, DateTime* result) {
     result->year = 2000 + (date >> 9);
     result->month = date >> 5 & 0x0F;
     result->day = date & 0x1F;
-    return date != 0;
+    return date != 0 && date != 0xFFFF;
 }
 
 static bool umarsh_parse(const NfcDevice* device, FuriString* parsed_data) {
@@ -57,20 +57,23 @@ static bool umarsh_parse(const NfcDevice* device, FuriString* parsed_data) {
         const uint8_t ticket_sector_start_block_number =
             mf_classic_get_first_block_num_of_sector(ticket_sector);
 
-        // Validate specific for Umarsh ticket sector header
-        const uint8_t* block_start_ptr = &data->block[ticket_sector_start_block_number].data[0];
-
-        const uint32_t header_part_0 = bit_lib_bytes_to_num_be(block_start_ptr, 4);
-        const uint32_t header_part_1 = bit_lib_bytes_to_num_be(block_start_ptr + 4, 4);
-        if((header_part_0 + header_part_1) != 0xFFFFFFFF) break;
+        // This counter goes down from 0x7FFFFFFF. A value far below it is from another card,
+        // since many have value blocks here
+        int32_t counter = 0;
+        if(!mf_classic_block_to_value(
+               &data->block[ticket_sector_start_block_number], &counter, NULL))
+            break;
+        if(counter < 0x7FFF0000) break;
 
         // Data parsing from block 1
-        block_start_ptr = &data->block[ticket_sector_start_block_number + 1].data[0];
+        const uint8_t* block_start_ptr =
+            &data->block[ticket_sector_start_block_number + 1].data[0];
         const uint16_t expiry_date = bit_lib_bytes_to_num_be(block_start_ptr + 1, 2);
         const uint8_t region_number = (((block_start_ptr[8] >> 5) & 0x07) << 4) |
                                       (block_start_ptr[12] & 0x0F);
         const uint8_t refill_counter = bit_lib_bytes_to_num_be(block_start_ptr + 7, 1);
-        const uint32_t card_number = bit_lib_bytes_to_num_be(block_start_ptr + 8, 4) & 0x3FFFFFFF;
+        // The top 3 bits belong to the region
+        const uint32_t card_number = bit_lib_bytes_to_num_be(block_start_ptr + 8, 4) & 0x1FFFFFFF;
 
         if(card_number == 0) break;
 

@@ -1,5 +1,6 @@
 #include "iso15693_3_listener_i.h"
 
+#include <bit_lib/bit_lib.h>
 #include <nfc/helpers/iso13239_crc.h>
 
 #define TAG "Iso15693_3Listener"
@@ -63,26 +64,41 @@ static Iso15693_3Error iso15693_3_listener_inventory_handler(
 
         if(afi_flag) {
             const uint8_t afi = *data++;
-            // When AFI flag is set, ignore non-matching requests
-            if(afi != 0) {
-                if(afi != instance->data->system_info.afi) break;
+            const uint8_t card_afi = instance->data->system_info.afi;
+            // Ignore non-matching requests: 0 is for all cards, X0 for the whole family X
+            if(afi != 0 && afi != card_afi && afi != (card_afi & 0xF0)) {
+                error = Iso15693_3ErrorIgnore;
+                break;
             }
         }
 
-        const uint8_t mask_len = *data++;
-        const size_t data_size_required = data_size_min + mask_len;
+        const bool slots_16 = !(flags & ISO15693_3_REQ_FLAG_T5_N_SLOTS_1);
+        const uint8_t mask_len = *data++; // In bits
+        const size_t mask_size = (mask_len + 7) / 8;
 
-        if(data_size != data_size_required) {
+        // With 16 slots, the 4 UID bits after the mask are the slot number
+        if(mask_len > (slots_16 ? 60 : 64) || data_size != data_size_min + mask_size) {
             error = Iso15693_3ErrorFormat;
             break;
         }
 
-        if(mask_len != 0) {
-            // TODO FL-3633: Take mask_len and mask_value into account (if present)
+        const uint64_t uid = bit_lib_bytes_to_num_be(instance->data->uid, ISO15693_3_UID_SIZE);
+        const uint64_t mask = bit_lib_bytes_to_num_le(data, mask_size);
+
+        if(mask_len != 0 && (uid ^ mask) << (64 - mask_len) != 0) {
+            error = Iso15693_3ErrorIgnore;
+            break;
         }
 
         error = iso15693_3_listener_extension_handler(instance, ISO15693_3_CMD_INVENTORY);
         if(error != Iso15693_3ErrorNone) break;
+
+        const uint8_t slot = slots_16 ? (uid >> mask_len) & 0x0F : 0;
+        if(slot != 0) {
+            // The request opens slot 0, every EOF the next one
+            instance->session_state.wait_for_eof = true;
+            instance->session_state.eofs_to_skip = slot - 1;
+        }
 
         bit_buffer_append_byte(instance->tx_buffer, instance->data->system_info.dsfid); // DSFID
         iso15693_3_append_uid(instance->data, instance->tx_buffer); // UID
@@ -100,7 +116,10 @@ static Iso15693_3Error iso15693_3_listener_stay_quiet_handler(
     UNUSED(data_size);
     UNUSED(flags);
 
-    instance->state = Iso15693_3ListenerStateQuiet;
+    // Only valid in addressed mode
+    if(instance->session_state.addressed) {
+        instance->state = Iso15693_3ListenerStateQuiet;
+    }
     return Iso15693_3ErrorIgnore;
 }
 
@@ -262,6 +281,11 @@ static Iso15693_3Error iso15693_3_listener_read_multi_blocks_handler(
         }
 
         const uint32_t block_index_start = request->first_block_num;
+        if(block_index_start >= instance->data->system_info.block_count) {
+            error = Iso15693_3ErrorInternal;
+            break;
+        }
+
         const uint32_t block_index_end =
             MIN((block_index_start + request->block_count),
                 ((uint32_t)instance->data->system_info.block_count - 1));
@@ -328,13 +352,12 @@ static Iso15693_3Error iso15693_3_listener_write_multi_blocks_handler(
 
         const uint32_t block_count = request->block_count + 1;
         const uint32_t block_count_max = instance->data->system_info.block_count;
-        const uint32_t block_count_available = block_count_max - block_index_start;
 
         const size_t block_data_size = data_size - sizeof(Iso15693_3WriteMultiBlocksRequestLayout);
         const size_t block_size = block_data_size / block_count;
         const size_t block_size_max = instance->data->system_info.block_size;
 
-        if(block_count > block_count_available) {
+        if(block_index_end >= block_count_max) {
             error = Iso15693_3ErrorInternal;
             break;
         } else if(block_size != block_size_max) {
@@ -356,7 +379,7 @@ static Iso15693_3Error iso15693_3_listener_write_multi_blocks_handler(
         if(error != Iso15693_3ErrorNone) break;
 
         for(uint32_t i = block_index_start; i <= block_index_end; ++i) {
-            const uint8_t* block_data = &request->block_data[block_size * i];
+            const uint8_t* block_data = &request->block_data[block_size * (i - block_index_start)];
             iso15693_3_set_block_data(instance->data, i, block_data, block_size);
         }
     } while(false);
@@ -371,11 +394,12 @@ static Iso15693_3Error iso15693_3_listener_select_handler(
     uint8_t flags) {
     UNUSED(data);
     UNUSED(data_size);
+    UNUSED(flags);
 
     Iso15693_3Error error = Iso15693_3ErrorNone;
 
     do {
-        if(!(flags & ISO15693_3_REQ_FLAG_T4_ADDRESSED)) {
+        if(!instance->session_state.addressed) {
             error = Iso15693_3ErrorFormat;
             break;
         }
@@ -416,7 +440,7 @@ static Iso15693_3Error iso15693_3_listener_write_afi_handler(
 
         instance->session_state.wait_for_eof = flags & ISO15693_3_REQ_FLAG_T4_OPTION;
 
-        if(data_size <= sizeof(Iso15693_3WriteAfiRequestLayout)) {
+        if(data_size != sizeof(Iso15693_3WriteAfiRequestLayout)) {
             error = Iso15693_3ErrorFormat;
             break;
         } else if(instance->data->settings.lock_bits.afi) {
@@ -479,7 +503,7 @@ static Iso15693_3Error iso15693_3_listener_write_dsfid_handler(
 
         instance->session_state.wait_for_eof = flags & ISO15693_3_REQ_FLAG_T4_OPTION;
 
-        if(data_size <= sizeof(Iso15693_3WriteDsfidRequestLayout)) {
+        if(data_size != sizeof(Iso15693_3WriteDsfidRequestLayout)) {
             error = Iso15693_3ErrorFormat;
             break;
         } else if(instance->data->settings.lock_bits.dsfid) {
@@ -641,7 +665,7 @@ static Iso15693_3Error iso15693_3_listener_handle_standard_request(
     do {
         Iso15693_3RequestHandler handler = NULL;
 
-        if(command < ISO15693_3_CMD_MANDATORY_RFU) {
+        if(command >= ISO15693_3_CMD_MANDATORY_START && command < ISO15693_3_CMD_MANDATORY_RFU) {
             handler = iso15693_3_handler_table.mandatory[command - ISO15693_3_CMD_MANDATORY_START];
         } else if(command >= ISO15693_3_CMD_OPTIONAL_START && command < ISO15693_3_CMD_OPTIONAL_RFU) {
             handler = iso15693_3_handler_table.optional[command - ISO15693_3_CMD_OPTIONAL_START];
@@ -652,7 +676,8 @@ static Iso15693_3Error iso15693_3_listener_handle_standard_request(
             break;
         }
 
-        bit_buffer_reset(instance->tx_buffer);
+        // Not bit_buffer_reset(): zeroing 1 KB takes 110 us, and the reply is due after 320 us
+        bit_buffer_set_size_bytes(instance->tx_buffer, 0);
         bit_buffer_append_byte(instance->tx_buffer, ISO15693_3_RESP_FLAG_NONE);
 
         error = handler(instance, data, data_size, flags);
@@ -663,10 +688,13 @@ static Iso15693_3Error iso15693_3_listener_handle_standard_request(
         }
 
         // Several commands may not require an answer
-        if(error == Iso15693_3ErrorFormat || error == Iso15693_3ErrorIgnore) break;
+        if(error == Iso15693_3ErrorFormat || error == Iso15693_3ErrorIgnore) {
+            instance->session_state.wait_for_eof = false;
+            break;
+        }
 
         if(error != Iso15693_3ErrorNone) {
-            bit_buffer_reset(instance->tx_buffer);
+            bit_buffer_set_size_bytes(instance->tx_buffer, 0);
             bit_buffer_append_byte(instance->tx_buffer, ISO15693_3_RESP_FLAG_ERROR);
             bit_buffer_append_byte(instance->tx_buffer, ISO15693_3_RESP_ERROR_UNKNOWN);
         }
@@ -780,6 +808,9 @@ Iso15693_3Error
             (const Iso15693_3RequestLayout*)bit_buffer_get_data(rx_buffer);
 
         Iso15693_3ListenerSessionState* session_state = &instance->session_state;
+        // An EOF only gets the reply to the last request
+        session_state->wait_for_eof = false;
+        session_state->eofs_to_skip = 0;
 
         if((request->flags & ISO15693_3_REQ_FLAG_INVENTORY_T5) == 0) {
             session_state->selected = request->flags & ISO15693_3_REQ_FLAG_T4_SELECTED;
@@ -791,7 +822,7 @@ Iso15693_3Error
                 break;
             } else if(instance->state == Iso15693_3ListenerStateQuiet) {
                 // If the card is quiet, ignore non-addressed commands
-                if(session_state->addressed) {
+                if(!session_state->addressed) {
                     error = Iso15693_3ErrorIgnore;
                     break;
                 }
@@ -857,6 +888,11 @@ Iso15693_3Error iso15693_3_listener_process_single_eof(Iso15693_3Listener* insta
     do {
         if(!instance->session_state.wait_for_eof) {
             error = Iso15693_3ErrorUnexpectedResponse;
+            break;
+        }
+
+        if(instance->session_state.eofs_to_skip != 0) {
+            instance->session_state.eofs_to_skip--;
             break;
         }
 

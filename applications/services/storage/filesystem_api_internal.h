@@ -154,6 +154,13 @@ typedef struct {
  *      @param path path to file/directory
  *      @return FS_Error error info
  * 
+ *  @var FS_Common_Api::rename
+ *      @brief Rename or move a file/directory within the storage,
+ *          file/directory and the files in it must not be opened
+ *      @param old_path path to file/directory
+ *      @param new_path new path, FSE_EXIST if it belongs to another file/directory
+ *      @return FS_Error error info
+ * 
  *  @var FS_Common_Api::mkdir
  *      @brief Create new directory
  *      @param path path to new directory
@@ -176,6 +183,7 @@ typedef struct {
 typedef struct {
     FS_Error (*const stat)(void* context, const char* path, FileInfo* fileinfo);
     FS_Error (*const remove)(void* context, const char* path);
+    FS_Error (*const rename)(void* context, const char* old_path, const char* new_path);
     FS_Error (*const mkdir)(void* context, const char* path);
     FS_Error (*const fs_info)(
         void* context,

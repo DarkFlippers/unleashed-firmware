@@ -144,6 +144,13 @@ static bool ventra_parse(const NfcDevice* device, FuriString* parsed_data) {
 
         // Parse the product record, display interesting data & extract info needed to parse transaction blocks
         // Had this in its own function, ended up just setting a bunch of shitty globals, so inlined it instead.
+        const uint16_t exp_date = data->page[4].data[3] | (data->page[5].data[0] << 8);
+        ventra_exp_date.day = exp_date & 0x1F;
+        ventra_exp_date.month = (exp_date >> 5) & 0x0F;
+        ventra_exp_date.year = (exp_date >> 9) + 2000;
+        if(ventra_exp_date.month < 1 || ventra_exp_date.month > 12) break;
+        ventra_validity_date = ventra_exp_date; // Until we know otherwise
+
         FuriString* ventra_prod_str = furi_string_alloc();
         uint8_t otp = data->page[3].data[0];
         uint8_t prod_code = data->page[5].data[2];
@@ -168,16 +175,6 @@ static bool ventra_parse(const NfcDevice* device, FuriString* parsed_data) {
             furi_string_cat_printf(ventra_prod_str, "0x%02X", data->page[5].data[2]);
             break;
         }
-
-        uint16_t date_y = data->page[4].data[3] | (data->page[5].data[0] << 8);
-        uint8_t date_d = date_y & 0x1F;
-        uint8_t date_m = (date_y >> 5) & 0x0F;
-        date_y >>= 9;
-        date_y += 2000;
-        ventra_exp_date.day = date_d;
-        ventra_exp_date.month = date_m;
-        ventra_exp_date.year = date_y;
-        ventra_validity_date = ventra_exp_date; // Until we know otherwise
 
         // Parse the transaction blocks.  This sets a few sloppy globals, but it's too complex and repetitive to inline.
         FuriString* ventra_xact_str1 = ventra_parse_xact(data, 8, is_pass);

@@ -121,6 +121,9 @@ static void js_vgm_delta_yaw(struct mjs* mjs) {
 
 static void* js_vgm_create(struct mjs* mjs, mjs_val_t* object, JsModules* modules) {
     UNUSED(modules);
+    if(!js_hardware_check(mjs, JsHardwareSpi | JsHardwareExti2)) return NULL;
+    // Also without a VGM: freeing this module needs the bus that NFC may hold
+    js_hardware_set(mjs, JsHardwareExti2, "the vgm module is loaded");
     JsVgmInst* vgm = malloc(sizeof(JsVgmInst));
     vgm->imu = imu_alloc();
     vgm->present = imu_present(vgm->imu);
@@ -137,7 +140,7 @@ static void* js_vgm_create(struct mjs* mjs, mjs_val_t* object, JsModules* module
 
 static void js_vgm_destroy(void* inst) {
     JsVgmInst* vgm = inst;
-    furi_assert(vgm);
+    if(!vgm) return;
     imu_free(vgm->imu);
     vgm->imu = NULL;
     free(vgm);

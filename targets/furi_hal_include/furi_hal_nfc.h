@@ -466,6 +466,8 @@ FuriHalNfcError furi_hal_nfc_iso14443a_listener_set_col_res_data_ex(
  * read: this is the frame end after a lone RXE, RXE_PTA or TXE, but its start when RXS and the
  * frame end share a batch. Free of the worker thread's wake-up latency either way.
  *
+ * furi_hal_nfc_iso14443a_listener_tx_custom_parity() raises no TXE and stores its TX end here.
+ *
  * @returns DWT cycle counter value at the last rising edge of the NFC IRQ line.
  */
 uint32_t furi_hal_nfc_get_irq_timestamp(void);
@@ -476,7 +478,7 @@ uint32_t furi_hal_nfc_get_irq_timestamp(void);
  * Takes effect at the next activation, once the chip has finished anticollision, and is
  * removed again on sleep or idle, so the automatic collision resolution keeps checking parity
  * itself. Not applied when a WUPA woke the chip from HALT (Active*): there the chip goes deaf
- * after the first transparent TX until the field drops. Experimental.
+ * after the first transparent TX until the field drops.
  *
  * @param[in] enable true to keep the parity bits in the received data.
  */
@@ -534,6 +536,15 @@ FuriHalNfcError furi_hal_nfc_iso14443a_listener_tx_custom_parity(
  * @return FuriHalNfcError
 */
 FuriHalNfcError furi_hal_nfc_iso15693_listener_tx_sof(void);
+
+/** Get the time of the last frame received in ISO15693 listener mode
+ *
+ * The frame is decoded in software: no NFC IRQ marks its edges.
+ *
+ * @param[out] start DWT cycle counter value when the frame started.
+ * @param[out] end DWT cycle counter value when the frame ended.
+*/
+void furi_hal_nfc_iso15693_listener_get_rx_time(uint32_t* start, uint32_t* end);
 
 /** Set ISO15693 parser mode to autodetect
  *

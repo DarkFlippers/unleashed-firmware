@@ -64,6 +64,35 @@ bool emv_get_aid_name(const EmvApplication* apl, FuriString* aid_name) {
     return succsess;
 }
 
+// The day is 0 for an expiration date from the track data, which has only the year and the month
+static bool emv_cat_date(
+    FuriString* str,
+    const char* name,
+    uint8_t day_bcd,
+    uint8_t month_bcd,
+    uint8_t year_bcd) {
+    if(!month_bcd) return false;
+
+    bool is_bcd;
+    const DateTime date = {
+        .day = bit_lib_bytes_to_num_bcd(&day_bcd, 1, &is_bcd),
+        .month = bit_lib_bytes_to_num_bcd(&month_bcd, 1, &is_bcd),
+        .year = 2000 + bit_lib_bytes_to_num_bcd(&year_bcd, 1, &is_bcd),
+    };
+    const LocaleDateFormat date_format = locale_get_date_format();
+    const char* separator = (date_format == LocaleDateFormatDMY) ? "." : "/";
+
+    FuriString* date_str = furi_string_alloc();
+    if(day_bcd) {
+        locale_format_date(date_str, &date, date_format, separator);
+    } else {
+        furi_string_printf(date_str, "%02u%s%04u", date.month, separator, date.year);
+    }
+    furi_string_cat_printf(str, "%s: %s\n", name, furi_string_get_cstr(date_str));
+    furi_string_free(date_str);
+    return true;
+}
+
 static bool emv_parse(const NfcDevice* device, FuriString* parsed_data) {
     furi_assert(device);
     bool parsed = false;
@@ -100,52 +129,9 @@ static bool emv_parse(const NfcDevice* device, FuriString* parsed_data) {
             parsed = true;
         }
 
-        bool nevermind = false;
-        DateTime effective_datetime = {
-            0,
-            0,
-            0,
-            bit_lib_bytes_to_num_bcd(&app.effective_day, 1, &nevermind),
-            bit_lib_bytes_to_num_bcd(&app.effective_month, 1, &nevermind),
-            2000 + bit_lib_bytes_to_num_bcd(&app.effective_year, 1, &nevermind),
-            0};
-        DateTime expiration_datetime = {
-            0,
-            0,
-            0,
-            bit_lib_bytes_to_num_bcd(&app.exp_day, 1, &nevermind),
-            bit_lib_bytes_to_num_bcd(&app.exp_month, 1, &nevermind),
-            2000 + bit_lib_bytes_to_num_bcd(&app.exp_year, 1, &nevermind),
-            0};
-
-        LocaleDateFormat date_format = locale_get_date_format();
-        const char* separator = (date_format == LocaleDateFormatDMY) ? "." : "/";
-
-        FuriString* effective_date_str = furi_string_alloc();
-        locale_format_date(effective_date_str, &effective_datetime, date_format, separator);
-
-        FuriString* expiration_date_str = furi_string_alloc();
-        locale_format_date(expiration_date_str, &expiration_datetime, date_format, separator);
-
-        if(app.effective_month) {
-            furi_string_cat_printf(
-                parsed_data,
-                "Effective: %s\n",
-                app.effective_day ? furi_string_get_cstr(effective_date_str) :
-                                    furi_string_get_cstr(effective_date_str) + 3);
-
-            parsed = true;
-        }
-
-        if(app.exp_month) {
-            furi_string_cat_printf(
-                parsed_data,
-                "Expires: %s\n",
-                app.exp_day ? furi_string_get_cstr(expiration_date_str) :
-                              furi_string_get_cstr(expiration_date_str) + 3);
-
-            parsed = true;
-        }
+        parsed |= emv_cat_date(
+            parsed_data, "Effective", app.effective_day, app.effective_month, app.effective_year);
+        parsed |= emv_cat_date(parsed_data, "Expires", app.exp_day, app.exp_month, app.exp_year);
 
         FuriString* str = furi_string_alloc();
         bool storage_readed = emv_get_country_name(app.country_code, str);
@@ -174,8 +160,6 @@ static bool emv_parse(const NfcDevice* device, FuriString* parsed_data) {
         if(!parsed) furi_string_cat_printf(parsed_data, "No data was parsed\n");
 
         furi_string_free(str);
-        furi_string_free(effective_date_str);
-        furi_string_free(expiration_date_str);
 
         parsed = true;
     } while(false);

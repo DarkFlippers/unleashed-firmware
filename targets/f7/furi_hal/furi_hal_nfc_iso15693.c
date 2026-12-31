@@ -20,9 +20,11 @@
 #define FURI_HAL_NFC_ISO15693_RESP_PATTERN_0    (0x01U)
 #define FURI_HAL_NFC_ISO15693_RESP_PATTERN_1    (0x02U)
 
-// Derived experimentally
-#define FURI_HAL_NFC_ISO15693_POLLER_FWT_COMP_FC   (-1300)
-#define FURI_HAL_NFC_ISO15693_LISTENER_FDT_COMP_FC (2850)
+// Derived experimentally. The poller one follows the IRQ read time too, see
+// FURI_HAL_NFC_POLLER_FWT_COMP_FC. The listener one also waits out the 768 fc of silence that open
+// a SOF, iso15693_signal leaves them out
+#define FURI_HAL_NFC_ISO15693_POLLER_FWT_COMP_FC   (-1476)
+#define FURI_HAL_NFC_ISO15693_LISTENER_FDT_COMP_FC (2064)
 
 #define BITS_IN_BYTE (8U)
 
@@ -31,6 +33,7 @@
 typedef struct {
     Iso15693Signal* signal;
     Iso15693Parser* parser;
+    bool is_halted; // Target logic of the chip, for the field check
 } FuriHalNfcIso15693Listener;
 
 typedef struct {
@@ -327,8 +330,13 @@ static FuriHalNfcError furi_hal_nfc_iso15693_listener_deinit(const FuriHalSpiBus
 
 static FuriHalNfcError
     furi_hal_nfc_iso15693_listener_tx_transparent(const uint8_t* data, size_t data_size) {
-    iso15693_signal_tx(
-        furi_hal_nfc_iso15693_listener->signal, Iso15693SignalDataRateHi, data, data_size);
+    Iso15693Signal* signal = furi_hal_nfc_iso15693_listener->signal;
+
+    // Takes 4.5 us per byte, so it is done during the wait. Above 20 bytes the reply is still late
+    iso15693_signal_encode(signal, Iso15693SignalDataRateHi, data, data_size);
+    while(furi_hal_nfc_timer_block_tx_is_running()) {
+    }
+    iso15693_signal_tx(signal);
 
     return FuriHalNfcErrorNone;
 }
@@ -342,32 +350,80 @@ static void furi_hal_nfc_iso15693_parser_callback(Iso15693ParserEvent event, voi
     }
 }
 
+static bool furi_hal_nfc_iso15693_listener_is_halted(const FuriHalSpiBusHandle* handle) {
+    return st25r3916_check_reg(
+        handle,
+        ST25R3916_REG_PASSIVE_TARGET_STATUS,
+        ST25R3916_REG_PASSIVE_TARGET_STATUS_pta_state_mask,
+        ST25R3916_REG_PASSIVE_TARGET_STATUS_pta_st_halt);
+}
+
+// Tells if the field went off since the last call. The chip has no interrupts in transparent mode,
+// but its target logic stays in HALT only as long as the field is on. HALT needs a field, so no
+// loss is reported before a call has reached it.
+// With the start of the parser the receiver is deaf for ~0.25 ms. The parser must be stopped.
+static bool furi_hal_nfc_iso15693_listener_was_field_off(void) {
+    const FuriHalSpiBusHandle* handle = &furi_hal_spi_bus_handle_nfc;
+    FuriHalNfcIso15693Listener* instance = furi_hal_nfc_iso15693_listener;
+
+    furi_hal_nfc_transparent_mode_exit(handle);
+    const bool was_halted = instance->is_halted;
+    instance->is_halted = furi_hal_nfc_iso15693_listener_is_halted(handle);
+    const bool was_off = was_halted && !instance->is_halted;
+    if(!instance->is_halted) {
+        st25r3916_direct_cmd(handle, ST25R3916_CMD_GOTO_SLEEP);
+        instance->is_halted = furi_hal_nfc_iso15693_listener_is_halted(handle);
+    }
+    // In a field the receiver starts with 55 us of pulses, but the parser takes 140 us to start
+    furi_hal_nfc_transparent_mode_enter(handle);
+
+    return was_off;
+}
+
 static FuriHalNfcEvent furi_hal_nfc_iso15693_wait_event(uint32_t timeout_ms) {
     FuriHalNfcEvent event = 0;
 
+    // Still running after a request without a reply, starting it again would crash
+    const bool is_unanswered = furi_hal_nfc_timer_block_tx_is_running();
+    furi_hal_nfc_timer_block_tx_stop();
+
+    // The reader waits, so there is time. A quiet card that was slowly moved out of the field and
+    // back is found only here, as that may give no pulses. Until HALT is set no loss can be seen,
+    // so then every call tries, also after a reply
+    if((is_unanswered || !furi_hal_nfc_iso15693_listener->is_halted) &&
+       furi_hal_nfc_iso15693_listener_was_field_off()) {
+        return FuriHalNfcEventFieldOff;
+    }
+
+    Iso15693Parser* parser = furi_hal_nfc_iso15693_listener->parser;
     FuriThreadId thread_id = furi_thread_get_current_id();
-    iso15693_parser_start(
-        furi_hal_nfc_iso15693_listener->parser, furi_hal_nfc_iso15693_parser_callback, thread_id);
+    bool check_field = false;
 
     while(true) {
+        iso15693_parser_start(parser, furi_hal_nfc_iso15693_parser_callback, thread_id);
         uint32_t flag = furi_thread_flags_wait(
             FuriHalNfcEventInternalTypeAbort | FuriHalNfcEventInternalTypeTransparentDataReceived,
             FuriFlagWaitAny,
             timeout_ms);
         furi_thread_flags_clear(flag);
+        iso15693_parser_stop(parser);
 
         if(flag & FuriHalNfcEventInternalTypeAbort) {
             event = FuriHalNfcEventAbortRequest;
             break;
         }
-        if(flag & FuriHalNfcEventInternalTypeTransparentDataReceived) {
-            if(iso15693_parser_run(furi_hal_nfc_iso15693_listener->parser)) {
-                event = FuriHalNfcEventRxEnd;
-                break;
-            }
+        if(iso15693_parser_is_frame_received(parser)) {
+            event = FuriHalNfcEventRxEnd;
+            break;
+        }
+        // Broken, can be the pulses of the field going off or on. Not twice in a row, in case the
+        // check itself was the cause
+        check_field = !check_field;
+        if(check_field && furi_hal_nfc_iso15693_listener_was_field_off()) {
+            event = FuriHalNfcEventFieldOff;
+            break;
         }
     }
-    iso15693_parser_stop(furi_hal_nfc_iso15693_listener->parser);
 
     return event;
 }
@@ -390,6 +446,14 @@ FuriHalNfcError furi_hal_nfc_iso15693_listener_tx_sof(void) {
     iso15693_signal_tx_sof(furi_hal_nfc_iso15693_listener->signal, Iso15693SignalDataRateHi);
 
     return FuriHalNfcErrorNone;
+}
+
+void furi_hal_nfc_iso15693_listener_get_rx_time(uint32_t* start, uint32_t* end) {
+    furi_check(furi_hal_nfc_iso15693_listener);
+    furi_check(start);
+    furi_check(end);
+
+    iso15693_parser_get_frame_time(furi_hal_nfc_iso15693_listener->parser, start, end);
 }
 
 FuriHalNfcError furi_hal_nfc_iso15693_detect_mode(void) {

@@ -129,6 +129,23 @@ void onewire_host_set_timings_default(OneWireHost* host);
 
 void onewire_host_set_timings_tm01x(OneWireHost* host);
 
+/**
+ * Use a 40 us write-0 low time instead of 64 us. Some parasite-powered blanks brown out
+ * during the standard one, since the bus is their only supply and it is held low.
+ * Out of spec: some slaves may read a 40 us low as a 1. Reads and resets are unchanged.
+ * @param [in] host pointer to OneWireHost instance
+ */
+void onewire_host_set_timings_short_write_0(OneWireHost* host);
+
+/**
+ * Busy-wait, with the bus already released, for a slave to pull it low, e.g. the presence
+ * pulse of a slave that reset on its own.
+ * @param [in] host pointer to OneWireHost instance
+ * @param [in] timeout_us how long to wait, in microseconds
+ * @return true once the bus reads low twice 30 us apart, false if it stayed high until the timeout
+ */
+bool onewire_host_wait_for_low(OneWireHost* host, uint32_t timeout_us);
+
 #ifdef __cplusplus
 }
 #endif

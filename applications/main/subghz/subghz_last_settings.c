@@ -13,18 +13,13 @@
 #define SUBGHZ_LAST_SETTING_FIELD_FREQUENCY_ANALYZER_TRIGGER        "FATrigger"
 #define SUBGHZ_LAST_SETTING_FIELD_PROTOCOL_FILE_NAMES               "ProtocolNames"
 #define SUBGHZ_LAST_SETTING_FIELD_HOPPING_ENABLE                    "Hopping"
-#define SUBGHZ_LAST_SETTING_FIELD_IGNORE_FILTER                     "IgnoreFilter"
+#define SUBGHZ_LAST_SETTING_FIELD_IGNORE_LIST                       "IgnoreList"
 #define SUBGHZ_LAST_SETTING_FIELD_FILTER                            "Filter"
 #define SUBGHZ_LAST_SETTING_FIELD_RSSI_THRESHOLD                    "RSSI"
 #define SUBGHZ_LAST_SETTING_FIELD_DELETE_OLD                        "DelOldSignals"
 #define SUBGHZ_LAST_SETTING_FIELD_HOPPING_THRESHOLD                 "HoppingThreshold"
 #define SUBGHZ_LAST_SETTING_FIELD_LED_AND_POWER_AMP                 "LedAndPowerAmp"
 #define SUBGHZ_LAST_SETTING_FIELD_TX_POWER                          "TXPower"
-
-// Flags the receiver config can ignore; extend when adding a new "Ignore ..." option
-#define SUBGHZ_LAST_SETTING_IGNORE_FILTER_MASK                                               \
-    (SubGhzProtocolFlag_ReversRB2 | SubGhzProtocolFlag_Alarms | SubGhzProtocolFlag_Sensors | \
-     SubGhzProtocolFlag_Princeton | SubGhzProtocolFlag_NiceFlorS)
 
 SubGhzLastSettings* subghz_last_settings_alloc(void) {
     SubGhzLastSettings* instance = malloc(sizeof(SubGhzLastSettings));
@@ -52,6 +47,7 @@ void subghz_last_settings_load(SubGhzLastSettings* instance, size_t preset_count
     instance->hopping_threshold = -90.0f;
     instance->leds_and_amp = true;
     instance->protocol_file_names = true;
+    instance->ignore_list_on = false;
 
     Storage* storage = furi_record_open(RECORD_STORAGE);
     FlipperFormat* fff_data_file = flipper_format_file_alloc(storage);
@@ -104,16 +100,13 @@ void subghz_last_settings_load(SubGhzLastSettings* instance, size_t preset_count
                    1)) {
                 flipper_format_rewind(fff_data_file);
             }
-            if(!flipper_format_read_uint32(
+            if(!flipper_format_read_bool(
                    fff_data_file,
-                   SUBGHZ_LAST_SETTING_FIELD_IGNORE_FILTER,
-                   &instance->ignore_filter,
+                   SUBGHZ_LAST_SETTING_FIELD_IGNORE_LIST,
+                   &instance->ignore_list_on,
                    1)) {
                 flipper_format_rewind(fff_data_file);
             }
-            // A file from another firmware may use these bits differently; stray ones
-            // (e.g. Decodable, 315, 433) would hide whole groups of protocols in Read
-            instance->ignore_filter &= SUBGHZ_LAST_SETTING_IGNORE_FILTER_MASK;
             if(!flipper_format_read_uint32(
                    fff_data_file, SUBGHZ_LAST_SETTING_FIELD_FILTER, &instance->filter, 1)) {
                 flipper_format_rewind(fff_data_file);
@@ -222,8 +215,8 @@ bool subghz_last_settings_save(SubGhzLastSettings* instance) {
                file, SUBGHZ_LAST_SETTING_FIELD_HOPPING_ENABLE, &instance->enable_hopping, 1)) {
             break;
         }
-        if(!flipper_format_write_uint32(
-               file, SUBGHZ_LAST_SETTING_FIELD_IGNORE_FILTER, &instance->ignore_filter, 1)) {
+        if(!flipper_format_write_bool(
+               file, SUBGHZ_LAST_SETTING_FIELD_IGNORE_LIST, &instance->ignore_list_on, 1)) {
             break;
         }
         if(!flipper_format_write_uint32(
@@ -257,11 +250,12 @@ bool subghz_last_settings_save(SubGhzLastSettings* instance) {
         saved = true;
     } while(0);
 
+    // The last bytes reach the card only here
+    if(!flipper_format_file_close(file)) saved = false;
     if(!saved) {
         FURI_LOG_E(TAG, "Error save file %s", SUBGHZ_LAST_SETTINGS_PATH);
     }
 
-    flipper_format_file_close(file);
     flipper_format_free(file);
     furi_record_close(RECORD_STORAGE);
 

@@ -6,6 +6,8 @@
 #include <lib/subghz/subghz_keystore.h>
 #include <lib/subghz/subghz_keystore_i.h>
 #include <lib/subghz/subghz_file_encoder_worker.h>
+#include <lib/subghz/subghz_ignore_list_i.h>
+#include <lib/subghz/blocks/custom_btn.h>
 #include <lib/subghz/blocks/generic_i.h>
 #include <lib/subghz/protocols/protocol_items.h>
 #include <flipper_format/flipper_format_i.h>
@@ -204,6 +206,7 @@ static bool subghz_encoder_test(const char* path) {
         }
     }
     if(transmitter) {
+        subghz_custom_btns_reset();
         SubGhzProtocolStatus status = subghz_transmitter_deserialize(transmitter, fff_data_file);
         if(status != SubGhzProtocolStatusOk) {
             // Leaves is_running false, so the transmitter yields nothing and the round trip
@@ -735,6 +738,12 @@ MU_TEST(subghz_decoder_dooya_test) {
         "Test decoder " SUBGHZ_PROTOCOL_DOOYA_NAME " error\r\n");
 }
 
+MU_TEST(subghz_decoder_aok_test) {
+    mu_assert(
+        subghz_decoder_test(EXT_PATH("unit_tests/subghz/aok_raw.sub"), SUBGHZ_PROTOCOL_AOK_NAME),
+        "Test decoder " SUBGHZ_PROTOCOL_AOK_NAME " error\r\n");
+}
+
 MU_TEST(subghz_decoder_alutech_at_4n_test) {
     mu_assert(
         subghz_decoder_test(
@@ -883,6 +892,30 @@ MU_TEST(subghz_encoder_proteco_test) {
         "Test encoder " SUBGHZ_PROTOCOL_PROTECO_NAME " error\r\n");
 }
 
+MU_TEST(subghz_encoder_proteco_edit_button_test) {
+    const uint32_t bit_count = 24;
+    uint64_t key = 0;
+
+    FlipperFormat* flipper_format = flipper_format_string_alloc();
+    flipper_format_write_uint32(flipper_format, "Bit", &bit_count, 1);
+    subghz_block_generic_insert_or_update_hex_u64(flipper_format, "Key", 0xDF2396);
+
+    SubGhzTransmitter* transmitter =
+        subghz_transmitter_alloc_init(environment_handler, SUBGHZ_PROTOCOL_PROTECO_NAME);
+    subghz_block_generic_global.btn_length_bit = 3;
+    subghz_block_generic_global_button_override_set(2);
+    SubGhzProtocolStatus status = subghz_transmitter_deserialize(transmitter, flipper_format);
+    subghz_transmitter_free(transmitter);
+    subghz_block_generic_global_reset(NULL);
+
+    flipper_format_rewind(flipper_format);
+    subghz_block_generic_read_hex_u64(flipper_format, "Key", &key);
+    flipper_format_free(flipper_format);
+
+    mu_assert(status == SubGhzProtocolStatusOk, "Proteco: edited signal not loaded\r\n");
+    mu_assert(key == 0xDF2394, "Proteco: edited button not in the key\r\n");
+}
+
 MU_TEST(subghz_encoder_came_twee_test) {
     mu_assert(
         subghz_encoder_test(EXT_PATH("unit_tests/subghz/came_twee.sub")),
@@ -1019,6 +1052,12 @@ MU_TEST(subghz_encoder_dooya_test) {
     mu_assert(
         subghz_encoder_test(EXT_PATH("unit_tests/subghz/dooya.sub")),
         "Test encoder " SUBGHZ_PROTOCOL_DOOYA_NAME " error\r\n");
+}
+
+MU_TEST(subghz_encoder_aok_test) {
+    mu_assert(
+        subghz_encoder_test(EXT_PATH("unit_tests/subghz/aok.sub")),
+        "Test encoder " SUBGHZ_PROTOCOL_AOK_NAME " error\r\n");
 }
 
 MU_TEST(subghz_encoder_mastercode_test) {
@@ -1220,6 +1259,229 @@ MU_TEST(subghz_device_begin_internal_test) {
     mu_assert(subghz_devices_begin(device), "Internal radio begin() failed");
 }
 
+static bool subghz_ignore_list_test_has(const SubGhzIgnoreList* list, const char* name) {
+    return subghz_ignore_list_get(
+        list, subghz_protocol_registry_get_by_name(&subghz_protocol_registry, name));
+}
+
+// NULL if the file cannot be written
+static SubGhzIgnoreList* subghz_ignore_list_test_load(const char* text) {
+    const char* path = EXT_PATH(".tmp/unit_tests/ignored_protocols.txt");
+    Storage* storage = furi_record_open(RECORD_STORAGE);
+    File* file = storage_file_alloc(storage);
+    const bool written = storage_file_open(file, path, FSAM_WRITE, FSOM_CREATE_ALWAYS) &&
+                         (storage_file_write(file, text, strlen(text)) == strlen(text));
+    storage_file_free(file);
+    SubGhzIgnoreList* list = written ? subghz_ignore_list_alloc_from(path) : NULL;
+    storage_simply_remove(storage, path);
+    furi_record_close(RECORD_STORAGE);
+    return list;
+}
+
+MU_TEST(subghz_ignore_list_load_test) {
+    SubGhzIgnoreList* list = subghz_ignore_list_test_load(
+        "Princeton\r\n\n  KeeLoq \nA protocol of some newer firmware version\nCAME");
+    mu_check(list);
+    const bool princeton = subghz_ignore_list_test_has(list, "Princeton");
+    const bool keeloq = subghz_ignore_list_test_has(list, "KeeLoq");
+    const bool came = subghz_ignore_list_test_has(list, "CAME");
+    const bool other = subghz_ignore_list_test_has(list, "CAME TWEE");
+    subghz_ignore_list_free(list);
+
+    mu_assert(princeton, "Windows line ending");
+    mu_assert(keeloq, "spaces around the name");
+    mu_assert(came, "last line without a line ending");
+    mu_check(!other);
+}
+
+// Every name has to come back from the file, or "Ignore all" would lose it
+MU_TEST(subghz_ignore_list_all_names_test) {
+    const size_t count = subghz_protocol_registry_count(&subghz_protocol_registry);
+    FuriString* text = furi_string_alloc();
+    for(size_t i = 0; i < count; i++) {
+        furi_string_cat_printf(text, "%s\n", subghz_protocol_registry.items[i]->name);
+    }
+    SubGhzIgnoreList* list = subghz_ignore_list_test_load(furi_string_get_cstr(text));
+    furi_string_free(text);
+    mu_check(list);
+
+    const char* lost = NULL;
+    for(size_t i = 0; i < count; i++) {
+        const SubGhzProtocol* protocol = subghz_protocol_registry.items[i];
+        if(!subghz_ignore_list_get(list, protocol)) lost = protocol->name;
+    }
+    subghz_ignore_list_free(list);
+    mu_assert(lost == NULL, lost);
+}
+
+MU_TEST(subghz_ignore_list_test) {
+    // No such file: the list starts empty, and the user's own is not touched
+    SubGhzIgnoreList* list = subghz_ignore_list_alloc_from(EXT_PATH(".tmp/unit_tests/none.txt"));
+    const size_t count = subghz_protocol_registry_count(&subghz_protocol_registry);
+    mu_check(subghz_ignore_list_is_empty(list));
+
+    // Each one alone, so that none of them marks another
+    for(size_t i = 0; i < count; i++) {
+        subghz_ignore_list_set(list, subghz_protocol_registry.items[i], true);
+        for(size_t j = 0; j < count; j++) {
+            mu_assert_int_eq(
+                i == j, subghz_ignore_list_get(list, subghz_protocol_registry.items[j]));
+        }
+        mu_check(!subghz_ignore_list_is_empty(list));
+        subghz_ignore_list_set(list, subghz_protocol_registry.items[i], false);
+    }
+
+    // What a lookup returns for a name this firmware does not have
+    subghz_ignore_list_set(list, NULL, true);
+    mu_check(!subghz_ignore_list_get(list, NULL));
+    mu_check(subghz_ignore_list_is_empty(list));
+
+    subghz_ignore_list_free(list);
+}
+
+static void subghz_bin_raw_test_callback(SubGhzProtocolDecoderBase* decoder, void* context) {
+    UNUSED(decoder);
+    (*(uint32_t*)context)++;
+}
+
+static SubGhzProtocolDecoderBase* subghz_bin_raw_test_alloc(uint32_t* found) {
+    SubGhzProtocolDecoderBase* decoder =
+        subghz_protocol_registry_get_by_name(
+            &subghz_protocol_registry, SUBGHZ_PROTOCOL_BIN_RAW_NAME)
+            ->decoder->alloc(environment_handler);
+    decoder->callback = subghz_bin_raw_test_callback;
+    decoder->context = found;
+    return decoder;
+}
+
+static void subghz_bin_raw_test_rssi(SubGhzProtocolDecoderBase* decoder, float rssi) {
+    subghz_protocol_decoder_bin_raw_data_input_rssi((SubGhzProtocolDecoderBinRAW*)decoder, rssi);
+}
+
+static void
+    subghz_bin_raw_test_feed(SubGhzProtocolDecoderBase* decoder, uint32_t count, uint32_t low) {
+    for(uint32_t i = 0; i < count; i++) {
+        const bool level = i % 2 == 0;
+        decoder->protocol->decoder->feed(decoder, level, level ? 400 : low);
+    }
+}
+
+// Read resets this decoder when another one names the signal
+MU_TEST(subghz_bin_raw_reset_while_recording_test) {
+    uint32_t found = 0;
+    SubGhzProtocolDecoderBase* decoder = subghz_bin_raw_test_alloc(&found);
+    uint32_t after[3];
+    for(size_t i = 0; i < COUNT_OF(after); i++) {
+        subghz_bin_raw_test_rssi(decoder, -100);
+        subghz_bin_raw_test_rssi(decoder, -40);
+        subghz_bin_raw_test_feed(decoder, 200, 400);
+        if(i == 1) {
+            decoder->protocol->decoder->reset(decoder);
+            // Still on the air: the rest of the signal must not be recorded
+            subghz_bin_raw_test_rssi(decoder, -40);
+            subghz_bin_raw_test_rssi(decoder, -40);
+            subghz_bin_raw_test_feed(decoder, 200, 400);
+        }
+        subghz_bin_raw_test_rssi(decoder, -100);
+        after[i] = found;
+    }
+    decoder->protocol->decoder->free(decoder);
+
+    mu_assert_int_eq(1, after[0]);
+    mu_assert_int_eq(1, after[1]);
+    mu_assert_int_eq(2, after[2]);
+}
+
+MU_TEST(subghz_bin_raw_uneven_gaps_test) {
+    uint32_t found = 0;
+    SubGhzProtocolDecoderBase* decoder = subghz_bin_raw_test_alloc(&found);
+
+    // Only the first gap is close to their running average, so nothing is before the last one
+    subghz_bin_raw_test_rssi(decoder, -100);
+    subghz_bin_raw_test_rssi(decoder, -40);
+    for(uint32_t i = 0; i < 200; i++) {
+        const bool level = i % 2 == 0;
+        uint32_t duration = level ? 400 : 1200;
+        if(i == 0) duration = 10000;
+        if(i == 40 || i == 80) duration = 12400;
+        decoder->protocol->decoder->feed(decoder, level, duration);
+    }
+    subghz_bin_raw_test_rssi(decoder, -100);
+    const uint32_t nothing_before_gap = found;
+
+    // 20% of these gaps does not fit in 16 bits
+    subghz_bin_raw_test_rssi(decoder, -40);
+    for(uint32_t i = 0; i < 200; i++) {
+        const bool level = i % 2 == 0;
+        uint32_t duration = level ? 400 : 1200;
+        if(i % 32 == 31) duration = i == 31 ? 330000 : 360000;
+        decoder->protocol->decoder->feed(decoder, level, duration);
+    }
+    subghz_bin_raw_test_rssi(decoder, -100);
+    decoder->protocol->decoder->free(decoder);
+
+    mu_assert_int_eq(0, nothing_before_gap);
+    mu_assert_int_eq(1, found);
+}
+
+static int32_t subghz_bin_raw_test_reset_thread(void* context) {
+    SubGhzProtocolDecoderBase* decoder = context;
+    // Into the analysis of a full buffer, estimated to take 4 ms or more
+    furi_delay_tick(2);
+    decoder->protocol->decoder->reset(decoder);
+    return 0;
+}
+
+// Frames with a gap after them. The durations before them, each used once, fill the classes of the
+// analysis: sorting then takes so long that the reset lands before the search for the last gap
+static void subghz_bin_raw_test_feed_gaps(SubGhzProtocolDecoderBase* decoder, uint32_t count) {
+    const uint32_t longest = 17;
+    uint32_t gap = 3000;
+    for(uint32_t i = 0; i < count; i++) {
+        const bool level = i % 2 == 0;
+        uint32_t duration = level ? 400 : 1200;
+        if(i < longest) {
+            duration = gap;
+            gap = gap * 13 / 10;
+        } else if((i - longest) % 50 == 48) {
+            duration = gap;
+        }
+        decoder->protocol->decoder->feed(decoder, level, duration);
+    }
+}
+
+// The analysis runs on the thread of the app, and the radio thread can reset the decoder meanwhile
+MU_TEST(subghz_bin_raw_reset_while_analysing_test) {
+    uint32_t found = 0;
+    SubGhzProtocolDecoderBase* decoder = subghz_bin_raw_test_alloc(&found);
+    FuriThread* thread =
+        furi_thread_alloc_ex("BinRawReset", 1024, subghz_bin_raw_test_reset_thread, decoder);
+    furi_thread_set_priority(thread, FuriThreadPriorityHighest);
+    static const uint32_t expected[] = {1, 1, 2, 2};
+    size_t i = 0;
+    for(; i < COUNT_OF(expected); i++) {
+        const bool gaps = i >= 2;
+        const bool reset = i % 2 == 1;
+        subghz_bin_raw_test_rssi(decoder, -100);
+        subghz_bin_raw_test_rssi(decoder, -40);
+        if(gaps) {
+            subghz_bin_raw_test_feed_gaps(decoder, 2048);
+        } else {
+            subghz_bin_raw_test_feed(decoder, 2048, 1200);
+        }
+        if(reset) furi_thread_start(thread);
+        subghz_bin_raw_test_rssi(decoder, -100);
+        if(reset) furi_thread_join(thread);
+        // The reset did not cancel the entry. Stop here: a round with gaps could then read outside
+        // the buffer and reboot
+        if(found != expected[i]) break;
+    }
+    furi_thread_free(thread);
+    decoder->protocol->decoder->free(decoder);
+
+    mu_assert_int_eq(COUNT_OF(expected), i);
+}
+
 MU_TEST_SUITE(subghz) {
     subghz_test_init();
     MU_RUN_TEST(subghz_device_registry_test);
@@ -1267,6 +1529,7 @@ MU_TEST_SUITE(subghz) {
     MU_RUN_TEST(subghz_decoder_smc5326_test);
     MU_RUN_TEST(subghz_decoder_holtek_ht12x_test);
     MU_RUN_TEST(subghz_decoder_dooya_test);
+    MU_RUN_TEST(subghz_decoder_aok_test);
     MU_RUN_TEST(subghz_decoder_alutech_at_4n_test);
     MU_RUN_TEST(subghz_decoder_nice_one_test);
     MU_RUN_TEST(subghz_decoder_kinggates_stylo4k_test);
@@ -1288,6 +1551,7 @@ MU_TEST_SUITE(subghz) {
     MU_RUN_TEST(subghz_encoder_princeton_test);
     MU_RUN_TEST(subghz_encoder_came_test);
     MU_RUN_TEST(subghz_encoder_proteco_test);
+    MU_RUN_TEST(subghz_encoder_proteco_edit_button_test);
     MU_RUN_TEST(subghz_encoder_came_twee_test);
     MU_RUN_TEST(subghz_encoder_gate_tx_test);
     MU_RUN_TEST(subghz_encoder_nice_flo_test);
@@ -1311,6 +1575,7 @@ MU_TEST_SUITE(subghz) {
     MU_RUN_TEST(subghz_encoder_smc5326_test);
     MU_RUN_TEST(subghz_encoder_holtek_ht12x_test);
     MU_RUN_TEST(subghz_encoder_dooya_test);
+    MU_RUN_TEST(subghz_encoder_aok_test);
     MU_RUN_TEST(subghz_encoder_mastercode_test);
     MU_RUN_TEST(subghz_encoder_dickert_test);
     MU_RUN_TEST(subghz_encoder_feron_test);
@@ -1325,6 +1590,12 @@ MU_TEST_SUITE(subghz) {
 
     MU_RUN_TEST(subghz_keeloq_manufacture_name_lifetime_test);
     MU_RUN_TEST(subghz_random_test);
+    MU_RUN_TEST(subghz_ignore_list_test);
+    MU_RUN_TEST(subghz_ignore_list_load_test);
+    MU_RUN_TEST(subghz_ignore_list_all_names_test);
+    MU_RUN_TEST(subghz_bin_raw_uneven_gaps_test);
+    MU_RUN_TEST(subghz_bin_raw_reset_while_recording_test);
+    MU_RUN_TEST(subghz_bin_raw_reset_while_analysing_test);
     subghz_test_deinit();
 }
 

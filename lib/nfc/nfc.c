@@ -10,11 +10,9 @@
 
 #define NFC_MAX_BUFFER_SIZE (256)
 
-// How far ISO14443A tag frames land from the reader frames around them, in 64 MHz cycles,
-// measured against a Proxmark3 reader's own trace: 324 fc early after a FIFO TX (TXE IRQ),
-// 390 fc late after a transparent TX, which returns only once the bus is back to SPI
-#define NFC_TRACE_FIFO_TX_LAG         (1529U)
-#define NFC_TRACE_TRANSPARENT_TX_LEAD (1841U)
+// The TX end stamp puts ISO14443A tag frames 324 fc early against the reader frames around them,
+// in 64 MHz cycles. Measured against a Proxmark3 reader's own trace
+#define NFC_TRACE_TX_LAG (1529U)
 
 // UID as the chip sends it (4 or 7 bytes), ATQA and SAK
 #define NFC_TRACE_COL_RES_MAX (10U)
@@ -24,8 +22,8 @@
 #define NFC_TRACE_SHORT_FRAME_MIN_CYCLES (40U * 64U)
 #define NFC_TRACE_SHORT_FRAME_MAX_CYCLES (66U * 64U)
 
-// Known 7-bit frames, for when the timing is lost (REQA's RXS and end share one IRQ edge 3 times
-// in 4): REQA, WUPA and the magic-card wake-ups
+// Known 7-bit frames, for when the timing is lost (REQA's RXS and end can share one IRQ edge):
+// REQA, WUPA and the magic-card wake-ups
 #define NFC_TRACE_REQA        (0x26U)
 #define NFC_TRACE_WUPA        (0x52U)
 #define NFC_TRACE_MAGIC_WUPC1 (0x40U)
@@ -127,14 +125,13 @@ static void nfc_trace(
     instance->trace_callback(&event, instance->trace_context);
 }
 
-// End of a transmission: the TXE IRQ if it came during the call (the ISO14443-3A HAL waits
-// for it), else now
+// End of a transmission: the TXE IRQ or the HAL's own stamp if it came during the call, else now
 static uint32_t nfc_trace_tx_end(const Nfc* instance, uint32_t start) {
     const uint32_t now = DWT->CYCCNT;
     if(nfc_trace_irq_timed(instance)) {
         const uint32_t irq = furi_hal_nfc_get_irq_timestamp();
         if(irq - start <= now - start) {
-            return irq + (instance->tech == NfcTechIso14443a ? NFC_TRACE_FIFO_TX_LAG : 0);
+            return irq + (instance->tech == NfcTechIso14443a ? NFC_TRACE_TX_LAG : 0);
         }
     }
     return now;
@@ -164,18 +161,24 @@ static void nfc_trace_flush_rx(Nfc* instance) {
         instance->trace_rx_end);
 }
 
-static void
-    nfc_trace_tx(Nfc* instance, const BitBuffer* frame, bool parity, uint32_t start, uint32_t end) {
+static void nfc_trace_tx(Nfc* instance, const BitBuffer* frame, bool parity, uint32_t start) {
+    const uint32_t end = nfc_trace_tx_end(instance, start);
     nfc_trace_flush_rx(instance);
     nfc_trace(instance, NfcTraceEventTypeTx, frame, parity, start, end);
 }
 
 // Sets trace_rx_start and trace_rx_end. RXS and the end shared one IRQ edge, stamped at RXS: the
-// end can only be now. Returns whether start and end come from separate IRQ edges
+// end can only be now. Returns whether both were measured
 static bool nfc_trace_rx_span(Nfc* instance, FuriHalNfcEvent event) {
+    if(instance->tech == NfcTechIso15693) {
+        furi_hal_nfc_iso15693_listener_get_rx_time(
+            &instance->trace_rx_start, &instance->trace_rx_end);
+        return true;
+    }
+
     const bool shared_edge = event & FuriHalNfcEventRxStart;
     instance->trace_rx_end = shared_edge ? DWT->CYCCNT : nfc_trace_time(instance);
-    // ISO15693 reports no RX start
+    // Texkom reports no RX start
     if(!instance->trace_rx_started) instance->trace_rx_start = instance->trace_rx_end;
     const bool timed = instance->trace_rx_started && !shared_edge;
     instance->trace_rx_started = false;
@@ -569,7 +572,8 @@ NfcError nfc_listener_tx(Nfc* instance, const BitBuffer* tx_buffer) {
 
     NfcError ret = NfcErrorNone;
 
-    while(furi_hal_nfc_timer_block_tx_is_running()) {
+    // The ISO15693 HAL waits itself, it encodes the reply meanwhile
+    while(instance->tech != NfcTechIso15693 && furi_hal_nfc_timer_block_tx_is_running()) {
     }
 
     const uint32_t start = DWT->CYCCNT;
@@ -579,7 +583,7 @@ NfcError nfc_listener_tx(Nfc* instance, const BitBuffer* tx_buffer) {
         FURI_LOG_D(TAG, "Failed in listener TX");
         ret = nfc_process_hal_error(error);
     } else if(instance->trace_callback) {
-        nfc_trace_tx(instance, tx_buffer, false, start, nfc_trace_tx_end(instance, start));
+        nfc_trace_tx(instance, tx_buffer, false, start);
     }
 
     return ret;
@@ -898,13 +902,11 @@ NfcError nfc_iso14443a_listener_tx_custom_parity(Nfc* instance, const BitBuffer*
     const uint8_t* tx_parity = bit_buffer_get_parity(tx_buffer);
     size_t tx_bits = bit_buffer_get_size(tx_buffer);
 
-    // Sent synchronously in transparent mode, with no TXE IRQ to timestamp
     const uint32_t start = DWT->CYCCNT;
     error = furi_hal_nfc_iso14443a_listener_tx_custom_parity(tx_data, tx_parity, tx_bits);
-    const uint32_t end = DWT->CYCCNT - NFC_TRACE_TRANSPARENT_TX_LEAD;
     ret = nfc_process_hal_error(error);
     if(ret == NfcErrorNone && instance->trace_callback) {
-        nfc_trace_tx(instance, tx_buffer, true, start, end);
+        nfc_trace_tx(instance, tx_buffer, true, start);
     }
 
     return ret;

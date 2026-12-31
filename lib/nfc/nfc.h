@@ -247,7 +247,7 @@ typedef enum {
  */
 typedef enum {
     NfcTraceFlagNone = 0,
-    /** ISO14443-3A listener: keep the reader's parity bits. Experimental, may become a no-op. */
+    /** ISO14443-3A listener: keep the reader's parity bits. Drops frames over 227 bytes. */
     NfcTraceFlagIso14443aRawRxParity = (1U << 0),
 } NfcTraceFlag;
 
@@ -255,8 +255,8 @@ typedef enum {
  * @brief Frame trace event.
  *
  * Timestamps are DWT cycle counter values (64 MHz, wrapping every 67 s, stopped in deep sleep),
- * taken from the chip IRQ where it marks the edge, else read in the worker. Where the hardware
- * does not time one edge of a frame, start == end.
+ * taken from the chip IRQ or the ISO15693 decoder where it marks the edge, else read in the
+ * worker. Where the hardware does not time one edge of a frame, start == end.
  */
 typedef struct {
     NfcTraceEventType type; /**< Type of the event. */

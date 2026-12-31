@@ -26,12 +26,14 @@ typedef enum {
     Iso15693_3ListenerStateReady,
     Iso15693_3ListenerStateSelected,
     Iso15693_3ListenerStateQuiet,
+    Iso15693_3ListenerStateSilent, // No replies until the field goes off
 } Iso15693_3ListenerState;
 
 typedef struct {
     bool selected;
     bool addressed;
     bool wait_for_eof;
+    uint8_t eofs_to_skip;
 } Iso15693_3ListenerSessionState;
 
 typedef Iso15693_3Error (*Iso15693_3ExtensionHandler)(void* context, va_list args);

@@ -35,7 +35,8 @@ const iButtonProtocolDallasBase ibutton_protocol_ds1990 = {
     .write_targets = IBUTTON_WRITE_TARGET_BIT(iButtonWriteTargetRW1990_1) |
                      IBUTTON_WRITE_TARGET_BIT(iButtonWriteTargetRW1990_2) |
                      IBUTTON_WRITE_TARGET_BIT(iButtonWriteTargetTM2004) |
-                     IBUTTON_WRITE_TARGET_BIT(iButtonWriteTargetTM01x),
+                     IBUTTON_WRITE_TARGET_BIT(iButtonWriteTargetTM01x) |
+                     IBUTTON_WRITE_TARGET_BIT(iButtonWriteTargetArcticBear),
     .data_size = sizeof(DS1990ProtocolData),
     .manufacturer = DALLAS_COMMON_MANUFACTURER_NAME,
     .name = DS1990_FAMILY_NAME,
@@ -56,7 +57,7 @@ const iButtonProtocolDallasBase ibutton_protocol_ds1990 = {
 
 bool dallas_ds1990_read(OneWireHost* host, iButtonProtocolData* protocol_data) {
     DS1990ProtocolData* data = protocol_data;
-    return onewire_host_reset(host) && dallas_common_read_rom(host, &data->rom_data);
+    return dallas_common_reset_and_read_rom(host, &data->rom_data);
 }
 
 static bool dallas_ds1990_reset_callback(bool is_short, void* context) {

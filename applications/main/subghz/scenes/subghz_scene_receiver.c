@@ -2,8 +2,6 @@
 #include <dolphin/dolphin.h>
 #include <lib/subghz/protocols/bin_raw.h>
 
-#define TAG "SubGhzSceneReceiver"
-
 const NotificationSequence subghz_sequence_rx = {
     &message_green_255,
 
@@ -125,8 +123,8 @@ static uint16_t subghz_scene_receiver_delete_old_signals(SubGhz* subghz, uint8_t
     size_t widest = 0;
     while((subghz_history_get_last_index(subghz->history) > 0) &&
           subghz_history_is_full(subghz->history, type)) {
-        // The signal that is open in Info is the one Send and Save act on, so it is never
-        // the one that goes. When it has become the oldest, the one after it goes instead
+        // The signal that is open is the one Send, Save and the ignore list act on, so it is
+        // never the one that goes. When it has become the oldest, the one after it goes instead
         const bool open_is_oldest = subghz->history_item_open && (subghz->idx_menu_chosen == 0);
         const uint16_t drop = open_is_oldest ? 1 : 0;
         if(drop >= subghz_history_get_last_index(subghz->history)) break;
@@ -153,7 +151,7 @@ static uint16_t subghz_scene_receiver_delete_old_signals(SubGhz* subghz, uint8_t
         subghz_scene_receiver_update_statusbar(subghz);
         // With the list on screen the index is only the cursor's, kept for the next dialog.
         // With a signal open it is that signal's, and the cursor cannot say where it went:
-        // off screen, the cursor still jumps to every new signal that lands under it
+        // the cursor jumps to a new signal that lands under it, and off screen the menu is empty
         if(!subghz->history_item_open) {
             subghz->idx_menu_chosen = subghz_view_receiver_get_idx_menu(subghz->subghz_receiver);
         }
@@ -169,15 +167,14 @@ static void subghz_scene_add_to_history_callback(
     SubGhz* subghz = context;
 
     // The check can be moved to /lib/subghz/receiver.c, but may result in false positives
-    if((decoder_base->protocol->flag & subghz->ignore_filter) == 0) {
+    if(!subghz->last_settings->ignore_list_on ||
+       !subghz_ignore_list_get(subghz->ignore_list, decoder_base->protocol)) {
         // A decoded signal gets here on the radio worker thread (a BinRAW one from this
         // scene's tick), while the app's own thread reads the same list for Info, deletes
         // from it on Hold Right and rebuilds the view from it
         furi_mutex_acquire(subghz->history_mutex, FuriWaitForever);
 
         SubGhzHistory* history = subghz->history;
-        FuriString* item_name = furi_string_alloc();
-        FuriString* item_time = furi_string_alloc();
         uint16_t idx = subghz_history_get_item(history);
 
         const bool ring = subghz->last_settings->delete_old_signals;
@@ -198,18 +195,22 @@ static void subghz_scene_add_to_history_callback(
         }
         if(subghz_history_add_to_history(
                history, decoder_base, &preset, subghz_txrx_get_air_time_ms(subghz->txrx))) {
-            furi_string_reset(item_name);
-            furi_string_reset(item_time);
-
             subghz->state_notifications = SubGhzNotificationStateRxDone;
 
-            subghz_history_get_text_item_menu(history, item_name, idx);
-            subghz_history_get_time_item_menu(history, item_time, idx);
-            subghz_view_receiver_add_item_to_menu(
-                subghz->subghz_receiver,
-                furi_string_get_cstr(item_name),
-                furi_string_get_cstr(item_time),
-                subghz_history_get_type_protocol(history, idx));
+            // With another screen open the menu is empty, on_enter lists this one with the others
+            if(subghz_history_is_listed(history)) {
+                FuriString* item_name = furi_string_alloc();
+                FuriString* item_time = furi_string_alloc();
+                subghz_history_get_text_item_menu(history, item_name, idx);
+                subghz_history_get_time_item_menu(history, item_time, idx);
+                subghz_view_receiver_add_item_to_menu(
+                    subghz->subghz_receiver,
+                    furi_string_get_cstr(item_name),
+                    furi_string_get_cstr(item_time),
+                    subghz_history_get_type_protocol(history, idx));
+                furi_string_free(item_name);
+                furi_string_free(item_time);
+            }
 
             subghz_scene_receiver_update_statusbar(subghz);
             if(subghz_history_get_text_space_left(
@@ -229,12 +230,15 @@ static void subghz_scene_add_to_history_callback(
             notification_message(subghz->notifications, &sequence_error);
         }
         subghz_receiver_reset(receiver);
-        furi_string_free(item_name);
-        furi_string_free(item_time);
 
         furi_mutex_release(subghz->history_mutex);
     } else {
-        FURI_LOG_D(TAG, "%s protocol ignored", decoder_base->protocol->name);
+        // Bin RAW is recording the same signal and would list it. Only that decoder is reset, the
+        // others may be halfway through a signal that is not ignored
+        subghz_protocol_decoder_bin_raw_reset(
+            subghz_receiver_search_decoder_base_by_name(receiver, SUBGHZ_PROTOCOL_BIN_RAW_NAME));
+        // Otherwise a forgotten entry looks like broken reception
+        subghz_view_receiver_show_ignored(subghz->subghz_receiver, decoder_base->protocol->name);
     }
 }
 
@@ -254,10 +258,8 @@ void subghz_scene_receiver_on_enter(void* context) {
 
         subghz->filter = subghz->last_settings->filter;
         subghz_txrx_receiver_set_filter(subghz->txrx, subghz->filter);
-        subghz->ignore_filter = subghz->last_settings->ignore_filter;
         subghz->tx_power = subghz->last_settings->tx_power;
 
-        subghz_history_reset(history);
         subghz_rx_key_state_set(subghz, SubGhzRxKeyStateStart);
         subghz->idx_menu_chosen = 0;
     } else {
@@ -281,12 +283,13 @@ void subghz_scene_receiver_on_enter(void* context) {
 
     subghz_view_receiver_set_mode(subghz->subghz_receiver, SubGhzViewReceiverModeLive);
 
-    // Load history to receiver. RX is still running when this scene is returned to from
+    // Load history to receiver. RX can still be running when this scene is returned to from
     // Info or Config, and the receive callback adds to both lists: a signal landing while
     // they are being matched up here would be listed twice, and every entry after it would
     // open the wrong signal
     furi_mutex_acquire(subghz->history_mutex, FuriWaitForever);
-    subghz_view_receiver_exit(subghz->subghz_receiver);
+    subghz_view_receiver_reset(subghz->subghz_receiver);
+    subghz_history_set_listed(history, true);
     for(uint16_t i = 0; i < subghz_history_get_item(history); i++) {
         furi_string_reset(item_name);
         furi_string_reset(item_time);
@@ -311,15 +314,33 @@ void subghz_scene_receiver_on_enter(void* context) {
         subghz->subghz_receiver, subghz_scene_receiver_callback, subghz);
     subghz_txrx_set_rx_callback(subghz->txrx, subghz_scene_add_to_history_callback, subghz);
 
-    if(!subghz->history_full) {
-        subghz->state_notifications = SubGhzNotificationStateRx;
-    }
-
     // Check if hopping was enabled
     if(subghz->last_settings->enable_hopping) {
         subghz_txrx_hopper_set_state(subghz->txrx, SubGhzHopperStateRunning);
     } else {
         subghz_txrx_hopper_set_state(subghz->txrx, SubGhzHopperStateOFF);
+    }
+
+    // Config can leave RX running, and its thread writes to the BinRAW buffer
+    subghz_txrx_stop(subghz->txrx);
+    // The status bar below puts it back to idle if the history is full
+    subghz->state_notifications = SubGhzNotificationStateRx;
+
+    //to use a universal decoder, we are looking for a link to it
+    furi_check(
+        subghz_txrx_load_decoder_by_name_protocol(subghz->txrx, SUBGHZ_PROTOCOL_BIN_RAW_NAME));
+    SubGhzProtocolDecoderBinRAW* bin_raw =
+        (SubGhzProtocolDecoderBinRAW*)subghz_txrx_get_decoder(subghz->txrx);
+    if(READ_BIT(subghz->filter, SubGhzProtocolFlag_BinRAW)) {
+        // Now, before new signals fill the heap
+        if(!subghz_protocol_decoder_bin_raw_take_capture(bin_raw)) {
+            // Without a note: RX turns Sound off when it finds the speaker busy
+            notification_message(subghz->notifications, &sequence_blink_red_100);
+            notification_message(subghz->notifications, &sequence_double_vibro);
+        }
+    } else if(!subghz->last_settings->delete_old_signals) {
+        // With that setting on the heap stays full, and the buffer could not be taken again
+        subghz_protocol_decoder_bin_raw_free_capture(bin_raw);
     }
 
     subghz_txrx_rx_start(subghz->txrx);
@@ -328,10 +349,6 @@ void subghz_scene_receiver_on_enter(void* context) {
     //restarted from scratch above - drop whatever the decoders were in the middle of
     //when RX went down
     subghz_receiver_reset(subghz_txrx_get_receiver(subghz->txrx));
-
-    //to use a universal decoder, we are looking for a link to it
-    furi_check(
-        subghz_txrx_load_decoder_by_name_protocol(subghz->txrx, SUBGHZ_PROTOCOL_BIN_RAW_NAME));
 
     // RX is running again by now, and the bar is worked out from the history
     furi_mutex_acquire(subghz->history_mutex, FuriWaitForever);
@@ -343,6 +360,30 @@ void subghz_scene_receiver_on_enter(void* context) {
     view_dispatcher_switch_to_view(subghz->view_dispatcher, SubGhzViewIdReceiver);
 }
 
+static void subghz_scene_receiver_delete_held(SubGhz* subghz) {
+    uint16_t idx;
+    furi_mutex_acquire(subghz->history_mutex, FuriWaitForever);
+    if(subghz_view_receiver_take_held(subghz->subghz_receiver, &idx)) {
+        // Only lift the idle a full history left behind: a signal that landed since the last
+        // tick is still in RxDone, waiting for its beep
+        if(subghz->state_notifications == SubGhzNotificationStateIDLE) {
+            subghz->state_notifications = SubGhzNotificationStateRx;
+        }
+        subghz_view_receiver_disable_draw_callback(subghz->subghz_receiver);
+
+        subghz_history_delete_item(subghz->history, idx);
+        subghz_view_receiver_delete_item(subghz->subghz_receiver, idx);
+        subghz_view_receiver_enable_draw_callback(subghz->subghz_receiver);
+
+        subghz_scene_receiver_update_statusbar(subghz);
+        subghz->idx_menu_chosen = subghz_view_receiver_get_idx_menu(subghz->subghz_receiver);
+        if(subghz_history_get_last_index(subghz->history) == 0) {
+            subghz_rx_key_state_set(subghz, SubGhzRxKeyStateStart);
+        }
+    }
+    furi_mutex_release(subghz->history_mutex);
+}
+
 bool subghz_scene_receiver_on_event(void* context, SceneManagerEvent event) {
     SubGhz* subghz = context;
     bool consumed = false;
@@ -350,9 +391,12 @@ bool subghz_scene_receiver_on_event(void* context, SceneManagerEvent event) {
         furi_mutex_acquire(subghz->history_mutex, FuriWaitForever);
         // Save cursor position before going to any other dialog
         subghz->idx_menu_chosen = subghz_view_receiver_get_idx_menu(subghz->subghz_receiver);
-        if(event.event == SubGhzCustomEventViewReceiverOK) {
-            // Opened from this moment, not from when Info is entered: a signal landing in
-            // between moves the cursor off the last entry, and the index would follow it.
+        if(event.event == SubGhzCustomEventViewReceiverOK ||
+           event.event == SubGhzCustomEventViewReceiverConfig ||
+           event.event == SubGhzCustomEventViewReceiverIgnore) {
+            // Config is here because it opens the ignore list at this signal.
+            // The signal counts as open from now on, not from when the next scene is entered: one
+            // landing in between moves the cursor off the last entry, and the index would follow.
             // Not opened at all if making room has just emptied the list
             subghz->history_item_open =
                 (subghz->idx_menu_chosen < subghz_history_get_item(subghz->history));
@@ -386,34 +430,12 @@ bool subghz_scene_receiver_on_event(void* context, SceneManagerEvent event) {
             }
             consumed = true;
             break;
-        case SubGhzCustomEventViewReceiverDeleteItem:
-            subghz->state_notifications = SubGhzNotificationStateRx;
-
-            furi_mutex_acquire(subghz->history_mutex, FuriWaitForever);
-            // Read again now the lock is held, and used for both lists: a signal that landed
-            // since the read above may have moved the cursor, and the history and the view
-            // have to lose the same entry
-            subghz->idx_menu_chosen = subghz_view_receiver_get_idx_menu(subghz->subghz_receiver);
-
-            subghz_view_receiver_disable_draw_callback(subghz->subghz_receiver);
-
-            subghz_history_delete_item(subghz->history, subghz->idx_menu_chosen);
-            subghz_view_receiver_delete_item(subghz->subghz_receiver, subghz->idx_menu_chosen);
-            subghz_view_receiver_enable_draw_callback(subghz->subghz_receiver);
-
-            subghz_scene_receiver_update_statusbar(subghz);
-            subghz->idx_menu_chosen = subghz_view_receiver_get_idx_menu(subghz->subghz_receiver);
-            if(subghz_history_get_last_index(subghz->history) == 0) {
-                subghz_rx_key_state_set(subghz, SubGhzRxKeyStateStart);
-            }
-            furi_mutex_release(subghz->history_mutex);
+        case SubGhzCustomEventViewReceiverConfig:
+            scene_manager_next_scene(subghz->scene_manager, SubGhzSceneReceiverConfig);
             consumed = true;
             break;
-        case SubGhzCustomEventViewReceiverConfig:
-            // Actually signals are received but SubGhzNotificationStateRx is not working inside Config Scene
-            scene_manager_set_scene_state(
-                subghz->scene_manager, SubGhzViewIdReceiver, SubGhzCustomEventManagerSet);
-            scene_manager_next_scene(subghz->scene_manager, SubGhzSceneReceiverConfig);
+        case SubGhzCustomEventViewReceiverIgnore:
+            scene_manager_next_scene(subghz->scene_manager, SubGhzSceneIgnoreList);
             consumed = true;
             break;
         case SubGhzCustomEventViewReceiverOffDisplay:
@@ -446,7 +468,8 @@ bool subghz_scene_receiver_on_event(void* context, SceneManagerEvent event) {
             subghz->threshold_rssi, subghz_txrx_radio_device_get_rssi(subghz->txrx));
 
         subghz_receiver_rssi(subghz->subghz_receiver, ret_rssi.rssi);
-        // Feeding it is what makes it take its 10k of capture buffers
+        subghz_scene_receiver_delete_held(subghz);
+        // Fed with BinRAW off, it would take the capture buffers
         if(READ_BIT(subghz->filter, SubGhzProtocolFlag_BinRAW)) {
             subghz_protocol_decoder_bin_raw_data_input_rssi(
                 (SubGhzProtocolDecoderBinRAW*)subghz_txrx_get_decoder(subghz->txrx),

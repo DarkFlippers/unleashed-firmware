@@ -20,8 +20,11 @@ extern "C" {
 
 /** @brief Common frame delay time compensation for pollers. */
 #define FURI_HAL_NFC_POLLER_FDT_COMP_FC (-500)
-/** @brief Common frame wait time compensation for pollers. */
-#define FURI_HAL_NFC_POLLER_FWT_COMP_FC (FURI_HAL_NFC_POLLER_FDT_COMP_FC)
+/** @brief Common frame wait time compensation for pollers.
+ *
+ * The timer starts after the TXE IRQ is read, so a faster read shortens the wait for the card.
+ */
+#define FURI_HAL_NFC_POLLER_FWT_COMP_FC (-676)
 
 /**
  * @brief Enumeration containing bitmask values for NFC HAL internal events.
@@ -90,6 +93,13 @@ void furi_hal_nfc_event_set(FuriHalNfcEventInternalType event);
  * @param[in] handle pointer to the SPI handle associated with the NFC chip.
  */
 void furi_hal_nfc_chip_setup(const FuriHalSpiBusHandle* handle);
+
+/**
+ * @brief Set the value of furi_hal_nfc_get_irq_timestamp() for a TX end without a chip IRQ.
+ *
+ * @param[in] timestamp DWT cycle counter value.
+ */
+void furi_hal_nfc_set_irq_timestamp(uint32_t timestamp);
 
 /**
  * @brief Initialise GPIO to generate an interrupt from the NFC hardware.

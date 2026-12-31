@@ -27,7 +27,8 @@ void iso15693_parser_start(
 
 void iso15693_parser_stop(Iso15693Parser* instance);
 
-bool iso15693_parser_run(Iso15693Parser* instance);
+/** False after the callback: the frame was broken. */
+bool iso15693_parser_is_frame_received(Iso15693Parser* instance);
 
 size_t iso15693_parser_get_data_size_bytes(Iso15693Parser* instance);
 
@@ -36,6 +37,9 @@ void iso15693_parser_get_data(
     uint8_t* buff,
     size_t buff_size,
     size_t* data_bits);
+
+/** DWT cycle counter values when the parsed frame started and ended on air. */
+void iso15693_parser_get_frame_time(Iso15693Parser* instance, uint32_t* start, uint32_t* end);
 
 void iso15693_parser_detect_mode(Iso15693Parser* instance);
 void iso15693_parser_force_1outof4(Iso15693Parser* instance);

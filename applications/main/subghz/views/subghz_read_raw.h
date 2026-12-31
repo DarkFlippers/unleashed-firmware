@@ -41,7 +41,7 @@ void subghz_read_raw_set_radio_device_type(
 
 void subghz_read_raw_update_sample_write(SubGhzReadRAW* instance, size_t sample);
 
-void subghz_read_raw_stop_send(SubGhzReadRAW* instance);
+void subghz_read_raw_stop_send(SubGhzReadRAW* instance, bool repeat_if_held);
 
 void subghz_read_raw_update_sin(SubGhzReadRAW* instance);
 

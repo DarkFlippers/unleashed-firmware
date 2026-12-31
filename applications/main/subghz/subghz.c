@@ -41,7 +41,8 @@ static void subghz_rpc_command_callback(const RpcAppSystemEvent* event, void* co
         view_dispatcher_send_custom_event(subghz->view_dispatcher, SubGhzCustomEventSceneExit);
     } else if(event->type == RpcAppEventTypeLoadFile) {
         furi_assert(event->data.type == RpcAppSystemEventDataTypeString);
-        furi_string_set(subghz->file_path, event->data.string);
+        // The scene may refuse the load, and file_path is where a send saves its new counter
+        furi_string_set(subghz->file_path_tmp, event->data.string);
         view_dispatcher_send_custom_event(subghz->view_dispatcher, SubGhzCustomEventSceneRpcLoad);
     } else if(event->type == RpcAppEventTypeButtonPress) {
         view_dispatcher_send_custom_event(
@@ -56,6 +57,7 @@ static void subghz_rpc_command_callback(const RpcAppSystemEvent* event, void* co
         rpc_system_app_confirm(subghz->rpc_ctx, false);
     }
 }
+
 /*
 static void subghz_load_custom_presets(SubGhzSetting* setting) {
     furi_assert(setting);
@@ -226,25 +228,21 @@ SubGhz* subghz_alloc(bool alloc_for_tx_only) {
     subghz->gen_info = malloc(sizeof(GenInfo));
 
     if(!alloc_for_tx_only) {
-        subghz->ignore_filter = subghz->last_settings->ignore_filter;
-        subghz->filter = subghz->last_settings->filter;
-        subghz->tx_power = subghz->last_settings->tx_power;
-    } else {
-        subghz->filter = SubGhzProtocolFlag_Decodable;
-        subghz->ignore_filter = 0x0;
-        subghz->tx_power = 0;
-    }
-
-    subghz_txrx_receiver_set_filter(subghz->txrx, subghz->filter);
-    subghz_txrx_set_need_save_callback(subghz->txrx, subghz_save_to_file, subghz);
-
-    if(!alloc_for_tx_only) {
         if(!float_is_equal(subghz->last_settings->rssi, 0)) {
             subghz_threshold_rssi_set(subghz->threshold_rssi, subghz->last_settings->rssi);
         } else {
             subghz->last_settings->rssi = SUBGHZ_LAST_SETTING_FREQUENCY_ANALYZER_TRIGGER;
         }
+        subghz->ignore_list = subghz_ignore_list_alloc();
+        subghz->filter = subghz->last_settings->filter;
+        subghz->tx_power = subghz->last_settings->tx_power;
+    } else {
+        subghz->filter = SubGhzProtocolFlag_Decodable;
+        subghz->tx_power = 0;
     }
+
+    subghz_txrx_receiver_set_filter(subghz->txrx, subghz->filter);
+    subghz_txrx_set_need_save_callback(subghz->txrx, subghz_save_to_file, subghz);
 #if SUBGHZ_MEASURE_LOADING
     load_ticks = furi_get_tick() - load_ticks;
     FURI_LOG_I(TAG, "Loaded: %ld ms.", load_ticks);
@@ -265,7 +263,7 @@ void subghz_free(SubGhz* subghz, bool alloc_for_tx_only) {
     // Backstop: its scene's on_exit drops it, and scene_manager_stop() runs that on loader close.
     // Keep above the view dispatcher, last settings and notifications: the plugin uses them.
     subghz_frequency_analyzer_plugin_unload(subghz);
-    // Only Start unmaps it, and loader close never gets there; byte_input's header points into it
+    // Only Start unmaps it, and loader close never gets there
     subghz_add_manually_plugin_unload(subghz);
     // Kept for Receiver Info and Save; only Back and Save Success free it, loader close does not
     subghz_decode_raw_worker_free(subghz);
@@ -345,6 +343,7 @@ void subghz_free(SubGhz* subghz, bool alloc_for_tx_only) {
     subghz_threshold_rssi_free(subghz->threshold_rssi);
 
     if(!alloc_for_tx_only) {
+        subghz_ignore_list_free(subghz->ignore_list);
         subghz_history_free(subghz->history);
         furi_mutex_free(subghz->history_mutex);
     }

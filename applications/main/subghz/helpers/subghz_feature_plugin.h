@@ -23,7 +23,7 @@ extern "C" {
  * the signature of an exported symbol - the API hash covers the name only, so a changed signature
  * still resolves and then miscalls. Dropping an export needs no bump; that one fails to resolve.
  */
-#define SUBGHZ_FEATURE_PLUGIN_API_VERSION 6
+#define SUBGHZ_FEATURE_PLUGIN_API_VERSION 9
 
 /** Where the feature plugins live - fbt's default folder for this app's plugins, shared with the
  * radio device drivers, whose registry only loads radio_device_*.fal and skips the rest. */
@@ -32,9 +32,12 @@ extern "C" {
 /**
  * @brief Map a feature plugin, with the loading animation up, and hand back its entry point.
  *
- * On failure it puts @p missing_message on screen through subghz_feature_plugin_handle_missing(),
- * which the caller's scene must call from its on_event - the report is a deferred event, and
- * dropping it leaves the user on a screen with no error and no explanation.
+ * Stops RX and lends the send block to the plugin, until the next send, RX start or unload. Until
+ * then allocate nothing that outlives the plugin: it can land in the block's place and keep it
+ * out.
+ *
+ * On failure it shows an error and sends the event of subghz_feature_plugin_handle_exit(), which
+ * the caller's scene must call from its on_event: without it the user is left on an empty screen.
  *
  * @return the plugin's exported interface, or NULL if the .fal could not be loaded - in which case
  *         nothing is left allocated.
@@ -43,14 +46,14 @@ const void* subghz_feature_plugin_load(
     SubGhz* subghz,
     PluginManager** manager,
     const char* app_id,
-    const char* path,
-    const char* missing_message);
+    const char* path);
 
-/** Unmap a feature plugin. A no-op if nothing is mapped. */
+/** Unmap a feature plugin and take the send block back if there is room. A no-op if nothing is
+ * mapped. */
 void subghz_feature_plugin_unload(SubGhz* subghz, PluginManager** manager);
 
-/** Turn a failed load into the error screen. True if it consumed the event. */
-bool subghz_feature_plugin_handle_missing(SubGhz* subghz, SceneManagerEvent event);
+/** Go back a scene on SubGhzCustomEventSceneExit. True if it consumed the event. */
+bool subghz_feature_plugin_handle_exit(SubGhz* subghz, SceneManagerEvent event);
 
 #ifdef __cplusplus
 }

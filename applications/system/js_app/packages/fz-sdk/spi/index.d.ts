@@ -6,6 +6,9 @@
 
 /**
  * @brief Acquire SPI bus
+ *
+ * Until `release` is called, these throw an error, as they need the same bus: using the
+ * radio of `subghz`, `read` and `emulate` of `nfc`, and loading `vgm`.
  */
 export declare function acquire(): void;
 

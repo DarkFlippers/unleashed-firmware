@@ -1,9 +1,26 @@
 #pragma once
 
-#include <stddef.h>
+#include "blank.h"
 
-#include <one_wire/one_wire_host.h>
+#ifdef __cplusplus
+extern "C" {
+#endif
 
-bool rw1990_write_v1(OneWireHost* host, const uint8_t* data, size_t data_size);
+/** An iButtonBlankWriter for the 8 bytes of any ROM; type is not used.
+ *
+ * Masks the whole standard write (~0.6 s), then only one transaction at a time in the low-power
+ * retry for a blank that resets mid-write (~10 s, longer if it is slow to
+ * answer), which is what polls abort_cb. */
+iButtonBlankWriteResult rw1990_write_v1(
+    OneWireHost* host,
+    iButtonBlankKeyType type,
+    const uint8_t* data,
+    const iButtonWriteTargetContext* write_ctx);
 
-bool rw1990_write_v2(OneWireHost* host, const uint8_t* data, size_t data_size);
+/** Masks the scheduler itself. size is at most 8. True if a blank answered the reset; rom then
+ * holds what it sent. */
+bool rw1990_read_rom(OneWireHost* host, uint8_t* rom, size_t size);
+
+#ifdef __cplusplus
+}
+#endif

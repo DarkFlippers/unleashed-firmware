@@ -27,6 +27,8 @@
 #include <locale/locale.h>
 #include <furi_hal_rtc.h>
 
+#include "mf_classic_parser_util.h"
+
 #define TAG "Zolotaya Korona"
 
 #define TRIP_SECTOR_NUM  (4)
@@ -38,6 +40,11 @@ static const uint8_t info_sector_signature[] = {0xE2, 0x87, 0x80, 0x8E, 0x20, 0x
                                                 0xAB, 0xAE, 0xF2, 0xA0, 0xEF, 0x20, 0x8A,
                                                 0xAE, 0xE0, 0xAE, 0xAD, 0xA0, 0x00, 0x00,
                                                 0x00, 0x00, 0x00, 0x00};
+
+// A card that was not refilled or used yet has zeros in these blocks
+static const char* zolotaya_korona_no_record(const MfClassicData* data, uint8_t block_num) {
+    return mf_classic_parser_block_has_data(data, block_num) ? "None" : "Unknown";
+}
 
 static bool zolotaya_korona_parse(const NfcDevice* device, FuriString* parsed_data) {
     furi_assert(device);
@@ -125,6 +132,9 @@ static bool zolotaya_korona_parse(const NfcDevice* device, FuriString* parsed_da
         uint32_t balance_rub = balance / 100;
         uint8_t balance_kop = balance % 100;
 
+        // The key of the purse sector depends on the region, so it is often not known
+        const bool balance_read = mf_classic_parser_block_has_data(data, start_purse_block_number);
+
         LocaleDateFormat date_format = locale_get_date_format();
         const char* separator = (date_format == LocaleDateFormatDMY) ? "." : "/";
 
@@ -144,35 +154,58 @@ static bool zolotaya_korona_parse(const NfcDevice* device, FuriString* parsed_da
 
         furi_string_cat_printf(
             parsed_data,
-            "\e#Zolotaya korona\nCard number: %u%015llu\nRegion: %u\nBalance: %lu.%02u RUR\nPrev. balance: %lu.%02u RUR",
+            "\e#Zolotaya korona\nCard number: %u%015llu\nRegion: %u",
             card_number_prefix,
             card_number_postfix,
-            region_number,
-            balance_rub,
-            balance_kop,
-            prev_balance_rub,
-            prev_balance_kop);
+            region_number);
 
-        furi_string_cat_printf(
-            parsed_data,
-            "\nLast refill amount: %lu.%02u RUR\nRefill counter: %u\nLast refill: %s at %s\nRefill machine id: %u",
-            last_refill_amount_rub,
-            last_refill_amount_kop,
-            refill_counter,
-            furi_string_get_cstr(last_refill_date_str),
-            furi_string_get_cstr(last_refill_time_str),
-            refill_machine_id);
+        if(balance_read) {
+            furi_string_cat_printf(
+                parsed_data, "\nBalance: %lu.%02u RUR", balance_rub, balance_kop);
+        } else {
+            furi_string_cat(parsed_data, "\nBalance: Unknown");
+        }
 
-        furi_string_cat_printf(
-            parsed_data,
-            "\nLast trip: %s at %s\nTrack number: %u\nValidator: %c%06lu",
-            furi_string_get_cstr(last_trip_date_str),
-            furi_string_get_cstr(last_trip_time_str),
-            track_number,
-            validator_first_letter,
-            validator_id);
+        if(last_trip_timestamp) {
+            furi_string_cat_printf(
+                parsed_data, "\nPrev. balance: %lu.%02u RUR", prev_balance_rub, prev_balance_kop);
+        }
 
-        if(furi_hal_rtc_is_flag_set(FuriHalRtcFlagDebug)) {
+        if(last_refill_timestamp) {
+            furi_string_cat_printf(
+                parsed_data,
+                "\nLast refill amount: %lu.%02u RUR\nRefill counter: %u\nLast refill: %s at %s\nRefill machine id: %u",
+                last_refill_amount_rub,
+                last_refill_amount_kop,
+                refill_counter,
+                furi_string_get_cstr(last_refill_date_str),
+                furi_string_get_cstr(last_refill_time_str),
+                refill_machine_id);
+        } else {
+            furi_string_cat_printf(
+                parsed_data,
+                "\nLast refill: %s",
+                zolotaya_korona_no_record(data, start_trip_block_number + 1));
+        }
+
+        if(last_trip_timestamp) {
+            furi_string_cat_printf(
+                parsed_data,
+                "\nLast trip: %s at %s\nTrack number: %u\nValidator: %c%06lu",
+                furi_string_get_cstr(last_trip_date_str),
+                furi_string_get_cstr(last_trip_time_str),
+                track_number,
+                validator_first_letter,
+                validator_id);
+        } else {
+            furi_string_cat_printf(
+                parsed_data,
+                "\nLast trip: %s",
+                zolotaya_korona_no_record(data, start_trip_block_number + 2));
+        }
+
+        if(furi_hal_rtc_is_flag_set(FuriHalRtcFlagDebug) &&
+           mf_classic_parser_block_has_data(data, start_trip_block_number)) {
             furi_string_cat_printf(
                 parsed_data,
                 "\nStatus: %u\nSequence num: %u\nDiscount code: %u",

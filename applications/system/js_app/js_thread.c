@@ -20,6 +20,7 @@ struct JsThread {
     JsThreadCallback app_callback;
     void* context;
     JsModules* modules;
+    const char* hardware_reason[8]; //<! One for each bit of JsHardware
 };
 
 static void js_str_print(FuriString* msg_str, struct mjs* mjs) {
@@ -124,10 +125,11 @@ uint32_t js_flags_wait(struct mjs* mjs, uint32_t flags_mask, uint32_t timeout) {
     flags_mask |= ThreadEventStop;
     uint32_t flags = furi_thread_flags_get();
     furi_check((flags & FuriFlagError) == 0);
+    flags &= flags_mask;
     if(flags == 0) {
         flags = furi_thread_flags_wait(flags_mask, FuriFlagWaitAny | FuriFlagNoClear, timeout);
     } else {
-        uint32_t state = furi_thread_flags_clear(flags & flags_mask);
+        uint32_t state = furi_thread_flags_clear(flags);
         furi_check((state & FuriFlagError) == 0);
     }
 
@@ -138,6 +140,24 @@ uint32_t js_flags_wait(struct mjs* mjs, uint32_t flags_mask, uint32_t timeout) {
         mjs_exit(mjs);
     }
     return flags;
+}
+
+bool js_hardware_check(struct mjs* mjs, uint8_t hardware) {
+    const JsThread* worker = mjs_get_context(mjs);
+    for(size_t i = 0; i < COUNT_OF(worker->hardware_reason); i++) {
+        if((hardware & (1 << i)) && worker->hardware_reason[i]) {
+            JS_ERROR_AND_RETURN_VAL(
+                mjs, MJS_INTERNAL_ERROR, false, "Hardware in use: %s", worker->hardware_reason[i]);
+        }
+    }
+    return true;
+}
+
+void js_hardware_set(struct mjs* mjs, uint8_t hardware, const char* reason) {
+    JsThread* worker = mjs_get_context(mjs);
+    for(size_t i = 0; i < COUNT_OF(worker->hardware_reason); i++) {
+        if(hardware & (1 << i)) worker->hardware_reason[i] = reason;
+    }
 }
 
 static void js_delay(struct mjs* mjs) {

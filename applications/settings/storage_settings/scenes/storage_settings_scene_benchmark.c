@@ -1,12 +1,10 @@
 #include "../storage_settings.h"
 #include <furi_hal.h>
-#include <notification/notification.h>
-#include <notification/notification_messages.h>
 
-#define BENCH_DATA_SIZE 4096
-#define BENCH_COUNT     6
-#define BENCH_REPEATS   4
-#define BENCH_FILE      EXT_PATH("rwfiletest.bin")
+#define BENCH_FILE       EXT_PATH("rwfiletest.bin")
+#define BENCH_BLOCK_SIZE (16 * 1024)
+// Only the 16 KB size uses multi-block writes, it needs enough of them to judge the card
+#define BENCH_CHECK_SIZE (4 * 1024 * 1024)
 
 static void
     storage_settings_scene_benchmark_dialog_callback(DialogExResult result, void* context) {
@@ -15,112 +13,102 @@ static void
     view_dispatcher_send_custom_event(app->view_dispatcher, result);
 }
 
-static bool storage_settings_scene_bench_write(
+// One pass over the file, the read pass also compares the data with what was written
+static bool storage_settings_scene_bench_pass(
     Storage* api,
-    uint16_t size,
-    const uint8_t* data,
+    uint32_t* block,
+    size_t size,
+    uint32_t seed,
+    bool write,
     uint32_t* speed) {
-    File* file = storage_file_alloc(api);
-    bool result = true;
-    if(storage_file_open(file, BENCH_FILE, FSAM_WRITE, FSOM_CREATE_ALWAYS)) {
-        uint32_t ticks;
-        ticks = furi_get_tick();
+    const uint32_t total = size == BENCH_BLOCK_SIZE ? BENCH_CHECK_SIZE : BENCH_BLOCK_SIZE;
+    uint8_t* data = (uint8_t*)block;
+    uint32_t ticks = 0;
 
-        for(size_t repeat = 0; repeat < BENCH_REPEATS; repeat++) {
-            for(size_t i = 0; i < BENCH_DATA_SIZE / size; i++) {
-                if(storage_file_write(file, (data + i * size), size) != size) {
-                    result = false;
-                    break;
-                }
-            }
+    File* file = storage_file_alloc(api);
+    bool success = storage_file_open(
+        file,
+        BENCH_FILE,
+        write ? FSAM_WRITE : FSAM_READ,
+        write ? FSOM_CREATE_ALWAYS : FSOM_OPEN_EXISTING);
+
+    for(uint32_t pos = 0; pos < total && success; pos += BENCH_BLOCK_SIZE) {
+        // Cleared before a read: the block may still hold the data of the write pass
+        for(size_t i = 0; i < BENCH_BLOCK_SIZE / sizeof(uint32_t); i++) {
+            block[i] = write ? seed + pos + i : 0;
         }
 
-        ticks = furi_get_tick() - ticks;
-        *speed = BENCH_DATA_SIZE * furi_kernel_get_tick_frequency() * BENCH_REPEATS;
-        *speed /= ticks;
-        *speed /= 1024;
+        const uint32_t start = furi_get_tick();
+        for(size_t i = 0; i < BENCH_BLOCK_SIZE && success; i += size) {
+            success = (write ? storage_file_write(file, data + i, size) :
+                               storage_file_read(file, data + i, size)) == size;
+        }
+        ticks += furi_get_tick() - start;
+
+        for(size_t i = 0; i < BENCH_BLOCK_SIZE / sizeof(uint32_t); i++) {
+            if(block[i] != seed + pos + i) success = false;
+        }
     }
-    storage_file_close(file);
+
+    success = storage_file_close(file) && success;
     storage_file_free(file);
-    return result;
+
+    *speed = total / 1024 * furi_kernel_get_tick_frequency() / MAX(ticks, 1UL);
+    return success;
 }
 
-static bool
-    storage_settings_scene_bench_read(Storage* api, size_t size, uint8_t* data, uint32_t* speed) {
-    File* file = storage_file_alloc(api);
-    bool result = true;
-    *speed = -1;
-
-    if(storage_file_open(file, BENCH_FILE, FSAM_READ, FSOM_OPEN_EXISTING)) {
-        uint32_t ticks;
-        ticks = furi_get_tick();
-
-        for(size_t repeat = 0; repeat < BENCH_REPEATS; repeat++) {
-            for(size_t i = 0; i < BENCH_DATA_SIZE / size; i++) {
-                if(storage_file_read(file, (data + i * size), size) != size) {
-                    result = false;
-                    break;
-                }
-            }
-        }
-
-        ticks = furi_get_tick() - ticks;
-        *speed = BENCH_DATA_SIZE * furi_kernel_get_tick_frequency() * BENCH_REPEATS;
-        *speed /= ticks;
-        *speed /= 1024;
-    }
-    storage_file_close(file);
-    storage_file_free(file);
-    return result;
+static void storage_settings_scene_benchmark_show(StorageSettings* app) {
+    dialog_ex_set_text(
+        app->dialog_ex, furi_string_get_cstr(app->text_string), 0, 32, AlignLeft, AlignCenter);
 }
 
 static void storage_settings_scene_benchmark(StorageSettings* app) {
-    DialogEx* dialog_ex = app->dialog_ex;
-    uint8_t* bench_data;
-    dialog_ex_set_header(dialog_ex, "Preparing Data...", 64, 32, AlignCenter, AlignCenter);
+    static const uint16_t bench_size[] = {1, 32, 256, 512, 1024, BENCH_BLOCK_SIZE};
+    FuriString* text = app->text_string;
+    uint32_t* block = malloc(BENCH_BLOCK_SIZE);
+    bool success = true;
 
-    bench_data = malloc(BENCH_DATA_SIZE);
-    for(size_t i = 0; i < BENCH_DATA_SIZE; i++) {
-        bench_data[i] = (uint8_t)i;
-    }
+    for(size_t i = 0; i < COUNT_OF(bench_size) && success; i++) {
+        const uint16_t size = bench_size[i];
+        // A new seed each time, so data left by an earlier file cannot pass the check
+        const uint32_t seed = furi_hal_random_get();
+        uint32_t speed;
 
-    size_t bench_size[BENCH_COUNT] = {1, 8, 32, 256, 512, 1024};
-    uint32_t bench_w_speed[BENCH_COUNT] = {0, 0, 0, 0, 0, 0};
-    uint32_t bench_r_speed[BENCH_COUNT] = {0, 0, 0, 0, 0, 0};
+        furi_string_cat_printf(text, "%s%ub: ", i ? "\n" : "", size);
+        storage_settings_scene_benchmark_show(app);
+        success = storage_settings_scene_bench_pass(app->fs_api, block, size, seed, true, &speed);
 
-    dialog_ex_set_header(dialog_ex, "Benchmarking...", 74, 32, AlignCenter, AlignCenter);
-    dialog_ex_set_icon(dialog_ex, 12, 20, &I_LoadingHourglass_24x24);
-    for(size_t i = 0; i < BENCH_COUNT; i++) {
-        if(!storage_settings_scene_bench_write(
-               app->fs_api, bench_size[i], bench_data, &bench_w_speed[i]))
-            break;
+        if(success) {
+            furi_string_cat_printf(text, "W %luK ", speed);
+            storage_settings_scene_benchmark_show(app);
 
-        if(i > 0) furi_string_cat_printf(app->text_string, "\n");
-        furi_string_cat_printf(app->text_string, "%ub : W %luK ", bench_size[i], bench_w_speed[i]);
-        dialog_ex_set_header(dialog_ex, NULL, 0, 0, AlignCenter, AlignCenter);
-        dialog_ex_set_icon(dialog_ex, 0, 0, NULL);
-        dialog_ex_set_text(
-            dialog_ex, furi_string_get_cstr(app->text_string), 0, 32, AlignLeft, AlignCenter);
-
-        if(!storage_settings_scene_bench_read(
-               app->fs_api, bench_size[i], bench_data, &bench_r_speed[i]))
-            break;
-
-        furi_string_cat_printf(app->text_string, "R %luK", bench_r_speed[i]);
+            success =
+                storage_settings_scene_bench_pass(app->fs_api, block, size, seed, false, &speed);
+            if(!success) {
+                furi_string_cat(text, "Data error");
+            } else if(size == BENCH_BLOCK_SIZE && !furi_hal_sd_is_multi_write_enabled()) {
+                furi_string_cat(text, "Slow mode");
+            } else {
+                furi_string_cat_printf(
+                    text, "R %luK%s", speed, size == BENCH_BLOCK_SIZE ? " OK" : "");
+            }
+        } else {
+            // A full card is not a bad one
+            uint64_t free_space;
+            const bool full =
+                storage_common_fs_info(app->fs_api, STORAGE_EXT_PATH_PREFIX, NULL, &free_space) ==
+                    FSE_OK &&
+                free_space == 0;
+            furi_string_cat(text, full ? "No space" : "Write error");
+        }
 
         storage_common_remove(app->fs_api, BENCH_FILE);
-
-        dialog_ex_set_text(
-            dialog_ex, furi_string_get_cstr(app->text_string), 0, 32, AlignLeft, AlignCenter);
     }
 
-    NotificationApp* notification = furi_record_open(RECORD_NOTIFICATION);
-    notification_message(notification, &sequence_single_vibro);
-    notification_message(notification, &sequence_set_green_255);
-    notification_message(notification, &sequence_success);
-    furi_record_close(RECORD_NOTIFICATION);
+    storage_settings_scene_benchmark_show(app);
+    notification_message(app->notification, success ? &sequence_success : &sequence_error);
 
-    free(bench_data);
+    free(block);
 }
 
 void storage_settings_scene_benchmark_on_enter(void* context) {
@@ -142,7 +130,6 @@ void storage_settings_scene_benchmark_on_enter(void* context) {
         dialog_ex_set_center_button_text(dialog_ex, "Ok");
     } else {
         storage_settings_scene_benchmark(app);
-        notification_message(app->notification, &sequence_blink_green_100);
     }
 }
 
@@ -187,10 +174,6 @@ bool storage_settings_scene_benchmark_on_event(void* context, SceneManagerEvent 
 void storage_settings_scene_benchmark_on_exit(void* context) {
     StorageSettings* app = context;
     DialogEx* dialog_ex = app->dialog_ex;
-
-    NotificationApp* notification = furi_record_open(RECORD_NOTIFICATION);
-    notification_message(notification, &sequence_reset_green);
-    furi_record_close(RECORD_NOTIFICATION);
 
     dialog_ex_reset(dialog_ex);
 

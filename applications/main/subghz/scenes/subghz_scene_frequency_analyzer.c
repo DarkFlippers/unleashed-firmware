@@ -10,7 +10,7 @@ bool subghz_scene_frequency_analyzer_on_event(void* context, SceneManagerEvent e
     SubGhz* subghz = context;
 
     if(!subghz->freq_analyzer_plugin) {
-        return subghz_feature_plugin_handle_missing(subghz, event);
+        return subghz_feature_plugin_handle_exit(subghz, event);
     }
 
     if(event.type == SceneManagerEventTypeCustom &&

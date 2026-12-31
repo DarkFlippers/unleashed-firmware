@@ -9,6 +9,7 @@
 #include <lib/toolbox/md5_calc.h>
 #include <lib/toolbox/strint.h>
 #include <lib/toolbox/tar/tar_archive.h>
+#include <datetime/datetime.h>
 #include <storage/storage.h>
 #include <storage/storage_sd_api.h>
 #include <power/power_service/power.h>
@@ -383,6 +384,20 @@ static void storage_cli_stat(PipeSide* pipe, FuriString* path, FuriString* args)
             } else {
                 printf("File, size: %lub\r\n", (uint32_t)(fileinfo.size));
             }
+            if(fileinfo.mtime == 0) {
+                printf("Modified: unknown\r\n");
+            } else {
+                DateTime datetime;
+                datetime_timestamp_to_datetime(fileinfo.mtime, &datetime);
+                printf(
+                    "Modified: %04u-%02u-%02u %02u:%02u:%02u\r\n",
+                    datetime.year,
+                    datetime.month,
+                    datetime.day,
+                    datetime.hour,
+                    datetime.minute,
+                    datetime.second);
+            }
         } else {
             storage_cli_print_error(error);
         }
@@ -614,7 +629,7 @@ static const StorageCliCommand storage_cli_commands[] = {
     },
     {
         "timestamp",
-        "last modification timestamp",
+        "storage-wide last change timestamp",
         &storage_cli_timestamp,
     },
     {

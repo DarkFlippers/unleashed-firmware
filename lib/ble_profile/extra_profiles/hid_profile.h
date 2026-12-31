@@ -47,6 +47,8 @@ bool ble_profile_hid_kb_release_all(FuriHalBleProfileBase* profile);
  *
  * @param profile   profile instance
  * @param button    key code
+ *
+ * @return          true on success
  */
 bool ble_profile_hid_consumer_key_press(FuriHalBleProfileBase* profile, uint16_t button);
 
@@ -54,6 +56,8 @@ bool ble_profile_hid_consumer_key_press(FuriHalBleProfileBase* profile, uint16_t
  *
  * @param profile   profile instance
  * @param button    key code
+ *
+ * @return          true on success
  */
 bool ble_profile_hid_consumer_key_release(FuriHalBleProfileBase* profile, uint16_t button);
 
@@ -61,6 +65,8 @@ bool ble_profile_hid_consumer_key_release(FuriHalBleProfileBase* profile, uint16
  *
  * @param profile   profile instance
  * @param button    key code
+ *
+ * @return          true on success
  */
 bool ble_profile_hid_consumer_key_release_all(FuriHalBleProfileBase* profile);
 
@@ -69,6 +75,8 @@ bool ble_profile_hid_consumer_key_release_all(FuriHalBleProfileBase* profile);
  * @param profile    profile instance
  * @param      dx    x coordinate delta
  * @param      dy    y coordinate delta
+ *
+ * @return          true on success
  */
 bool ble_profile_hid_mouse_move(FuriHalBleProfileBase* profile, int8_t dx, int8_t dy);
 
@@ -76,6 +84,8 @@ bool ble_profile_hid_mouse_move(FuriHalBleProfileBase* profile, int8_t dx, int8_
  *
  * @param profile   profile instance
  * @param   button  key code
+ *
+ * @return          true on success
  */
 bool ble_profile_hid_mouse_press(FuriHalBleProfileBase* profile, uint8_t button);
 
@@ -83,6 +93,8 @@ bool ble_profile_hid_mouse_press(FuriHalBleProfileBase* profile, uint8_t button)
  *
  * @param profile   profile instance
  * @param   button  key code
+ *
+ * @return          true on success
  */
 bool ble_profile_hid_mouse_release(FuriHalBleProfileBase* profile, uint8_t button);
 
@@ -90,6 +102,8 @@ bool ble_profile_hid_mouse_release(FuriHalBleProfileBase* profile, uint8_t butto
  *
  * @param profile   profile instance
  * @param   button  key code
+ *
+ * @return          true on success
  */
 bool ble_profile_hid_mouse_release_all(FuriHalBleProfileBase* profile);
 
@@ -97,6 +111,8 @@ bool ble_profile_hid_mouse_release_all(FuriHalBleProfileBase* profile);
  *
  * @param profile   profile instance
  * @param    delta  number of scroll steps
+ *
+ * @return          true on success
  */
 bool ble_profile_hid_mouse_scroll(FuriHalBleProfileBase* profile, int8_t delta);
 

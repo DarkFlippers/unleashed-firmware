@@ -86,7 +86,7 @@ void archive_file_append(const char* path, const char* format, ...) {
     furi_record_close(RECORD_STORAGE);
 }
 
-void archive_delete_file(void* context, const char* format, ...) {
+bool archive_delete_file(void* context, const char* format, ...) {
     furi_assert(context);
 
     FuriString* filename;
@@ -113,7 +113,7 @@ void archive_delete_file(void* context, const char* format, ...) {
 
     furi_record_close(RECORD_STORAGE);
 
-    if(archive_is_favorite("%s", furi_string_get_cstr(filename))) {
+    if(res && archive_is_favorite("%s", furi_string_get_cstr(filename))) {
         archive_favorites_delete("%s", furi_string_get_cstr(filename));
     }
 
@@ -122,6 +122,7 @@ void archive_delete_file(void* context, const char* format, ...) {
     }
 
     furi_string_free(filename);
+    return res;
 }
 
 FS_Error archive_rename_copy_file_or_dir(
@@ -183,7 +184,7 @@ FS_Error archive_rename_copy_file_or_dir(
     }
     furi_record_close(RECORD_STORAGE);
 
-    if(!copy && archive_is_favorite("%s", src_path)) {
+    if(error == FSE_OK && !copy && archive_is_favorite("%s", src_path)) {
         archive_favorites_rename(src_path, dst_path);
     }
 

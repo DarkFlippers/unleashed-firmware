@@ -12,6 +12,27 @@
 #define HID_BT_CFG_FILE_TYPE "Flipper BT Remote Settings File"
 #define HID_BT_CFG_VERSION   1
 
+bool hid_report_result(Hid* instance, bool success) {
+    bool failed_before = atomic_exchange(&instance->report_failed, !success);
+    if(!success && !failed_before) atomic_store(&instance->report_alert_pending, true);
+    return success;
+}
+
+static void hid_tick_callback(void* context) {
+    Hid* app = context;
+    // Polled, because USB changes its state in an interrupt, where a view model cannot be locked
+    const bool connected = hid_hal_is_connected(app);
+    hid_mouse_jiggler_set_connected_status(app->hid_mouse_jiggler, connected);
+    hid_mouse_jiggler_stealth_set_connected_status(app->hid_mouse_jiggler_stealth, connected);
+
+    // Coalesce failures from input and timer callbacks without blocking the timer thread.
+    if(atomic_exchange(&app->report_alert_pending, false)) {
+        FURI_LOG_W(TAG, "HID report failed");
+        // Not an LED sequence: its reset would turn off the Push To Talk "microphone live" LED.
+        notification_message(app->notifications, &sequence_single_vibro);
+    }
+}
+
 bool hid_custom_event_callback(void* context, uint32_t event) {
     furi_assert(context);
     Hid* app = context;
@@ -96,6 +117,7 @@ static void bt_hid_connection_status_changed_callback(BtStatus status, void* con
     furi_assert(context);
     Hid* hid = context;
     const bool connected = (status == BtStatusConnected);
+    atomic_store(&hid->ble_connected, connected);
     notification_internal_message(
         hid->notifications, connected ? &sequence_set_blue_255 : &sequence_reset_blue);
     hid_keynote_set_connected_status(hid->hid_keynote, connected);
@@ -106,8 +128,6 @@ static void bt_hid_connection_status_changed_callback(BtStatus status, void* con
     hid_movie_set_connected_status(hid->hid_movie, connected);
     hid_mouse_set_connected_status(hid->hid_mouse, connected);
     hid_mouse_clicker_set_connected_status(hid->hid_mouse_clicker, connected);
-    hid_mouse_jiggler_set_connected_status(hid->hid_mouse_jiggler, connected);
-    hid_mouse_jiggler_stealth_set_connected_status(hid->hid_mouse_jiggler_stealth, connected);
     hid_ptt_set_connected_status(hid->hid_ptt, connected);
     hid_tiktok_set_connected_status(hid->hid_tiktok, connected);
 }
@@ -128,12 +148,17 @@ Hid* hid_alloc() {
 
     // Notifications
     app->notifications = furi_record_open(RECORD_NOTIFICATION);
+    atomic_init(&app->ble_connected, false);
+    atomic_init(&app->report_failed, false);
+    atomic_init(&app->report_alert_pending, false);
 
     // View dispatcher
     app->view_dispatcher = view_dispatcher_alloc();
     view_dispatcher_set_event_callback_context(app->view_dispatcher, app);
     view_dispatcher_set_custom_event_callback(app->view_dispatcher, hid_custom_event_callback);
     view_dispatcher_set_navigation_event_callback(app->view_dispatcher, hid_back_event_callback);
+    view_dispatcher_set_tick_event_callback(
+        app->view_dispatcher, hid_tick_callback, furi_ms_to_ticks(500));
     view_dispatcher_attach_to_gui(app->view_dispatcher, app->gui, ViewDispatcherTypeFullscreen);
 
     // Scene Manager

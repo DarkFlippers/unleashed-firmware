@@ -6,9 +6,9 @@
  * by @jhhoward: https://github.com/jhhoward/Ardutosh
  */
 #include "menu_style_helpers.h"
+#include "menu_style_redraw.h"
 
 #include <furi_hal_version.h>
-#include <gui/gui.h>
 #include <gui/icon_animation_i.h>
 #include <gui/icon_i.h>
 
@@ -114,11 +114,8 @@ static struct {
     bool flipped;
     uint32_t anim_start;
     uint32_t last_draw;
-    FuriTimer* timer;
     uint32_t key_time;
     uint8_t key_dir;
-    Gui* gui;
-    ViewPort* poke;
 } mac;
 
 static inline __attribute__((always_inline)) size_t text_len(const char* s) {
@@ -208,22 +205,6 @@ static void text_at(int x, int y, const char* s, size_t len, bool black) {
     }
 }
 
-static void tick(void* context) {
-    UNUSED(context);
-    if(!mac.poke) {
-        mac.gui = furi_record_open(RECORD_GUI);
-        mac.poke = view_port_alloc();
-        view_port_enabled_set(mac.poke, false);
-        gui_add_view_port(mac.gui, mac.poke, GuiLayerDesktop);
-    }
-    gui_view_port_send_to_front(mac.gui, mac.poke);
-}
-
-static inline __attribute__((always_inline)) void schedule(uint32_t ticks) {
-    if(!mac.timer) mac.timer = furi_timer_alloc(tick, FuriTimerTypeOnce, NULL);
-    furi_timer_start(mac.timer, ticks);
-}
-
 static inline __attribute__((always_inline)) void draw_window(const char* title, size_t len) {
     rect(WIN_X, WIN_Y, WIN_W, WIN_H);
     hline(WIN_X, WIN_Y + WINDOW_BAR_H, WIN_W);
@@ -301,7 +282,7 @@ static void draw(Canvas* canvas, MenuModel* model) {
         int w = WIN_W * (frame + 1) / ANIM_FRAMES;
         int h = WIN_H * (frame + 1) / ANIM_FRAMES;
         rect((LCD_W - w) / 2, (LCD_H - h) / 2, w, h);
-        schedule(FRAME_TICKS);
+        menu_style_redraw_after(FRAME_TICKS);
         return;
     }
 

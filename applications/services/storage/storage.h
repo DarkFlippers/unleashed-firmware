@@ -266,10 +266,14 @@ bool storage_dir_exists(Storage* storage, const char* path);
 /******************* Common Functions *******************/
 
 /**
- * @brief Get the last access time in UNIX format.
+ * @brief Get the time of the last change anywhere on the storage that holds a path.
+ *
+ * This is a storage-wide change marker for cache invalidation, not a per-file time:
+ * every path on the same storage returns the same value. For a file's own modification
+ * time use storage_common_stat() and FileInfo.mtime.
  *
  * @param storage pointer to a storage API instance.
- * @param path pointer to a zero-terminated string containing the path of the item in question.
+ * @param path pointer to a zero-terminated string containing a path on the storage in question.
  * @param timestamp pointer to a value to contain the timestamp.
  * @return FSE_OK if the timestamp has been successfully received, any other error code on failure.
  */
@@ -300,11 +304,12 @@ FS_Error storage_common_remove(Storage* storage, const char* path);
 /**
  * @brief Rename a file or a directory.
  *
- * The file or the directory must NOT be open.
+ * The file or the directory, or anything in the directory, must NOT be open.
  * Will overwrite the destination file if it already exists.
+ * Does not copy the data and needs no free space for it.
  *
- * Renaming a regular file to itself does nothing and always succeeds.
- * Renaming a directory to itself or to a subdirectory of itself always fails.
+ * Renaming a file or a directory to itself, or only changing the case of its name, succeeds.
+ * Renaming a directory to a subdirectory of itself always fails.
  *
  * @param storage pointer to a storage API instance.
  * @param old_path pointer to a zero-terminated string containing the source path.
@@ -317,6 +322,7 @@ FS_Error storage_common_rename(Storage* storage, const char* old_path, const cha
  * @brief Copy the file to a new location.
  *
  * The file must NOT be open at the time of calling this function.
+ * Fails if the new path is the same as the old one or inside it.
  *
  * @param storage pointer to a storage API instance.
  * @param old_path pointer to a zero-terminated string containing the source path.
@@ -552,6 +558,7 @@ bool storage_simply_remove(Storage* storage, const char* path);
  * @brief Recursively remove a file or a directory.
  *
  * Unlike storage_simply_remove(), the directory does not need to be empty.
+ * Stops at the first item that cannot be removed.
  *
  * @param storage pointer to a storage API instance.
  * @param path pointer to a zero-terminated string containing the item path.

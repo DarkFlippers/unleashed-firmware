@@ -267,6 +267,27 @@ Min level: 1
 Max level: 3
 Weight: 4
 
+Name: L2_Door_reader_128x64
+Min butthurt: 0
+Max butthurt: 10
+Min level: 2
+Max level: 3
+Weight: 3
+
+Name: L2_Miata_gate_128x64
+Min butthurt: 0
+Max butthurt: 10
+Min level: 2
+Max level: 3
+Weight: 3
+
+Name: L3_Zone_bolt_128x64
+Min butthurt: 0
+Max butthurt: 10
+Min level: 3
+Max level: 3
+Weight: 3
+
 # Level-up animations: level 0 keeps them out of the idle rotation
 Name: Levelup1_128x64
 Min butthurt: 0

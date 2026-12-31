@@ -3,9 +3,10 @@
  * @brief Emulation trace records and their conversion to the Proxmark3 `.trace` format.
  *
  * A PM3 `.trace` file is a headerless run of tracelog records: u32 timestamp, u16 duration
- * (both in carrier periods, 1/13.56 MHz), u15 length + isResponse bit, the data, then one parity
- * bit per data byte (MSB first). Load it with `trace load -f <file>` and view it with
- * `trace list -1 -t mf` (or `-t 14a`, `-t 15`, `-t felica`).
+ * (both in carrier periods, 1/13.56 MHz, the duration of ISO15693 frames divided by 32), u15
+ * length + isResponse bit, the data, then one parity bit per data byte (MSB first). Load it with
+ * `trace load -f <file>` and view it with `trace list -1 -t mf` (or `-t 14a`, `-t 15`,
+ * `-t felica`).
  *
  * Kept free of furi so the conversion can be compiled and checked on a PC.
  */
@@ -48,24 +49,33 @@ typedef struct __attribute__((packed)) {
 /** Most PM3 bytes one record converts to: header, data and parity (an activation is less). */
 #define NFC_TRACE_PM3_MAX_OUTPUT (8U + NFC_TRACE_RECORD_MAX_PAYLOAD)
 
+typedef enum {
+    NfcTracePm3TechIso14443a,
+    NfcTracePm3TechIso15693,
+    NfcTracePm3TechFelica,
+} NfcTracePm3Tech;
+
 typedef struct {
-    bool iso14443a;
+    NfcTracePm3Tech tech;
     bool started;
     uint32_t last_end;
     uint32_t last_tick;
     int64_t end; /**< Unwrapped cycles of the last record's end, from the first one's */
 } NfcTracePm3;
 
+/** @return how many PM3 frames the record stands for: an activation is the whole anticollision */
+size_t nfc_trace_record_frames(const NfcTraceRecord* record);
+
 size_t nfc_trace_record_payload_size(const NfcTraceRecord* record);
 
-void nfc_trace_pm3_init(NfcTracePm3* ctx, bool iso14443a);
+void nfc_trace_pm3_init(NfcTracePm3* ctx, NfcTracePm3Tech tech);
 
 /**
  * Converts one record to PM3 tracelog records.
  *
- * ISO14443-A frames are placed by their end and given the nominal frame duration; an activation
- * becomes the anticollision frames the chip answered by itself, with zero duration so they read
- * as synthesized. Missing parity is filled with odd parity.
+ * ISO14443-A frames and ISO15693 replies are placed by their end and given the nominal frame
+ * duration; an activation becomes the anticollision frames the chip answered by itself, with zero
+ * duration so they read as synthesized. Missing parity is filled with odd parity.
  *
  * @return bytes written to out, 0 if the record is malformed or out is too small
  */

@@ -84,7 +84,7 @@ void* text_input_get_validator_callback_context(TextInput* text_input);
 /** Set text input header text
  *
  * @param      text_input  TextInput instance
- * @param      text        text to be shown
+ * @param      text        text to be shown, copied. NULL clears it
  */
 void text_input_set_header_text(TextInput* text_input, const char* text);
 

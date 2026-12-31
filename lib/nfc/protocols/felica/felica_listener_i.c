@@ -1,4 +1,5 @@
 #include "felica_listener_i.h"
+#include "felica_i.h"
 
 #include <nfc/helpers/felica_crc.h>
 
@@ -17,9 +18,6 @@
                            (FELICA_LISTENER_BLOCK_LIST_ITEM_SIZE_MIN + 1))
 
 static uint32_t felica_wcnt_get_max_value(const FelicaData* data) {
-    if(!FELICA_SYSTEM_BLOCK_RO_ACCESS(data) && !FELICA_SYSTEM_BLOCK_RW_ACCESS(data)) {
-        furi_crash("MC[2] reserved values are forbidden");
-    }
     return (FELICA_SYSTEM_BLOCK_RW_ACCESS(data)) ? FELICA_WCNT_MC2_FF_MAX_VALUE :
                                                    FELICA_WCNT_MC2_00_MAX_VALUE;
 }
@@ -277,7 +275,7 @@ static uint8_t felica_listener_get_block_index(uint8_t number) {
     } else if(number >= FELICA_BLOCK_INDEX_WCNT && number <= FELICA_BLOCK_INDEX_STATE) {
         return number - 0x90 + 9 + FELICA_BLOCK_INDEX_REG + 1;
     } else if(number == FELICA_BLOCK_INDEX_CRC_CHECK) {
-        return number - 0x90 + 9 + FELICA_BLOCK_INDEX_REG + 2;
+        return FELICA_BLOCKS_TOTAL_COUNT - 1;
     }
 
     return number;
@@ -320,7 +318,10 @@ static bool felica_block_is_readonly(const FelicaListener* instance, uint8_t blo
         ((block_number == FELICA_BLOCK_INDEX_ID) || (block_number == FELICA_BLOCK_INDEX_SER_C)) ||
         (block_number >= FELICA_BLOCK_INDEX_CKV && block_number <= FELICA_BLOCK_INDEX_CK)) {
         const FelicaData* data = instance->data;
-        readonly = FELICA_SYSTEM_BLOCK_RO_ACCESS(data);
+        // A locked card can still allow CK and CKV to be written with MAC_A
+        readonly = FELICA_SYSTEM_BLOCK_RO_ACCESS(data) &&
+                   (block_number < FELICA_BLOCK_INDEX_CKV ||
+                    !felica_get_mc_bit(instance, FELICA_MC_CKCKV_W_MAC_A, 0));
     } else if(
         (block_number == FELICA_BLOCK_INDEX_MAC) || (block_number == FELICA_BLOCK_INDEX_WCNT) ||
         (block_number == FELICA_BLOCK_INDEX_D_ID) ||
@@ -353,6 +354,21 @@ static void felica_handler_read_block(
         &instance->data->data.dump[num * (FELICA_DATA_BLOCK_SIZE + 2) + 2],
         FELICA_DATA_BLOCK_SIZE);
     response->header.length += FELICA_DATA_BLOCK_SIZE;
+
+    // Not a handler of its own, because that costs more flash
+    if(block_number == FELICA_BLOCK_INDEX_MAC && instance->rc_written && resp_data_index &&
+       resp_data_index == response->block_count - 1) {
+        // Unlike MAC_A, the block numbers are not signed, so the data itself is the first block
+        const size_t size = resp_data_index * FELICA_DATA_BLOCK_SIZE;
+        felica_calculate_mac(
+            &instance->auth.des_context,
+            instance->auth.session_key.data,
+            instance->data->data.fs.rc.data,
+            response->data,
+            response->data + 8,
+            size - 8,
+            response->data + size);
+    }
 }
 
 static void felica_handler_read_all_zeros(
@@ -546,11 +562,12 @@ static bool felica_validate_write_block_list(
             return false;
         } else if((i == 1) && (item->block_number == FELICA_BLOCK_INDEX_MAC_A)) {
             uint8_t calculated_mac[8];
-            felica_calculate_mac_write(
+            felica_calculate_mac_write_block(
                 &instance->auth.des_context,
                 instance->auth.session_key.data,
                 instance->data->data.fs.rc.data,
                 data->blocks[1].data + 8,
+                items[0]->block_number,
                 data->blocks[0].data,
                 calculated_mac);
 
@@ -648,7 +665,8 @@ static void felica_handler_write_reg_block(
     const FelicaBlockData* data_block) {
     UNUSED(block_number);
 
-    typedef struct {
+    // Packed: a 64-bit load faults if the data in the frame is not aligned to 4 bytes
+    typedef struct FURI_PACKED {
         uint32_t A;
         uint32_t B;
         uint64_t C;

@@ -65,6 +65,8 @@ static NfcCommand slix_listener_run(NfcGenericEvent event, void* context) {
         if(error == SlixErrorWrongPassword) {
             command = NfcCommandSleep;
         }
+    } else if(iso15693_3_event->type == Iso15693_3ListenerEventTypeFieldOff) {
+        instance->session_state = (SlixListenerSessionState){};
     }
 
     return command;

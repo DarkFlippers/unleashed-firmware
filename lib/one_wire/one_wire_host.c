@@ -1,4 +1,5 @@
 #include <furi.h>
+#include <furi_hal_cortex.h>
 
 /**
  * Timings based on Application Note 126:
@@ -59,6 +60,24 @@ static const OneWireHostTimings onewire_host_timings_tm01x = {
     .i = 140,
     .j = 410,
 };
+
+// Write-0 low is 40 us instead of 64; high grows so the slot stays 78 us. Measured on one
+// RW1990.1 clone: 35-45 us works, 30 us garbles commands, 50+ us browns it out.
+static const OneWireHostTimings onewire_host_timings_short_write_0 = {
+    .a = 9,
+    .b = 64,
+    .c = 40,
+    .d = 38,
+    .e = 9,
+    .f = 55,
+    .g = 0,
+    .h = 480,
+    .i = 70,
+    .j = 410,
+};
+
+// Rejects shorter glitches; a presence pulse is 60-240 us
+#define ONEWIRE_HOST_LOW_DEBOUNCE_US 30
 
 struct OneWireHost {
     const GpioPin* gpio_pin;
@@ -379,4 +398,25 @@ void onewire_host_set_timings_tm01x(OneWireHost* host) {
     furi_check(host);
 
     host->timings = &onewire_host_timings_tm01x;
+}
+
+void onewire_host_set_timings_short_write_0(OneWireHost* host) {
+    furi_check(host);
+
+    host->timings = &onewire_host_timings_short_write_0;
+}
+
+bool onewire_host_wait_for_low(OneWireHost* host, uint32_t timeout_us) {
+    furi_check(host);
+
+    const FuriHalCortexTimer timer = furi_hal_cortex_timer_get(timeout_us);
+
+    while(!furi_hal_cortex_timer_is_expired(timer)) {
+        if(furi_hal_gpio_read(host->gpio_pin)) continue;
+
+        furi_delay_us(ONEWIRE_HOST_LOW_DEBOUNCE_US);
+        if(!furi_hal_gpio_read(host->gpio_pin)) return true;
+    }
+
+    return false;
 }

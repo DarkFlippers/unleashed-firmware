@@ -82,7 +82,7 @@ void lfrfid_worker_free(LFRFIDWorker* worker);
  */
 void lfrfid_worker_start_thread(LFRFIDWorker* worker);
 
-/** Stop LF-RFID worker thread
+/** Stop LF-RFID worker thread and the running mode, wait until both ended
  *
  * @param      worker  The worker
  */

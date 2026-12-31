@@ -21,6 +21,13 @@
 #define NFC_TRACE_PM3_SEL_CL1       (0x93)
 #define NFC_TRACE_PM3_MAX_SYNTH_LEN (9U)
 
+// ISO15693 reply at the high data rate, the only one the Flipper sends. PM3 counts the whole SOF
+// and EOF, but the silence that opens the one and closes the other is not transmitted
+#define NFC_TRACE_PM3_15_DURATION_UNIT (32U)
+#define NFC_TRACE_PM3_15_FC_PER_BYTE   (4096U)
+#define NFC_TRACE_PM3_15_FC_SOF_EOF    (4096U)
+#define NFC_TRACE_PM3_15_FC_SILENCE    (768U)
+
 static size_t nfc_trace_pm3_bytes(size_t bits) {
     return (bits + 7U) / 8U;
 }
@@ -31,9 +38,9 @@ size_t nfc_trace_record_payload_size(const NfcTraceRecord* record) {
     return len + (parity ? nfc_trace_pm3_bytes(len) : 0);
 }
 
-void nfc_trace_pm3_init(NfcTracePm3* ctx, bool iso14443a) {
+void nfc_trace_pm3_init(NfcTracePm3* ctx, NfcTracePm3Tech tech) {
     memset(ctx, 0, sizeof(*ctx));
-    ctx->iso14443a = iso14443a;
+    ctx->tech = tech;
 }
 
 static uint8_t nfc_trace_pm3_odd_parity(uint8_t byte) {
@@ -113,7 +120,7 @@ static size_t nfc_trace_pm3_put(
 
     uint8_t* out_parity = &out[NFC_TRACE_PM3_HEADER_SIZE + len];
     memset(out_parity, 0, parity_len);
-    if(ctx->iso14443a && bits >= 8U) {
+    if(ctx->tech == NfcTracePm3TechIso14443a && bits >= 8U) {
         for(size_t i = 0; i < len; i++) {
             const uint8_t bit = parity ? ((parity[i / 8U] >> (i % 8U)) & 1U) :
                                          nfc_trace_pm3_odd_parity(data[i]);
@@ -166,6 +173,12 @@ static void nfc_trace_pm3_synth(
     synth->timestamp += duration + 1U;
 }
 
+size_t nfc_trace_record_frames(const NfcTraceRecord* record) {
+    if(record->type != NfcTraceRecordTypeActivated) return 1U;
+    // WUPA and ATQA, then four frames per cascade level
+    return (record->bits / 8U == 4U + 3U) ? 6U : 10U;
+}
+
 static size_t nfc_trace_pm3_activation(
     NfcTracePm3* ctx,
     const NfcTraceRecord* record,
@@ -173,7 +186,9 @@ static size_t nfc_trace_pm3_activation(
     uint8_t* out,
     size_t out_size) {
     const size_t uid_len = record->bits / 8U - 3U;
-    if(!ctx->iso14443a || record->bits % 8U || (uid_len != 4U && uid_len != 7U)) return 0;
+    if(ctx->tech != NfcTracePm3TechIso14443a || record->bits % 8U ||
+       (uid_len != 4U && uid_len != 7U))
+        return 0;
 
     const uint8_t* uid = payload;
     const uint8_t* atqa = &payload[uid_len];
@@ -244,16 +259,26 @@ size_t nfc_trace_pm3_convert(
     const uint8_t* parity = (record->flags & NFC_TRACE_RECORD_FLAG_PARITY) ? &payload[len] : NULL;
 
     const int64_t end_cycles = nfc_trace_pm3_unwrap(ctx, record->end, record->tick);
-    const uint32_t end = nfc_trace_pm3_to_fc(end_cycles);
-    uint32_t start;
-    if(ctx->iso14443a) {
-        // The end is the reliable timestamp; the start follows from the bit count
-        const uint32_t duration = nfc_trace_pm3_nominal_fc(record->bits, response);
-        start = end > duration ? end - duration : 0;
-    } else {
-        start = nfc_trace_pm3_to_fc(end_cycles - (uint32_t)(record->end - record->start));
+    uint32_t end = nfc_trace_pm3_to_fc(end_cycles);
+    uint32_t duration =
+        end - nfc_trace_pm3_to_fc(end_cycles - (uint32_t)(record->end - record->start));
+    uint32_t duration_unit = 1U;
+
+    // Where a frame's end is the reliable timestamp, its start follows from the length
+    if(ctx->tech == NfcTracePm3TechIso14443a) {
+        duration = nfc_trace_pm3_nominal_fc(record->bits, response);
+    } else if(ctx->tech == NfcTracePm3TechIso15693) {
+        duration_unit = NFC_TRACE_PM3_15_DURATION_UNIT;
+        if(response) {
+            duration = len * NFC_TRACE_PM3_15_FC_PER_BYTE + NFC_TRACE_PM3_15_FC_SOF_EOF;
+            end += NFC_TRACE_PM3_15_FC_SILENCE;
+        }
     }
 
+    const uint32_t units = (duration + duration_unit / 2U) / duration_unit;
+    duration = units * duration_unit;
+    const uint32_t start = end > duration ? end - duration : 0;
+
     return nfc_trace_pm3_put(
-        ctx, out, out_size, start, end - start, response, payload, record->bits, parity);
+        ctx, out, out_size, start, units, response, payload, record->bits, parity);
 }

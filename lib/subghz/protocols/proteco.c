@@ -164,11 +164,19 @@ static bool subghz_protocol_encoder_proteco_get_upload(void* context) {
 
 SubGhzProtocolStatus
     subghz_protocol_encoder_proteco_deserialize(void* context, FlipperFormat* flipper_format) {
-    return subghz_protocol_encoder_common_deserialize(
+    SubGhzProtocolEncoderProteco* instance = context;
+    SubGhzProtocolStatus ret = subghz_protocol_encoder_common_deserialize(
         context,
         flipper_format,
         subghz_protocol_proteco_const.min_count_bit_for_found,
         subghz_protocol_encoder_proteco_get_upload);
+
+    // Edit Button saves flipper_format, so it needs the key that was sent
+    if((ret == SubGhzProtocolStatusOk) &&
+       !subghz_block_generic_update_hex_u64(flipper_format, "Key", instance->generic.data)) {
+        ret = SubGhzProtocolStatusErrorParserKey;
+    }
+    return ret;
 }
 
 void* subghz_protocol_decoder_proteco_alloc(SubGhzEnvironment* environment) {

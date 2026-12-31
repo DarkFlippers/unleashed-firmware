@@ -7,8 +7,12 @@
 #include <bit_lib/bit_lib.h>
 #include <nfc/protocols/mf_classic/mf_classic_poller_sync.h>
 #include "../../api/mosgortrans/mosgortrans_util.h"
+#include "mf_classic_parser_util.h"
+#include "plantain_parser_util.h"
 
 #define TAG "Troika"
+
+#define TROIKA_1K_DATA_SECTOR 11
 
 typedef struct {
     uint64_t a;
@@ -86,11 +90,11 @@ static bool troika_get_card_config(TroikaCardConfig* config, MfClassicType type)
     bool success = true;
 
     if(type == MfClassicType1k) {
-        config->data_sector = 11;
+        config->data_sector = TROIKA_1K_DATA_SECTOR;
         config->keys = troika_1k_keys;
     } else if(type == MfClassicType2k) {
         // Plus 2K SL1: read as the Classic 1K it presents (same lower-sector keys/data sector).
-        config->data_sector = 11;
+        config->data_sector = TROIKA_1K_DATA_SECTOR;
         config->keys = troika_1k_keys;
     } else if(type == MfClassicType4k) {
         config->data_sector = 8; // Further testing needed
@@ -102,35 +106,11 @@ static bool troika_get_card_config(TroikaCardConfig* config, MfClassicType type)
     return success;
 }
 
-static bool troika_verify_type(Nfc* nfc, MfClassicType type) {
-    bool verified = false;
-
-    do {
-        TroikaCardConfig cfg = {};
-        if(!troika_get_card_config(&cfg, type)) break;
-
-        const uint8_t block_num = mf_classic_get_first_block_num_of_sector(cfg.data_sector);
-        FURI_LOG_D(TAG, "Verifying sector %lu", cfg.data_sector);
-
-        MfClassicKey key = {0};
-        bit_lib_num_to_bytes_be(cfg.keys[cfg.data_sector].a, COUNT_OF(key.data), key.data);
-
-        MfClassicAuthContext auth_context;
-        MfClassicError error =
-            mf_classic_poller_sync_auth(nfc, block_num, &key, MfClassicKeyTypeA, &auth_context);
-        if(error != MfClassicErrorNone) {
-            FURI_LOG_D(TAG, "Failed to read block %u: %d", block_num, error);
-            break;
-        }
-        FURI_LOG_D(TAG, "Verify success!");
-        verified = true;
-    } while(false);
-
-    return verified;
-}
-
 static bool troika_verify(Nfc* nfc) {
-    return troika_verify_type(nfc, MfClassicType1k) || troika_verify_type(nfc, MfClassicType4k);
+    // A 4K card has the same key in this sector. A Troika + Plantain card does not, and is left to
+    // the two_cities parser, since the Troika keys open only 6 of its sectors
+    return mf_classic_parser_key_a_auth(
+        nfc, TROIKA_1K_DATA_SECTOR, troika_1k_keys[TROIKA_1K_DATA_SECTOR].a);
 }
 
 static bool troika_read(Nfc* nfc, NfcDevice* device) {
@@ -195,12 +175,10 @@ static bool troika_parse(const NfcDevice* device, FuriString* parsed_data) {
         if(!troika_get_card_config(&cfg, data->type)) break;
 
         // Verify key
-        const MfClassicSectorTrailer* sec_tr =
-            mf_classic_get_sector_trailer_by_sector(data, cfg.data_sector);
+        if(!mf_classic_parser_has_key_a(data, cfg.data_sector, cfg.keys[cfg.data_sector].a)) break;
 
-        const uint64_t key =
-            bit_lib_bytes_to_num_be(sec_tr->key_a.data, COUNT_OF(sec_tr->key_a.data));
-        if(key != cfg.keys[cfg.data_sector].a) break;
+        // The two_cities parser shows both halves of a hybrid card
+        if(mf_classic_parser_has_key_a(data, PLANTAIN_PURSE_SECTOR, PLANTAIN_PURSE_KEY_A)) break;
 
         FuriString* metro_result = furi_string_alloc();
         FuriString* ground_result = furi_string_alloc();

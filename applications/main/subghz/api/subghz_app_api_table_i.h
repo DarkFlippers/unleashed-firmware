@@ -30,4 +30,6 @@ static constexpr auto subghz_app_api_table = sort(create_array_t<sym_entry>(
         subghz_txrx_radio_device_set,
         SubGhzRadioDeviceType,
         (SubGhzTxRx*, SubGhzRadioDeviceType)),
-    API_METHOD(subghz_txrx_radio_device_is_external_connected, bool, (SubGhzTxRx*, const char*))));
+    API_METHOD(subghz_txrx_radio_device_is_external_connected, bool, (SubGhzTxRx*, const char*)),
+    // Ignore List: opens on the protocol of the signal selected in Read
+    API_METHOD(subghz_history_get_protocol, const SubGhzProtocol*, (SubGhzHistory*, uint16_t))));

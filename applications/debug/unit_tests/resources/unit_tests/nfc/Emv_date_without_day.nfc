@@ -1,0 +1,29 @@
+Filetype: Flipper NFC device
+Version: 4
+# Synthetic, not a dump of a real card
+# The expiration date has no day, as in the track data. The number is a test number
+Device type: EMV
+UID: 11 22 33 44
+ATQA: 00 04
+SAK: 20
+T0: 78
+TA(1): 80
+TB(1): 70
+TC(1): 02
+Cardholder name: 
+Application name: 
+Application label: VISA
+PAN length: 8
+PAN: 41 11 11 11 11 11 11 11
+AID length: 7
+AID: A0 00 00 00 03 10 10
+Application interchange profile: 00 00
+Country code: 00 00
+Currency code: 00 00
+Expiration year: 30
+Expiration month: 12
+Expiration day: 00
+Effective year: 26
+Effective month: 01
+Effective day: 15
+PIN try counter: 3

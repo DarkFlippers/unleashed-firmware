@@ -94,14 +94,24 @@ void ibutton_scene_write_on_enter(void* context) {
 
     // Write ID only: write_copy rewrites the same chip and never consults write targets, so
     // an empty blank list must not block it. Knowable before the worker runs, so say it
-    // rather than flashing up a writing screen the first tick would replace a second later.
+    // rather than flashing up a writing screen the first tick would replace.
     if(ibutton->write_mode == iButtonWriteModeId && enabled == 0) {
         ibutton_scene_write_show_error(ibutton, "No blanks enabled.\nEnable one in\nSettings");
         view_dispatcher_switch_to_view(ibutton->view_dispatcher, iButtonViewWidget);
         return;
     }
 
-    ibutton_scene_write_draw(ibutton, NULL);
+    // The only type that can be tried is named up front: one that can rule the blank out is
+    // never announced without a blank, and any other would show only once the first pass
+    // starts.
+    const iButtonWriteTargetMask candidates =
+        enabled & ibutton_protocols_get_write_targets(ibutton->protocols, key);
+    const bool sole = ibutton->write_mode == iButtonWriteModeId && candidates &&
+                      !(candidates & (candidates - 1));
+    ibutton_scene_write_draw(
+        ibutton, sole ? ibutton_write_target_name(__builtin_ctz(candidates)) : NULL);
+    // Blank types announced in the current pass, see the NoDetect event
+    scene_manager_set_scene_state(ibutton->scene_manager, iButtonSceneWrite, 0);
 
     ibutton_worker_write_set_callback(worker, ibutton_scene_write_callback, ibutton);
     ibutton_worker_set_write_targets(worker, enabled);
@@ -127,9 +137,14 @@ bool ibutton_scene_write_on_event(void* context, SceneManagerEvent event) {
            (event.event == iButtonCustomEventWorkerWriteSameKey)) {
             scene_manager_next_scene(scene_manager, iButtonSceneWriteSuccess);
         } else if(event.event == iButtonCustomEventWorkerWriteNoDetect) {
-            // The pass gave up, so drop the blank type it was last trying - leaving it up
-            // claims a write is in progress until the next tick a second later.
-            ibutton_scene_write_draw(ibutton, NULL);
+            // A pass that announced several blank types gave up, so drop the last one -
+            // leaving it up claims that type is being tried until the next tick a second later.
+            // A pass that announced one type or none keeps it: that type is the only candidate
+            // left.
+            if(scene_manager_get_scene_state(scene_manager, iButtonSceneWrite) > 1) {
+                ibutton_scene_write_draw(ibutton, NULL);
+            }
+            scene_manager_set_scene_state(scene_manager, iButtonSceneWrite, 0);
             ibutton_notification_message(ibutton, iButtonNotificationMessageEmulateBlink);
         } else if(event.event == iButtonCustomEventWorkerWriteCannotWrite) {
             // The reason comes from the protocol, as on the read error screen.
@@ -139,6 +154,10 @@ bool ibutton_scene_write_on_event(void* context, SceneManagerEvent event) {
             ibutton_scene_write_show_error(ibutton, furi_string_get_cstr(reason));
             furi_string_free(reason);
         } else if(event.event == iButtonCustomEventWorkerWriteStartTarget) {
+            scene_manager_set_scene_state(
+                scene_manager,
+                iButtonSceneWrite,
+                scene_manager_get_scene_state(scene_manager, iButtonSceneWrite) + 1);
             ibutton_scene_write_draw(ibutton, ibutton_worker_get_write_chip_name(ibutton->worker));
         } else if(event.event == iButtonCustomEventWorkerWriteNoEnabledTarget) {
             ibutton_scene_write_show_error(ibutton, "No enabled blank\ncan write this key");

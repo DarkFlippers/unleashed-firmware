@@ -31,17 +31,16 @@ NfcTraceMode nfc_trace_mode_load(void) {
     furi_record_close(RECORD_STORAGE);
 
     NfcTraceSettings settings = {};
-    if(!exists ||
-       !saved_struct_load(
-           NFC_TRACE_SETTINGS_PATH,
-           &settings,
-           sizeof(settings),
-           NFC_TRACE_SETTINGS_MAGIC,
-           NFC_TRACE_SETTINGS_VERSION) ||
-       settings.mode >= NfcTraceModeNum) {
+    if(!exists || !saved_struct_load(
+                      NFC_TRACE_SETTINGS_PATH,
+                      &settings,
+                      sizeof(settings),
+                      NFC_TRACE_SETTINGS_MAGIC,
+                      NFC_TRACE_SETTINGS_VERSION)) {
         return NfcTraceModeOff;
     }
-    return settings.mode;
+    // 2 was a separate mode that kept the reader's parity
+    return settings.mode ? NfcTraceModeOn : NfcTraceModeOff;
 }
 
 bool nfc_trace_mode_save(NfcTraceMode mode) {
@@ -55,7 +54,7 @@ bool nfc_trace_mode_save(NfcTraceMode mode) {
         NFC_TRACE_SETTINGS_VERSION);
 }
 
-NfcTrace* nfc_trace_start(Nfc* nfc, const NfcDevice* device, bool raw_rx_parity) {
+NfcTrace* nfc_trace_start(Nfc* nfc, const NfcDevice* device) {
     furi_check(device);
 
     // Checked before loading the plugin, which would otherwise come off the SD card for nothing
@@ -77,7 +76,7 @@ NfcTrace* nfc_trace_start(Nfc* nfc, const NfcDevice* device, bool raw_rx_parity)
     }
 
     const NfcTracePlugin* plugin = plugin_manager_get_ep(plugin_manager, 0);
-    NfcTraceWriter* writer = plugin->alloc(nfc, device, raw_rx_parity);
+    NfcTraceWriter* writer = plugin->alloc(nfc, device);
     if(!writer) {
         plugin_manager_free(plugin_manager);
         return NULL;
@@ -90,11 +89,12 @@ NfcTrace* nfc_trace_start(Nfc* nfc, const NfcDevice* device, bool raw_rx_parity)
     return instance;
 }
 
-void nfc_trace_stop(NfcTrace* instance) {
+uint32_t nfc_trace_stop(NfcTrace* instance) {
     furi_check(instance);
 
     // free() clears the callback and joins the writer thread, both plugin code, before the unload
-    instance->plugin->free(instance->writer);
+    const uint32_t lost = instance->plugin->free(instance->writer);
     plugin_manager_free(instance->plugin_manager);
     free(instance);
+    return lost;
 }

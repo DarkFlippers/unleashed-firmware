@@ -25,6 +25,10 @@ void subghz_scene_start_on_enter(void* context) {
     //place that can afford to go looking for a module plugged back in
     subghz_txrx_radio_device_poll_reacquire(subghz->txrx);
 
+    // Read relies on this to start empty, and the plugins below need the heap its signals hold
+    subghz_history_reset(subghz->history);
+    subghz->history_item_open = false;
+
     submenu_add_item(
         subghz->submenu, "Read", SubmenuIndexRead, subghz_scene_start_submenu_callback, subghz);
     submenu_add_item(
@@ -55,6 +59,12 @@ void subghz_scene_start_on_enter(void* context) {
         subghz);
     submenu_add_item(
         subghz->submenu,
+        "Ignore List",
+        SubmenuIndexIgnoreList,
+        subghz_scene_start_submenu_callback,
+        subghz);
+    submenu_add_item(
+        subghz->submenu,
         "Radio Settings",
         SubmenuIndexExtSettings,
         subghz_scene_start_submenu_callback,
@@ -73,42 +83,31 @@ bool subghz_scene_start_on_event(void* context, SceneManagerEvent event) {
         view_dispatcher_stop(subghz->view_dispatcher);
         return true;
     } else if(event.type == SceneManagerEventTypeCustom) {
+        scene_manager_set_scene_state(subghz->scene_manager, SubGhzSceneStart, event.event);
         if(event.event == SubmenuIndexReadRAW) {
-            scene_manager_set_scene_state(
-                subghz->scene_manager, SubGhzSceneStart, SubmenuIndexReadRAW);
             subghz_rx_key_state_set(subghz, SubGhzRxKeyStateIDLE);
             scene_manager_next_scene(subghz->scene_manager, SubGhzSceneReadRAW);
             return true;
         } else if(event.event == SubmenuIndexRead) {
             subghz_rx_key_state_set(subghz, SubGhzRxKeyStateIDLE);
-            scene_manager_set_scene_state(
-                subghz->scene_manager, SubGhzSceneStart, SubmenuIndexRead);
             scene_manager_next_scene(subghz->scene_manager, SubGhzSceneReceiver);
             return true;
         } else if(event.event == SubmenuIndexSaved) {
-            scene_manager_set_scene_state(
-                subghz->scene_manager, SubGhzSceneStart, SubmenuIndexSaved);
             scene_manager_next_scene(subghz->scene_manager, SubGhzSceneSaved);
             return true;
-        } else if(event.event == SubmenuIndexAddManually) {
-            scene_manager_set_scene_state(
-                subghz->scene_manager, SubGhzSceneStart, SubmenuIndexAddManually);
-            scene_manager_next_scene(subghz->scene_manager, SubGhzSceneSetType);
-            return true;
-        } else if(event.event == SubmenuIndexAddManuallyAdvanced) {
-            scene_manager_set_scene_state(
-                subghz->scene_manager, SubGhzSceneStart, SubmenuIndexAddManuallyAdvanced);
+        } else if(
+            event.event == SubmenuIndexAddManually ||
+            event.event == SubmenuIndexAddManuallyAdvanced) {
             scene_manager_next_scene(subghz->scene_manager, SubGhzSceneSetType);
             return true;
         } else if(event.event == SubmenuIndexFrequencyAnalyzer) {
-            scene_manager_set_scene_state(
-                subghz->scene_manager, SubGhzSceneStart, SubmenuIndexFrequencyAnalyzer);
             scene_manager_next_scene(subghz->scene_manager, SubGhzSceneFrequencyAnalyzer);
             dolphin_deed(DolphinDeedSubGhzFrequencyAnalyzer);
             return true;
+        } else if(event.event == SubmenuIndexIgnoreList) {
+            scene_manager_next_scene(subghz->scene_manager, SubGhzSceneIgnoreList);
+            return true;
         } else if(event.event == SubmenuIndexExtSettings) {
-            scene_manager_set_scene_state(
-                subghz->scene_manager, SubGhzSceneStart, SubmenuIndexExtSettings);
             scene_manager_next_scene(subghz->scene_manager, SubGhzSceneExtModuleSettings);
             return true;
         }

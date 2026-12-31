@@ -17,8 +17,9 @@ App(
     stack_size=3 * 1024,
     order=1,
     resources="resources",
-    # plugins/ ships as .fal - keep it out of the image. Exclusions are leaf names, not paths.
-    sources=["*.c*", "!plugins"],
+    # plugins/ and the CLI ship as .fal - keep them out of the image. Exclusions are leaf names,
+    # not paths.
+    sources=["*.c*", "!plugins", "!subghz_cli.c", "!subghz_chat.c"],
     fap_libs=["assets", "hwdrivers"],
     fap_icon="icon.png",
     fap_category="Sub-GHz",
@@ -81,4 +82,13 @@ App(
     entry_point="subghz_radio_settings_ep",
     requires=["subghz"],
     sources=["plugins/radio_settings/*.c"],
+)
+
+App(
+    appid="subghz_ignore_list",
+    apptype=FlipperAppType.PLUGIN,
+    targets=["f7"],
+    entry_point="subghz_ignore_list_ep",
+    requires=["subghz"],
+    sources=["plugins/ignore_list/*.c"],
 )

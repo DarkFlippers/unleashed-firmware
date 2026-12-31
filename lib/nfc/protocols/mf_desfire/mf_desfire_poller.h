@@ -279,14 +279,16 @@ MfDesfireError mf_desfire_poller_read_file_value(
     MfDesfireFileData* data);
 
 /**
- * @brief Read file records on MfDesfire card.
+ * @brief Read file records on MfDesfire card, oldest record first.
+ *
+ * Returns MfDesfireErrorRejected without asking the card if the records may not fit in memory.
  *
  * Must ONLY be used inside the callback function.
  *
  * @param[in, out] instance pointer to the instance to be used in the transaction.
  * @param[in] id file id to read data from.
- * @param[in] offset offset in bytes to start reading from.
- * @param[in] size number of bytes to read.
+ * @param[in] offset number of newest records to skip.
+ * @param[in] size total size in bytes of all the remaining records.
  * @param[out] data pointer to the MfDesfireFileData structure to be filled with file records data.
  * @return MfDesfireErrorNone on success, an error code on failure.
  */

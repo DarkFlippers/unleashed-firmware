@@ -11,8 +11,7 @@ void subghz_add_manually_scene_on_enter(SubGhz* subghz, SubGhzAddManuallyScene s
             subghz,
             &subghz->add_manually_plugin_manager,
             SUBGHZ_ADD_MANUALLY_PLUGIN_APP_ID,
-            SUBGHZ_ADD_MANUALLY_PLUGIN_PATH,
-            "Add Manually is\nmissing or\noutdated. Update\nresources.");
+            SUBGHZ_ADD_MANUALLY_PLUGIN_PATH);
         if(!subghz->add_manually_plugin) {
             return;
         }
@@ -26,7 +25,7 @@ bool subghz_add_manually_scene_on_event(
     SubGhzAddManuallyScene scene,
     SceneManagerEvent event) {
     if(!subghz->add_manually_plugin) {
-        return subghz_feature_plugin_handle_missing(subghz, event);
+        return subghz_feature_plugin_handle_exit(subghz, event);
     }
 
     return subghz->add_manually_plugin->scene[scene].on_event(subghz, event);
@@ -39,15 +38,6 @@ void subghz_add_manually_scene_on_exit(SubGhz* subghz, SubGhzAddManuallyScene sc
 }
 
 void subghz_add_manually_plugin_unload(SubGhz* subghz) {
-    if(subghz->add_manually_plugin) {
-        // byte_input keeps its header by reference and draws through it, so the string the last
-        // scene left there - a literal inside the plugin, including the empty one its own on_exit
-        // installs - has to go before the image does. Its result callback points into the plugin
-        // too, but only the draw path can still run by the time we are here. Reaching this branch
-        // at all means the app was allocated in full, so byte_input exists.
-        byte_input_set_header_text(subghz->byte_input, "");
-        subghz->add_manually_plugin = NULL;
-    }
-
+    subghz->add_manually_plugin = NULL;
     subghz_feature_plugin_unload(subghz, &subghz->add_manually_plugin_manager);
 }

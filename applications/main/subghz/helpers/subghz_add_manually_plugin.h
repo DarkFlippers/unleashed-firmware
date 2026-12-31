@@ -46,7 +46,7 @@ typedef struct {
  * by the loader; @p scene is passed second because the shims compile smaller that way. */
 void subghz_add_manually_scene_on_enter(SubGhz* subghz, SubGhzAddManuallyScene scene);
 
-/** Hand an event to @p scene, or turn a failed load into the error screen. */
+/** Hand an event to @p scene, or go back a scene if the plugin did not load. */
 bool subghz_add_manually_scene_on_event(
     SubGhz* subghz,
     SubGhzAddManuallyScene scene,
@@ -56,8 +56,7 @@ bool subghz_add_manually_scene_on_event(
 void subghz_add_manually_scene_on_exit(SubGhz* subghz, SubGhzAddManuallyScene scene);
 
 /**
- * @brief Unmap the plugin and take back what it left in the app's views. A no-op if nothing is
- *        mapped.
+ * @brief Unmap the plugin. A no-op if nothing is mapped.
  *
  * Belongs to the start scene and to app teardown, never to a scene the plugin implements: a
  * forward transition runs the current scene's on_exit with plugin frames still on the stack, and

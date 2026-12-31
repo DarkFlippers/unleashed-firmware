@@ -64,27 +64,6 @@ static const char* t5577_dump_view_modulation(uint32_t block0) {
     }
 }
 
-static const char* t5577_dump_view_bitrate(uint32_t block0) {
-    switch(t5577_config_bitrate(block0)) {
-    case LFRFID_T5577_BITRATE_RF_8:
-        return "RF/8";
-    case LFRFID_T5577_BITRATE_RF_16:
-        return "RF/16";
-    case LFRFID_T5577_BITRATE_RF_32:
-        return "RF/32";
-    case LFRFID_T5577_BITRATE_RF_40:
-        return "RF/40";
-    case LFRFID_T5577_BITRATE_RF_50:
-        return "RF/50";
-    case LFRFID_T5577_BITRATE_RF_64:
-        return "RF/64";
-    case LFRFID_T5577_BITRATE_RF_100:
-        return "RF/100";
-    default:
-        return "RF/128";
-    }
-}
-
 static const char* t5577_dump_view_pskcf(uint32_t block0) {
     // RF/2 is the field's zero, and both bits set is reserved, so this reads as a field.
     switch(t5577_config_psk_carrier(block0)) {
@@ -205,7 +184,8 @@ static void t5577_dump_view_draw_config(Canvas* canvas, const T5577Dump* dump) {
     }
     t5577_dump_view_draw_row(canvas, 0, "Modulation", text);
 
-    t5577_dump_view_draw_row(canvas, 1, "Bit rate", t5577_dump_view_bitrate(block0));
+    snprintf(text, sizeof(text), "RF/%u", t5577_config_rate(block0));
+    t5577_dump_view_draw_row(canvas, 1, "Bit rate", text);
 
     // How far the chip answers: blocks above this one are there but stay silent.
     snprintf(text, sizeof(text), "%u", t5577_config_max_block(block0));

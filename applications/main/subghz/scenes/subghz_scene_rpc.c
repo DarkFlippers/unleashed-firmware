@@ -77,8 +77,14 @@ bool subghz_scene_rpc_on_event(void* context, SceneManagerEvent event) {
                     rpc_system_app_set_error_text(
                         subghz->rpc_ctx, "Error in protocol parameters description");
                     break;
+                case SubGhzTxRxStartTxStateErrorNoMemory:
+                    subghz_block_generic_global.endless_tx = false;
+                    rpc_system_app_set_error_code(
+                        subghz->rpc_ctx, RpcAppSystemErrorCodeInternalParse);
+                    rpc_system_app_set_error_text(subghz->rpc_ctx, "Not enough memory");
+                    break;
 
-                default: //if(SubGhzTxRxStartTxStateOk)
+                case SubGhzTxRxStartTxStateOk:
                     result = true;
                     subghz_blink_start(subghz);
                     scene_manager_set_scene_state(
@@ -102,6 +108,9 @@ bool subghz_scene_rpc_on_event(void* context, SceneManagerEvent event) {
         } else if(event.event == SubGhzCustomEventSceneRpcLoad) {
             bool result = false;
             if(state == SubGhzRpcStateIdle) {
+                // The scene can load one file after another
+                subghz_txrx_reset_dynamic_and_custom_btns(subghz->txrx);
+                furi_string_set(subghz->file_path, subghz->file_path_tmp);
                 if(subghz_key_load(subghz, furi_string_get_cstr(subghz->file_path), false)) {
                     subghz_scene_rpc_emulation_show(subghz);
                     scene_manager_set_scene_state(

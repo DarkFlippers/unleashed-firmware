@@ -114,6 +114,23 @@ bool storage_path_already_open(FuriString* path, StorageData* storage) {
     return open;
 }
 
+bool storage_path_in_use(FuriString* path, StorageData* storage) {
+    const size_t size = furi_string_size(path);
+    StorageFileList_it_t it;
+
+    for(StorageFileList_it(it, storage->files); !StorageFileList_end_p(it);
+        StorageFileList_next(it)) {
+        const char* open_path = furi_string_get_cstr(StorageFileList_cref(it)->path);
+
+        if(strncasecmp(open_path, furi_string_get_cstr(path), size) == 0 &&
+           (open_path[size] == '\0' || open_path[size] == '/')) {
+            return true;
+        }
+    }
+
+    return false;
+}
+
 void storage_set_storage_file_data(const File* file, void* file_data, StorageData* storage) {
     StorageFile* storage_file_ref = storage_get_file(file, storage);
     furi_check(storage_file_ref != NULL);

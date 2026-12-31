@@ -16,7 +16,13 @@
         (value) &= ~(_one << (bit));  \
     })
 #define bit_write(value, bit, bitvalue) (bitvalue ? bit_set(value, bit) : bit_clear(value, bit))
-#define DURATION_DIFF(x, y)             (((x) < (y)) ? ((y) - (x)) : ((x) - (y)))
+// Integers only. Less code than (x < y) ? y - x : x - y, and used in every decoder
+#define DURATION_DIFF(x, y)                                          \
+    ({                                                               \
+        uint32_t _diff;                                              \
+        if(__builtin_sub_overflow((x), (y), &_diff)) _diff = -_diff; \
+        _diff;                                                       \
+    })
 
 #ifdef __cplusplus
 extern "C" {

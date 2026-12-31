@@ -22,6 +22,12 @@ void subghz_scene_save_success_on_enter(void* context) {
 
 bool subghz_scene_save_success_on_event(void* context, SceneManagerEvent event) {
     SubGhz* subghz = context;
+    // The popup only takes short presses, a long Back gets here. The name input behind it would save
+    // again, from a list that is empty after Rename or Add Manually
+    if(event.type == SceneManagerEventTypeBack) {
+        subghz_scene_save_success_popup_callback(subghz);
+        return true;
+    }
     if(event.type == SceneManagerEventTypeCustom) {
         if(event.event == SubGhzCustomEventSceneSaveSuccess) {
             if(!scene_manager_has_previous_scene(subghz->scene_manager, SubGhzSceneDecodeRAW)) {

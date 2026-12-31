@@ -309,8 +309,8 @@ static inline bool
  * @brief Save a finished layout
  *
  * The copy is written first, so a failed save never destroys the last whole layout; when the copy
- * is that layout, only the file is written. storage_common_rename() would not do: it is a copy
- * that ignores its own close.
+ * is that layout, only the file is written. storage_common_rename() would not do: it removes the
+ * file first, and a load takes a missing file for an unset layout.
  *
  * @return false if the file was not saved
  */

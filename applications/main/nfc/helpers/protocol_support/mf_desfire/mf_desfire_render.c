@@ -3,6 +3,7 @@
 #include "../iso14443_4a/iso14443_4a_render.h"
 
 #define MF_DESFIRE_RENDER_MAX_RECORD_SIZE (256U)
+#define MF_DESFIRE_RENDER_MAX_TEXT_SIZE   (8U * 1024U)
 
 void nfc_render_mf_desfire_info(
     const MfDesfireData* data,
@@ -268,25 +269,43 @@ void nfc_render_mf_desfire_file_settings_data(
         return;
     }
 
-    if(simple_array_get_count(data->data) == 0) {
+    const uint32_t data_size = simple_array_get_count(data->data);
+    if(data_size == 0) {
+        if(record_count > 0 && record_size > 0) {
+            furi_string_cat_str(str, "Data not read\n");
+        }
         return;
     }
 
     // Limit record size
-    bool trim_data = record_size > MF_DESFIRE_RENDER_MAX_RECORD_SIZE;
-    if(trim_data) {
-        record_size = MF_DESFIRE_RENDER_MAX_RECORD_SIZE;
-    }
+    const uint32_t max_shown_size = MIN(record_size, MF_DESFIRE_RENDER_MAX_RECORD_SIZE);
+
+    // Growing the text later would need the old and the new buffer at once.
+    // 6 characters per byte plus 32 per record is enough.
+    const uint32_t text_size = furi_string_size(str) + record_count * (max_shown_size * 6 + 32);
+    const uint32_t text_size_max =
+        MF_DESFIRE_RENDER_MAX_TEXT_SIZE + MF_DESFIRE_RENDER_MAX_RECORD_SIZE * 6;
+    furi_string_reserve(str, MIN(text_size, text_size_max));
 
     for(uint32_t rec = 0; rec < record_count; rec++) {
+        // A saved file may hold less data than its settings promise
+        const uint32_t record_start = rec * record_size;
+        if(record_start >= data_size) break;
+        const uint32_t shown_size = MIN(max_shown_size, data_size - record_start);
+
+        if(furi_string_size(str) > MF_DESFIRE_RENDER_MAX_TEXT_SIZE) {
+            furi_string_cat_printf(str, "%lu more records\n", record_count - rec);
+            break;
+        }
+
         furi_string_cat_printf(str, "record %lu\n", rec);
 
-        for(uint32_t ch = 0; ch < record_size; ch += 4) {
+        for(uint32_t ch = 0; ch < shown_size; ch += 4) {
             furi_string_cat_printf(str, "%03lx|", ch);
 
             for(uint32_t i = 0; i < 4; i++) {
-                if(ch + i < record_size) {
-                    const uint32_t data_index = rec * record_size + ch + i;
+                if(ch + i < shown_size) {
+                    const uint32_t data_index = record_start + ch + i;
                     const uint8_t data_byte =
                         *(const uint8_t*)simple_array_cget(data->data, data_index);
                     furi_string_cat_printf(str, "%02x ", data_byte);
@@ -295,8 +314,8 @@ void nfc_render_mf_desfire_file_settings_data(
                 }
             }
 
-            for(uint32_t i = 0; i < 4 && ch + i < record_size; i++) {
-                const uint32_t data_index = rec * record_size + ch + i;
+            for(uint32_t i = 0; i < 4 && ch + i < shown_size; i++) {
+                const uint32_t data_index = record_start + ch + i;
                 const uint8_t data_byte =
                     *(const uint8_t*)simple_array_cget(data->data, data_index);
                 if(isprint(data_byte)) {
@@ -308,7 +327,7 @@ void nfc_render_mf_desfire_file_settings_data(
 
             furi_string_push_back(str, '\n');
         }
-        if(trim_data) {
+        if(shown_size < record_size) {
             furi_string_cat_str(str, "...");
         }
 

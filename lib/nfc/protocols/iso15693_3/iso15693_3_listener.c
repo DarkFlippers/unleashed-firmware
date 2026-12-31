@@ -62,10 +62,9 @@ NfcCommand iso15693_3_listener_run(NfcGenericEvent event, void* context) {
     NfcEvent* nfc_event = event.event_data;
     NfcCommand command = NfcCommandContinue;
 
-    if(nfc_event->type == NfcEventTypeRxEnd) {
+    if(nfc_event->type == NfcEventTypeRxEnd && instance->state != Iso15693_3ListenerStateSilent) {
         BitBuffer* rx_buffer = nfc_event->data.buffer;
 
-        bit_buffer_reset(instance->tx_buffer);
         if(iso13239_crc_check(Iso13239CrcTypeDefault, rx_buffer)) {
             iso13239_crc_trim(rx_buffer);
 
@@ -76,6 +75,10 @@ NfcCommand iso15693_3_listener_run(NfcGenericEvent event, void* context) {
                     instance->iso15693_3_event.type = Iso15693_3ListenerEventTypeCustomCommand;
                     instance->iso15693_3_event.data->buffer = rx_buffer;
                     command = instance->callback(instance->generic_event, instance->context);
+                    // The HAL has no sleep for ISO15693
+                    if(command == NfcCommandSleep) {
+                        instance->state = Iso15693_3ListenerStateSilent;
+                    }
                 }
 
             } else if(error == Iso15693_3ErrorUidMismatch) {
@@ -94,6 +97,14 @@ NfcCommand iso15693_3_listener_run(NfcGenericEvent event, void* context) {
         } else {
             FURI_LOG_D(
                 TAG, "Wrong CRC, buffer size: %zu", bit_buffer_get_size(nfc_event->data.buffer));
+        }
+
+    } else if(nfc_event->type == NfcEventTypeFieldOff) {
+        iso15693_3_listener_ready(instance);
+        instance->session_state = (Iso15693_3ListenerSessionState){};
+        if(instance->callback) {
+            instance->iso15693_3_event.type = Iso15693_3ListenerEventTypeFieldOff;
+            instance->callback(instance->generic_event, instance->context);
         }
     }
 

@@ -203,8 +203,7 @@ static bool decode_id_file(const uint8_t* ef8_data, ClipperCardInfo* info);
 static bool decode_cash_file(const uint8_t* ef2_data, ClipperCardInfo* info);
 static bool get_map_item(uint16_t id, const IdMapping* map, size_t sz, const char** out);
 static bool get_agency_zone_name(uint16_t agency_id, uint16_t zone_id, const char** out);
-static void
-    decode_usd(int16_t amount_cents, bool* out_is_negative, int16_t* out_usd, uint16_t* out_cents);
+static void furi_string_cat_usd(FuriString* str, const char* name, int16_t amount_cents);
 static bool dump_ride_history(
     const uint8_t* index_file,
     const uint8_t* history_file,
@@ -264,21 +263,16 @@ static bool clipper_parse(const NfcDevice* device, FuriString* parsed_data) {
             break;
         if(!decode_cash_file(cash_data, &info)) break;
 
-        int16_t balance_usd;
-        uint16_t balance_cents;
-        bool _balance_is_negative;
-        decode_usd(info.balance_cents, &_balance_is_negative, &balance_usd, &balance_cents);
-
         furi_string_cat_printf(
             parsed_data,
             "\e#Clipper\n"
-            "Serial: %" PRIu32 "\n"
-            "Balance: $%d.%02u\n"
+            "Serial: %" PRIu32 "\n",
+            info.serial_number);
+        furi_string_cat_usd(parsed_data, "Balance", info.balance_cents);
+        furi_string_cat_printf(
+            parsed_data,
             "Type: %s\n"
             "\e#Last Update\n",
-            info.serial_number,
-            balance_usd,
-            balance_cents,
             device_description);
         if(info.last_updated_tm_1900 != 0)
             furi_string_cat_timestamp(
@@ -458,10 +452,6 @@ static bool dump_ride_event(const uint8_t* record, FuriString* parsed_data) {
     uint16_t vehicle_id = get_u16be(&record[0x0a]);
 
     int16_t fare_raw_cents = get_i16be(&record[6]);
-    bool _fare_is_negative;
-    int16_t fare_usd;
-    uint16_t fare_cents;
-    decode_usd(fare_raw_cents, &_fare_is_negative, &fare_usd, &fare_cents);
 
     uint32_t time_on_raw = get_u32be(&record[0x0c]);
     uint32_t time_off_raw = get_u32be(&record[0x10]);
@@ -478,14 +468,12 @@ static bool dump_ride_event(const uint8_t* record, FuriString* parsed_data) {
 
     furi_string_cat_str(parsed_data, "\e#Ride Record\n");
     furi_string_cat_timestamp(parsed_data, "Date: ", "\nTime: ", time_on_raw);
+    furi_string_cat_str(parsed_data, "\n");
+    furi_string_cat_usd(parsed_data, "Fare", fare_raw_cents);
     furi_string_cat_printf(
         parsed_data,
-        "\n"
-        "Fare: $%d.%02u\n"
         "Agency: %s (%04x)\n"
         "On: %s (%04x)\n",
-        fare_usd,
-        fare_cents,
         agency_name,
         agency_id,
         zone_on,
@@ -524,20 +512,11 @@ static bool get_agency_zone_name(uint16_t agency_id, uint16_t zone_id, const cha
     return false;
 }
 
-// Split a balance/fare amount from raw cents to dollars and cents portion,
-// automatically adjusting the cents portion so that it is always positive,
-// for easier display.
-static void
-    decode_usd(int16_t amount_cents, bool* out_is_negative, int16_t* out_usd, uint16_t* out_cents) {
-    *out_usd = amount_cents / 100;
-
-    if(amount_cents >= 0) {
-        *out_is_negative = false;
-        *out_cents = amount_cents % 100;
-    } else {
-        *out_is_negative = true;
-        *out_cents = (amount_cents * -1) % 100;
-    }
+// The sign comes first, as -$0.50 has no dollars to carry it
+static void furi_string_cat_usd(FuriString* str, const char* name, int16_t amount_cents) {
+    const int cents = ABS(amount_cents);
+    furi_string_cat_printf(
+        str, "%s: %s$%d.%02d\n", name, amount_cents < 0 ? "-" : "", cents / 100, cents % 100);
 }
 
 // Decode a raw 1900-based timestamp and append a human-readable form to a

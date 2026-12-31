@@ -605,7 +605,7 @@ void felica_calculate_session_key(
     mbedtls_des3_crypt_cbc(ctx, MBEDTLS_DES_ENCRYPT, FELICA_DATA_BLOCK_SIZE, iv, rc_reversed, out);
 }
 
-static bool felica_calculate_mac(
+bool felica_calculate_mac(
     mbedtls_des3_context* ctx,
     const uint8_t* session_key,
     const uint8_t* rc,
@@ -707,11 +707,12 @@ void felica_calculate_mac_read(
     felica_calculate_mac(ctx, session_key, rc, first_block, data, data_size_without_mac, mac);
 }
 
-void felica_calculate_mac_write(
+void felica_calculate_mac_write_block(
     mbedtls_des3_context* ctx,
     const uint8_t* session_key,
     const uint8_t* rc,
     const uint8_t* wcnt,
+    uint8_t block_number,
     const uint8_t* data,
     uint8_t* mac) {
     furi_check(ctx);
@@ -726,13 +727,24 @@ void felica_calculate_mac_write(
     uint8_t first_block[8];
 
     memcpy(block_data, wcnt, WCNT_length);
-    block_data[3] = FELICA_BLOCK_INDEX_STATE;
+    block_data[3] = block_number;
     felica_prepare_first_block(FelicaMACTypeWrite, block_data, WCNT_length + 1, first_block);
 
     uint8_t session_swapped[FELICA_DATA_BLOCK_SIZE];
     memcpy(session_swapped, session_key + 8, 8);
     memcpy(session_swapped + 8, session_key, 8);
     felica_calculate_mac(ctx, session_swapped, rc, first_block, data, FELICA_DATA_BLOCK_SIZE, mac);
+}
+
+void felica_calculate_mac_write(
+    mbedtls_des3_context* ctx,
+    const uint8_t* session_key,
+    const uint8_t* rc,
+    const uint8_t* wcnt,
+    const uint8_t* data,
+    uint8_t* mac) {
+    felica_calculate_mac_write_block(
+        ctx, session_key, rc, wcnt, FELICA_BLOCK_INDEX_STATE, data, mac);
 }
 
 void felica_write_directory_tree(const FelicaSystem* system, FuriString* str) {
