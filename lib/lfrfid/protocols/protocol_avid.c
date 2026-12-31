@@ -104,7 +104,7 @@ static bool protocol_avid_decode(const uint8_t* from, uint8_t* to) {
     if(plain[0] > 1) return false;
     if(protocol_avid_crc(plain) != (((uint16_t)plain[8] << 8) | key)) return false;
 
-    memcpy(to, plain, AVID_DECODED_DATA_SIZE);
+    memcpy(to, plain, AVID_DECODED_DATA_SIZE); //-V1086
     return true;
 }
 
