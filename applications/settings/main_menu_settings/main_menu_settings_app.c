@@ -135,7 +135,8 @@ static void main_menu_entry_clear(MainMenuEntry* entry) {
 }
 
 static size_t main_menu_settings_capacity(void) {
-    return FIRST_APP_IDX + loader_menu_config_slot_count() + LOADER_MENU_CONFIG_MAX_PINNED;
+    return FIRST_APP_IDX + loader_menu_config_slot_count() +
+           LOADER_MENU_CONFIG_MAX_PINNED;
 }
 
 // Every built-in is listed, hidden ones too
@@ -167,12 +168,12 @@ static const Icon* main_menu_settings_icon_for_name(const char* name) {
     if(strcmp(name, LOADER_APPLICATIONS_NAME) == 0) return &I_Apps_10px;
     if(strcmp(name, "Sub-GHz") == 0) return &I_sub1_10px;
     if(strcmp(name, "Sub-GHz Remote") == 0) return &I_subrem_10px;
-    if(strcmp(name, "125 kHz RFID") == 0) return &I_125_10px;
+    if(strcmp(name, "RFID") == 0 || strcmp(name, "125 kHz RFID") == 0) return &I_125_10px;
     if(strcmp(name, "NFC") == 0) return &I_Nfc_10px;
     if(strcmp(name, "Infrared") == 0) return &I_ir_10px;
     if(strcmp(name, "GPIO") == 0) return &I_gpio_10px;
     if(strcmp(name, "iButton") == 0) return &I_ibutt_10px;
-    if(strcmp(name, "Bad USB") == 0) return &I_badusb_10px;
+    if(strcmp(name, "USB") == 0 || strcmp(name, "Bad USB") == 0) return &I_badusb_10px;
     if(strcmp(name, "U2F") == 0) return &I_u2f_10px;
     if(strcmp(name, "Clock") == 0) return &I_clock_10px;
     if(strcmp(name, LOADER_MENU_CONFIG_SETTINGS_NAME) == 0) return &I_settings_10px;
@@ -349,6 +350,7 @@ static void main_menu_settings_add_config_item(const LoaderMenuConfigItem* item,
 
 static LoaderMenuConfigRead
     main_menu_settings_load(MainMenuSettingsApp* app, MainMenuSettingsModel* model) {
+    Storage* storage = furi_record_open(RECORD_STORAGE);
     model->items = malloc(main_menu_settings_capacity() * sizeof(MainMenuEntry));
     model->items[model->count++] =
         (MainMenuEntry){.kind = MainMenuEntryMenuStyle, .name = "Style"};
@@ -362,10 +364,11 @@ static LoaderMenuConfigRead
     model->items[model->count++] =
         (MainMenuEntry){.kind = MainMenuEntryAddExternal, .name = "Add external app"};
 
-    Storage* storage = furi_record_open(RECORD_STORAGE);
     MainMenuSettingsLoad load = {.app = app, .model = model, .storage = storage};
     const LoaderMenuConfigRead read = loader_menu_config_load(
         storage, main_menu_settings_add_config_item, &load, &load.icon_mode);
+    if(!storage_file_exists(storage, LOADER_MENU_CATEGORY_PATH))
+        model->layout_changed = true;
     furi_record_close(RECORD_STORAGE);
 
     model->icon_mode = main_menu_icon_mode_from_digit(load.icon_mode);
@@ -453,12 +456,8 @@ static void main_menu_settings_save(MainMenuSettingsApp* app) {
         // Not "Discard": a save that failed part way may already show in the menu. Back retries
         while(!loader_menu_config_save(storage, layout) &&
               main_menu_settings_dialog(
-                  app,
-                  "Save Failed",
-                  "Cannot write the menu\nlayout to the SD card.",
-                  "Exit",
-                  NULL,
-                  "Retry") != DialogMessageButtonLeft) {
+                  app, "Save Failed", "Cannot save menu\nlayout.", "Exit", NULL, "Retry") !=
+                  DialogMessageButtonLeft) {
         }
         furi_record_close(RECORD_STORAGE);
         furi_string_free(layout);
@@ -1140,7 +1139,7 @@ static void main_menu_settings_exit_callback(void* context) {
 }
 
 static MainMenuSettingsApp* main_menu_settings_app_alloc(void) {
-    MainMenuSettingsApp* app = malloc(sizeof(MainMenuSettingsApp));
+    MainMenuSettingsApp* app = calloc(1, sizeof(MainMenuSettingsApp));
     app->gui = furi_record_open(RECORD_GUI);
     app->dialogs = furi_record_open(RECORD_DIALOGS);
     app->notifications = furi_record_open(RECORD_NOTIFICATION);

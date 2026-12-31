@@ -10,7 +10,6 @@
 #include <gui/modules/file_browser_worker.h>
 #include <storage/storage.h>
 #include "../helpers/archive_files.h"
-#include "../helpers/archive_menu.h"
 #include "../helpers/archive_favorites.h"
 #include "gui/modules/file_browser_worker.h"
 
@@ -102,7 +101,8 @@ typedef struct {
 
     uint8_t menu_idx;
     bool menu;
-    menu_array_t context_menu;
+    uint8_t menu_count;
+    uint8_t context_menu[MENU_ITEMS];
     bool menu_file_manage;
     bool menu_can_switch;
     uint8_t clipboard_mode;

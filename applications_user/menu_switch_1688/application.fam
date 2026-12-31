@@ -1,0 +1,11 @@
+App(
+    appid="menu_switch_1688",
+    name="Menu Switch",
+    apptype=FlipperAppType.EXTERNAL,
+    entry_point="menu_switch_app",
+    stack_size=3072,
+    targets=["f7"],
+    fap_category="Tools",
+    fap_version="0.1",
+    fap_libs=["mbedtls"],
+)

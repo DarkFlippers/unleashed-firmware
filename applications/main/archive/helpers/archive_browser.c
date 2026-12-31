@@ -6,6 +6,7 @@
 #include <core/common_defines.h>
 #include <core/log.h>
 #include <gui/modules/file_browser_worker.h>
+#include <gui/modules/file_browser_worker_i.h>
 #include <flipper_application/flipper_application.h>
 
 static void
@@ -24,6 +25,13 @@ static void
             browser->view,
             ArchiveBrowserViewModel * model,
             {
+                const char* actual = file_browser_worker_get_path_current(browser->worker);
+                const char* root = archive_get_default_path(tab);
+                const size_t root_len = strlen(root);
+                if(strncmp(actual, root, root_len) == 0 &&
+                   (actual[root_len] == '/' || actual[root_len] == '\0')) {
+                    furi_string_set_str(browser->path, actual);
+                }
                 files_array_reset(model->files);
                 model->item_cnt = item_cnt;
                 model->item_idx = (file_idx > 0) ? file_idx : 0;
@@ -97,14 +105,15 @@ static void archive_file_browser_set_path(
     bool hide_dot_files) {
     furi_assert(browser);
     if(!browser->worker_running) {
-        browser->worker =
-            file_browser_worker_alloc(path, NULL, filter_ext, skip_assets, hide_dot_files);
+        browser->worker = file_browser_worker_alloc_paused(
+            path, NULL, filter_ext, skip_assets, hide_dot_files, false);
         file_browser_worker_set_callback_context(browser->worker, browser);
         file_browser_worker_set_folder_callback(browser->worker, archive_folder_open_cb);
         file_browser_worker_set_list_callback(browser->worker, archive_list_load_cb);
         file_browser_worker_set_item_callback(browser->worker, archive_list_item_cb);
         file_browser_worker_set_long_load_callback(browser->worker, archive_long_load_cb);
         browser->worker_running = true;
+        file_browser_worker_start(browser->worker);
     } else {
         furi_assert(browser->worker);
         file_browser_worker_set_config(
@@ -380,11 +389,10 @@ void archive_add_app_item(ArchiveBrowserView* browser, const char* name) {
         browser->view,
         ArchiveBrowserViewModel * model,
         {
-            files_array_push_back(model->files, item);
+            files_array_push_move(model->files, &item);
             model->item_cnt = files_array_size(model->files);
         },
         false);
-    ArchiveFile_t_clear(&item);
 }
 
 static bool archive_get_fap_meta(FuriString* file_path, FuriString* fap_name, uint8_t** icon_ptr) {
@@ -416,9 +424,8 @@ void archive_add_file_item(ArchiveBrowserView* browser, bool is_folder, const ch
     with_view_model(
         browser->view,
         ArchiveBrowserViewModel * model,
-        { files_array_push_back(model->files, item); },
+        { files_array_push_move(model->files, &item); },
         false);
-    ArchiveFile_t_clear(&item);
 }
 
 void archive_show_file_menu(ArchiveBrowserView* browser, bool show) {
@@ -430,7 +437,7 @@ void archive_show_file_menu(ArchiveBrowserView* browser, bool show) {
             if(show) {
                 model->menu = true;
                 model->menu_idx = 0;
-                menu_array_reset(model->context_menu);
+                model->menu_count = 0;
                 if(archive_is_item_in_array(model, model->item_idx)) {
                     model->menu_file_manage = false;
 
@@ -444,7 +451,7 @@ void archive_show_file_menu(ArchiveBrowserView* browser, bool show) {
                 model->menu_file_manage = false;
                 model->menu_idx = 0;
                 model->menu_can_switch = false;
-                menu_array_reset(model->context_menu);
+                model->menu_count = 0;
             }
         },
         true);
@@ -490,9 +497,12 @@ void archive_switch_tab(ArchiveBrowserView* browser, InputKey key) {
         }
     }
 
+    archive_open_tab(browser, tab);
+}
+
+void archive_open_tab(ArchiveBrowserView* browser, ArchiveTabEnum tab) {
     browser->is_root = true;
     archive_set_tab(browser, tab);
-
     furi_string_set(browser->path, archive_get_default_path(tab));
     bool tab_empty = true;
     if(tab == ArchiveTabFavorites) {
@@ -519,7 +529,7 @@ void archive_switch_tab(ArchiveBrowserView* browser, InputKey key) {
     }
 
     if((tab_empty) && (tab != ArchiveTabBrowser)) {
-        archive_switch_tab(browser, key);
+        archive_switch_tab(browser, browser->last_tab_switch_dir);
     } else {
         with_view_model(
             browser->view,
@@ -527,6 +537,14 @@ void archive_switch_tab(ArchiveBrowserView* browser, InputKey key) {
             {
                 model->item_idx = 0;
                 model->array_offset = 0;
+                if(tab_empty) {
+                    // Browser on an unmounted SD must not show rows from the last tab.
+                    files_array_reset(model->files);
+                    model->item_cnt = 0;
+                    model->list_offset = 0;
+                    model->folder_loading = false;
+                    model->list_loading = false;
+                }
             },
             false);
         archive_get_items(browser, furi_string_get_cstr(browser->path));
@@ -541,24 +559,33 @@ void archive_enter_dir(ArchiveBrowserView* browser, FuriString* path) {
     int32_t idx_temp = 0;
 
     with_view_model(
-        browser->view, ArchiveBrowserViewModel * model, { idx_temp = model->item_idx; }, false);
+        browser->view,
+        ArchiveBrowserViewModel * model,
+        {
+            idx_temp = model->item_idx;
+            model->folder_loading = true;
+        },
+        true);
 
     furi_string_set(browser->path, path);
-
-    file_browser_worker_folder_enter(browser->worker, path, idx_temp);
+    file_browser_worker_folder_enter(browser->worker, browser->path, idx_temp);
 }
 
 void archive_leave_dir(ArchiveBrowserView* browser) {
     furi_assert(browser);
-
-    size_t dirname_start = furi_string_search_rchar(browser->path, '/');
-    furi_string_left(browser->path, dirname_start);
-
+    if(!browser->worker_running || archive_is_home(browser)) return;
+    with_view_model(
+        browser->view, ArchiveBrowserViewModel * model, { model->folder_loading = true; }, true);
     file_browser_worker_folder_exit(browser->worker);
 }
 
 void archive_refresh_dir(ArchiveBrowserView* browser) {
     furi_assert(browser);
+    // Opening Archive with no SD card may not have started a disk worker yet.
+    if(!browser->worker_running || furi_string_start_with_str(browser->path, "/app:")) {
+        archive_open_tab(browser, archive_get_tab(browser));
+        return;
+    }
 
     int32_t idx_temp = 0;
 

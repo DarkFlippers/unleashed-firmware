@@ -1,7 +1,7 @@
 #include <gui/gui.h>
 #include <gui/icon_i.h>
 #include <gui/view_dispatcher.h>
-#include <gui/modules/menu.h>
+#include <gui/modules/menu_i.h>
 #include <gui/modules/submenu.h>
 #include <assets_icons.h>
 #include <applications.h>
@@ -9,6 +9,7 @@
 
 #include "loader.h"
 #include "loader_menu.h"
+#define LOADER_MENU_CATEGORY_ICONS
 #include "loader_menu_config.h"
 
 #define TAG "LoaderMenu"
@@ -57,6 +58,23 @@ static LoaderStatus loader_menu_start(const char* name) {
     return status;
 }
 
+const char* loader_menu_resolve_category(const char* args) {
+    if(args) {
+        for(size_t i = 0; i < COUNT_OF(loader_menu_category_labels); i++) {
+            const char* label = loader_menu_category_labels[i];
+            if(strcmp(args, label) == 0) return label;
+        }
+    }
+    return NULL;
+}
+
+static void loader_menu_category_callback(void* context, uint32_t index) {
+    UNUSED(context);
+    Loader* loader = furi_record_open(RECORD_LOADER);
+    loader_start_detached_with_gui_error(loader, LOADER_APPLICATIONS_NAME, (const char*)index);
+    furi_record_close(RECORD_LOADER);
+}
+
 static void loader_menu_item_callback(void* context, uint32_t index) {
     UNUSED(context);
     loader_menu_start((const char*)index);
@@ -86,8 +104,8 @@ static uint32_t loader_menu_exit(void* context) {
 }
 
 static void loader_menu_add_builtin(LoaderMenuBuild* build, const LoaderMenuConfigItem* item) {
-    const Icon* icon = item->app_icon; // NULL: menu_add_item() gives Apps the default icon
-    MenuItemCallback callback = loader_menu_item_callback;
+    const Icon* icon = item->app_icon;
+    MenuItemCallback callback = loader_menu_category_callback;
     if(item->locked) {
         icon = &A_Settings_14;
         callback = loader_menu_switch_to_settings;
@@ -245,7 +263,7 @@ LoaderMenu* loader_menu_alloc(void (*closed_cb)(void*), void* context, const Men
     LoaderMenu* loader_menu = calloc(1, sizeof(LoaderMenu));
     loader_menu->closed_cb = closed_cb;
     loader_menu->context = context;
-    loader_menu->primary_menu = menu_alloc();
+    loader_menu->primary_menu = menu_alloc_sized(loader_menu_config_slot_count());
     menu_set_style(loader_menu->primary_menu, style);
     loader_menu_build_menu(loader_menu);
     loader_menu->thread = furi_thread_alloc_ex(TAG, 1024, loader_menu_thread, loader_menu);

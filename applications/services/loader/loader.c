@@ -737,10 +737,10 @@ static void loader_do_menu_closed(Loader* loader) {
     }
 }
 
-static void loader_do_applications_show(Loader* loader) {
+static void loader_do_applications_show(Loader* loader, const char* mode) {
     if(!loader->loader_applications) {
         loader->loader_applications =
-            loader_applications_alloc(loader_applications_closed_callback, loader);
+            loader_applications_alloc(loader_applications_closed_callback, loader, mode);
     }
 }
 
@@ -870,11 +870,13 @@ static LoaderMessageLoaderStatusResult loader_do_start_by_name(
             break;
         }
 
-        // check Applications
+        // A browser is a launcher, not the Loader-owned application. It has no
+        // AppClosed event to release app.launch_path; leave app metadata untouched.
+
         if(strcmp(name, LOADER_APPLICATIONS_NAME) == 0) {
-            loader_do_applications_show(loader);
+            loader_do_applications_show(loader, loader_menu_resolve_category(args));
             status.value = loader_make_success_status(error_message);
-            break;
+            return status;
         }
 
         LoaderEvent event;
@@ -891,6 +893,7 @@ static LoaderMessageLoaderStatusResult loader_do_start_by_name(
             if(app) {
                 // Nothing to read, but an internal app pays its own startup in full (SubGHz)
                 loader_do_show_loading(loader);
+
                 loader_start_internal_app(loader, app, args);
                 loader_do_hide_loading(loader);
                 status.value = loader_make_success_status(error_message);
@@ -1029,6 +1032,7 @@ static void loader_do_app_closed(Loader* loader) {
     }
 
     furi_string_free(loader->app.launch_path);
+    loader->app.launch_path = NULL;
 
     FURI_LOG_I(TAG, "Application stopped. Free heap: %zu", memmgr_get_free_heap());
 

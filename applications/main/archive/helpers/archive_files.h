@@ -72,6 +72,10 @@ static void ArchiveFile_t_init_set(ArchiveFile_t* obj, const ArchiveFile_t* src)
     obj->is_text_file = src->is_text_file;
 }
 
+static void ArchiveFile_t_init_move(ArchiveFile_t* obj, ArchiveFile_t* src) {
+    *obj = *src;
+}
+
 static void ArchiveFile_t_set(ArchiveFile_t* obj, const ArchiveFile_t* src) {
     furi_string_set(obj->path, src->path);
     obj->type = src->type;
@@ -126,6 +130,7 @@ static int ArchiveFile_t_cmp(const ArchiveFile_t* a, const ArchiveFile_t* b) {
     (INIT(API_2(ArchiveFile_t_init)),         \
      SET(API_6(ArchiveFile_t_set)),           \
      INIT_SET(API_6(ArchiveFile_t_init_set)), \
+     INIT_MOVE(API_6(ArchiveFile_t_init_move)), \
      CLEAR(API_2(ArchiveFile_t_clear)),       \
      CMP(API_6(ArchiveFile_t_cmp)),           \
      SWAP(M_SWAP_DEFAULT),                    \

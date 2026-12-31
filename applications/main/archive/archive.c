@@ -1,4 +1,5 @@
 #include "archive_i.h"
+#include "helpers/archive_browser.h"
 
 static bool archive_custom_event_callback(void* context, uint32_t event) {
     furi_assert(context);
@@ -15,11 +16,15 @@ static bool archive_back_event_callback(void* context) {
 static void archive_tick_event_callback(void* context) {
     furi_assert(context);
     ArchiveApp* archive = context;
+    if(atomic_exchange(&archive->loader_refresh_pending, false)) {
+        scene_manager_handle_custom_event(archive->scene_manager, ArchiveBrowserEventListRefresh);
+    }
     scene_manager_handle_tick_event(archive->scene_manager);
 }
 
 ArchiveApp* archive_alloc(void) {
     ArchiveApp* archive = malloc(sizeof(ArchiveApp));
+    atomic_init(&archive->loader_refresh_pending, false);
 
     archive->gui = furi_record_open(RECORD_GUI);
     archive->loader = furi_record_open(RECORD_LOADER);
@@ -111,8 +116,6 @@ void archive_show_loading_popup(ArchiveApp* context, bool show) {
 }
 
 int32_t archive_app(void* p) {
-    UNUSED(p);
-
     ArchiveApp* archive = archive_alloc();
     view_dispatcher_attach_to_gui(
         archive->view_dispatcher, archive->gui, ViewDispatcherTypeFullscreen);
@@ -120,6 +123,9 @@ int32_t archive_app(void* p) {
     // and until it does the GUI draws the desktop underneath. Put this here rather than in the
     // scene: that scene is re-entered from five others, where a view of ours is already up.
     view_dispatcher_show_loading(archive->view_dispatcher);
+    if(p && strcmp(p, ARCHIVE_START_BROWSER) == 0) {
+        archive_open_tab(archive->browser, ArchiveTabBrowser);
+    }
     scene_manager_next_scene(archive->scene_manager, ArchiveAppSceneBrowser);
     view_dispatcher_run(archive->view_dispatcher);
 

@@ -45,6 +45,9 @@ class Main(App):
             default="assets_icons",
         )
 
+        self.parser_icons.add_argument(
+            "--static-animations", default="", help="Comma-separated A_ symbols to emit as one frame"
+        )
         self.parser_icons.set_defaults(func=self.icons)
 
         self.parser_manifest = self.subparsers.add_parser(
@@ -105,7 +108,7 @@ class Main(App):
         self.parser_dolphin.set_defaults(func=self.dolphin)
 
     def _icon2header(self, file):
-        image = file2image(file)
+        image = file2image(file, optimize=True)
         if image.width > MAX_IMAGE_WIDTH or image.height > MAX_IMAGE_HEIGHT:
             raise Exception(
                 f"Image {file} is too big ({image.width}x{image.height} vs. {MAX_IMAGE_WIDTH}x{MAX_IMAGE_HEIGHT})"
@@ -129,6 +132,17 @@ class Main(App):
             ICONS_TEMPLATE_C_HEADER.format(assets_filename=self.args.filename)
         )
         icons = []
+        static_animations = set(filter(None, self.args.static_animations.split(",")))
+        encoded_frames = {}
+
+        def intern_frame(name, data):
+            canonical = encoded_frames.get(data)
+            if canonical is not None:
+                return canonical
+            encoded_frames[data] = name
+            icons_c.write(ICONS_TEMPLATE_C_FRAME.format(name=name, data=data))
+            return name
+
         # Traverse icons tree, append image data to source file
         for dirpath, dirnames, filenames in os.walk(self.args.input_directory):
             self.logger.debug(f"Processing directory {dirpath}")
@@ -148,7 +162,9 @@ class Main(App):
                     if filename == "frame_rate":
                         frame_rate = int(open(fullfilename, "r").read().strip())
                         continue
-                    elif not self._iconIsSupported(filename):
+                    elif (
+                        frame_count and icon_name in static_animations
+                    ) or not self._iconIsSupported(filename):
                         continue
                     self.logger.debug(f"Processing animation frame {filename}")
                     temp_width, temp_height, data = self._icon2header(fullfilename)
@@ -159,10 +175,7 @@ class Main(App):
                     assert width == temp_width
                     assert height == temp_height
                     frame_name = f"_{icon_name}_{frame_count}"
-                    frame_names.append(frame_name)
-                    icons_c.write(
-                        ICONS_TEMPLATE_C_FRAME.format(name=frame_name, data=data)
-                    )
+                    frame_names.append(intern_frame(frame_name, data))
                     frame_count += 1
                 assert frame_rate > 0
                 assert frame_count > 0
@@ -184,10 +197,7 @@ class Main(App):
                     )
                     fullfilename = os.path.join(dirpath, filename)
                     width, height, data = self._icon2header(fullfilename)
-                    frame_name = f"_{icon_name}_0"
-                    icons_c.write(
-                        ICONS_TEMPLATE_C_FRAME.format(name=frame_name, data=data)
-                    )
+                    frame_name = intern_frame(f"_{icon_name}_0", data)
                     icons_c.write(
                         ICONS_TEMPLATE_C_DATA.format(
                             name=f"_{icon_name}", data=f"{{{frame_name}}}"
@@ -195,6 +205,9 @@ class Main(App):
                     )
                     icons_c.write("\n")
                     icons.append((icon_name, width, height, 0, 1))
+        unknown = static_animations.difference(icon[0] for icon in icons)
+        if unknown:
+            raise ValueError(f"Unknown static animation symbols: {', '.join(sorted(unknown))}")
         # Create array of images:
         self.logger.debug("Finalizing source file")
         for name, width, height, frame_rate, frame_count in icons:

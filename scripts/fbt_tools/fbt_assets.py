@@ -121,13 +121,18 @@ def _proto_ver_generator(target, source, env):
         file.write("\n".join(version_file_data))
 
 
-def CompileIcons(env, target_dir, source_dir, *, icon_bundle_name="assets_icons"):
-    return env.IconBuilder(
+def CompileIcons(
+    env, target_dir, source_dir, *, icon_bundle_name="assets_icons", static_animations=""
+):
+    icons = env.IconBuilder(
         target_dir,
         None,
         ICON_SRC_DIR=source_dir,
         ICON_FILE_NAME=icon_bundle_name,
+        ICON_STATIC_ANIMATIONS=static_animations,
     )
+    env.Depends(icons, env.File(env.subst("${ASSETS_COMPILER}")))
+    return icons
 
 
 def generate(env):
@@ -158,6 +163,7 @@ def generate(env):
                             "${TARGET.dir}",
                             "--filename",
                             "${ICON_FILE_NAME}",
+                            "--static-animations=${ICON_STATIC_ANIMATIONS}",
                         ],
                     ],
                     "${ICONSCOMSTR}",

@@ -15,7 +15,7 @@ def _convert_image_to_bm(pair: set):
 
 
 def _convert_image(source_filename: str):
-    image = file2image(source_filename)
+    image = file2image(source_filename, optimize=True)
     return image.data
 
 

@@ -46,6 +46,7 @@ struct BrowserWorker {
     uint32_t load_offset;
     uint32_t load_count;
     bool skip_assets;
+    bool confined;
     bool hide_dot_files;
     IdxLastArray_t idx_last;
     ExtFilterArray_t ext_filter;
@@ -144,7 +145,7 @@ static bool browser_filter_by_name(BrowserWorker* browser, FuriString* name, boo
     return false;
 }
 
-static bool browser_folder_check_and_switch(FuriString* path) {
+static bool browser_folder_check_and_switch(BrowserWorker* browser, FuriString* path) {
     FileInfo file_info;
     Storage* storage = furi_record_open(RECORD_STORAGE);
     bool is_root = false;
@@ -172,14 +173,14 @@ static bool browser_folder_check_and_switch(FuriString* path) {
                 furi_string_get_cstr(path),
                 storage_error_get_desc(error));
         }
-        if(is_root) {
+        if(is_root || (browser->confined && furi_string_equal(path, browser->path_start))) {
             break;
         }
         is_root = browser_path_trim(path);
     }
 
     furi_record_close(RECORD_STORAGE);
-    return is_root;
+    return is_root || (browser->confined && furi_string_equal(path, browser->path_start));
 }
 
 static void browser_log_error(File* directory, FuriString* path, const char* what) {
@@ -220,7 +221,10 @@ static bool browser_folder_init(
 
     do {
         if(!storage_dir_open(directory, furi_string_get_cstr(path))) {
-            browser_log_error(directory, path, "open");
+            // Some release packs omit optional category directories (for example Media).
+            state = browser->confined && furi_string_equal(path, browser->path_start) &&
+                    storage_file_get_error(directory) == FSE_NOT_EXIST;
+            if(!state) browser_log_error(directory, path, "open");
             break;
         }
         state = true;
@@ -489,7 +493,7 @@ static int32_t browser_worker(void* context) {
 
         if(flags & WorkerEvtFolderEnter) {
             furi_string_set(path, browser->path_next);
-            bool is_root = browser_folder_check_and_switch(path);
+            bool is_root = browser_folder_check_and_switch(browser, path);
 
             // Push previous selected item index to history array
             IdxLastArray_push_back(browser->idx_last, browser->item_sel_idx);
@@ -510,12 +514,10 @@ static int32_t browser_worker(void* context) {
 
         if(flags & WorkerEvtFolderExit) {
             browser_path_trim(path);
-            bool is_root = browser_folder_check_and_switch(path);
-
+            bool is_root = browser_folder_check_and_switch(browser, path);
             int32_t file_idx = 0;
             bool opened = browser_folder_init(browser, path, filename, &items_cnt, &file_idx);
-            if(IdxLastArray_size(browser->idx_last) > 0) {
-                // Pop previous selected item index from history array
+            if(IdxLastArray_size(browser->idx_last)) {
                 IdxLastArray_pop_back(&file_idx, browser->idx_last);
             }
             furi_string_set(browser->path_current, path);
@@ -530,7 +532,7 @@ static int32_t browser_worker(void* context) {
         }
 
         if(flags & WorkerEvtFolderRefresh) {
-            bool is_root = browser_folder_check_and_switch(path);
+            bool is_root = browser_folder_check_and_switch(browser, path);
 
             int32_t file_idx = 0;
             furi_string_reset(filename);
@@ -548,8 +550,8 @@ static int32_t browser_worker(void* context) {
         if(flags & WorkerEvtLoad) {
             FURI_LOG_D(
                 TAG, "Load offset: %lu cnt: %lu", browser->load_offset, browser->load_count);
-            if(!folder_ok) {
-                // Already reported, and opening it again would only fail again
+            if(!folder_ok || (browser->confined && !items_cnt)) {
+                // Still emit the synthetic row; an empty category needs no second disk scan.
                 browser_load_aborted(browser, 0);
             } else if(items_cnt > BROWSER_SORT_THRESHOLD) {
                 browser_folder_load_chunked(
@@ -571,12 +573,13 @@ static int32_t browser_worker(void* context) {
     return 0;
 }
 
-BrowserWorker* file_browser_worker_alloc(
+BrowserWorker* file_browser_worker_alloc_paused(
     FuriString* path,
     const char* base_path,
     const char* ext_filter,
     bool skip_assets,
-    bool hide_dot_files) {
+    bool hide_dot_files,
+    bool confined) {
     BrowserWorker* browser = malloc(sizeof(BrowserWorker));
 
     IdxLastArray_init(browser->idx_last);
@@ -585,6 +588,7 @@ BrowserWorker* file_browser_worker_alloc(
     browser_parse_ext_filter(browser->ext_filter, ext_filter);
     browser->skip_assets = skip_assets;
     browser->hide_dot_files = hide_dot_files;
+    browser->confined = confined;
 
     browser->path_current = furi_string_alloc_set(path);
     browser->path_next = furi_string_alloc_set(path);
@@ -595,10 +599,24 @@ BrowserWorker* file_browser_worker_alloc(
     }
 
     browser->thread = furi_thread_alloc_ex("BrowserWorker", 2048, browser_worker, browser);
-    furi_thread_start(browser->thread);
-
     return browser;
 } //-V773
+
+void file_browser_worker_start(BrowserWorker* browser) {
+    furi_thread_start(browser->thread);
+}
+
+BrowserWorker* file_browser_worker_alloc(
+    FuriString* path,
+    const char* base_path,
+    const char* ext_filter,
+    bool skip_assets,
+    bool hide_dot_files) {
+    BrowserWorker* browser = file_browser_worker_alloc_paused(
+        path, base_path, ext_filter, skip_assets, hide_dot_files, false);
+    file_browser_worker_start(browser);
+    return browser;
+}
 
 void file_browser_worker_free(BrowserWorker* browser) {
     furi_check(browser);
