@@ -18,16 +18,19 @@ struct LoaderApplications {
     FuriThread* thread;
     void (*closed_cb)(void*);
     void* context;
+    char* folder; // Owned: the custom menu can close while the browser is running
 };
 
 static int32_t loader_applications_thread(void* p);
 
-LoaderApplications* loader_applications_alloc(void (*closed_cb)(void*), void* context) {
+LoaderApplications*
+    loader_applications_alloc(void (*closed_cb)(void*), void* context, const char* folder) {
     LoaderApplications* loader_applications = malloc(sizeof(LoaderApplications));
     loader_applications->thread =
         furi_thread_alloc_ex(TAG, 768, loader_applications_thread, (void*)loader_applications);
     loader_applications->closed_cb = closed_cb;
     loader_applications->context = context;
+    loader_applications->folder = folder ? strdup(folder) : NULL;
     furi_thread_start(loader_applications->thread);
     return loader_applications;
 }
@@ -36,6 +39,7 @@ void loader_applications_free(LoaderApplications* loader_applications) {
     furi_assert(loader_applications);
     furi_thread_join(loader_applications->thread);
     furi_thread_free(loader_applications->thread);
+    free(loader_applications->folder);
     free(loader_applications);
 }
 
@@ -91,17 +95,17 @@ static void loader_applications_back_callback(void* context) {
     loader_applications_queue_path(app, NULL);
 }
 
-static LoaderApplicationsApp* loader_applications_app_alloc(void) {
+static LoaderApplicationsApp* loader_applications_app_alloc(const char* folder) {
     LoaderApplicationsApp* app = malloc(sizeof(LoaderApplicationsApp)); //-V799
-    app->selected_path = furi_string_alloc_set(APPS_PATH);
     app->storage = furi_record_open(RECORD_STORAGE);
+    if(!folder || !storage_dir_exists(app->storage, folder)) folder = APPS_PATH;
+    app->selected_path = furi_string_alloc_set(folder);
     app->loader = furi_record_open(RECORD_LOADER);
     app->queue = furi_message_queue_alloc(PATH_QUEUE_SIZE, sizeof(FuriString*));
     Gui* gui = furi_record_open(RECORD_GUI);
 
     app->browser = file_browser_alloc(app->selected_path);
-    file_browser_configure(
-        app->browser, ".fap|.js", APPS_PATH, true, false, &I_unknown_10px, true);
+    file_browser_configure(app->browser, ".fap|.js", folder, true, false, &I_unknown_10px, true);
     file_browser_set_callback(app->browser, loader_applications_browser_callback, app);
     file_browser_set_item_callback(app->browser, loader_applications_item_callback, app);
     file_browser_start(app->browser, app->selected_path);
@@ -169,7 +173,7 @@ static void
 
 static int32_t loader_applications_thread(void* p) {
     LoaderApplications* loader_applications = p;
-    LoaderApplicationsApp* app = loader_applications_app_alloc();
+    LoaderApplicationsApp* app = loader_applications_app_alloc(loader_applications->folder);
 
     FuriString* path;
     while(true) {

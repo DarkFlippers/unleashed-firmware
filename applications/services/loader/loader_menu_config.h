@@ -28,6 +28,16 @@
 #define LOADER_MENU_CONFIG_TEMP_PATH INT_PATH(".main_menu.settings.tmp")
 #define LOADER_MENU_CONFIG_END       "!end"
 
+/** A whole active file selects Menu 2.0. Default and its spare are never replaced. */
+#define LOADER_MENU_CATEGORIES_PATH EXT_PATH(".menu2")
+#define LOADER_MENU_CATEGORIES_TEMP EXT_PATH(".menu2.tmp")
+#define LOADER_MENU_CATEGORIES_OFF  EXT_PATH(".menu2.off")
+#define LOADER_MENU_APPS_ROOT       EXT_PATH("apps")
+#define LOADER_MENU_APPS_PREFIX     LOADER_MENU_APPS_ROOT "/"
+#define LOADER_MENU_APPS_PREFIX_LEN (sizeof(LOADER_MENU_APPS_PREFIX) - 1U)
+#define LOADER_MENU_MAX_FOLDERS     12U
+#define LOADER_MENU_MAX_FOLDER_NAME 32U
+
 /** Opens the settings list; it can be moved but not hidden, or the layout could never be undone */
 #define LOADER_MENU_CONFIG_SETTINGS_NAME "Settings"
 
@@ -45,6 +55,7 @@ typedef struct {
     const char* name; /**< Built-in: its name. Pinned: the cached name, may be empty */
     const uint8_t* icon; /**< Pinned: the cached icon, NULL if there is none */
     const Icon* app_icon; /**< Built-in: its menu icon, NULL for Apps and Settings */
+    bool folder; /**< A direct Apps folder, not an external app */
     bool hidden; /**< Built-in the user hid */
     bool locked; /**< Settings: never hidden */
 } LoaderMenuConfigItem;
@@ -85,6 +96,7 @@ typedef struct {
     void* context;
     size_t slots;
     size_t pinned;
+    size_t folders;
     bool* seen;
     // Settings was read, and waits for the next entry: when nothing follows it, the built-ins the
     // file does not list go before it
@@ -127,16 +139,31 @@ static inline void
     }
 }
 
+// Permit one ordinary child of Apps. Never interpret separators or a traversal
+// path read from the SD file. Do not expose the reserved assets directory.
+static inline bool loader_menu_config_is_folder(const char* path) {
+    if(strncmp(path, LOADER_MENU_APPS_PREFIX, LOADER_MENU_APPS_PREFIX_LEN) != 0) return false;
+    const char* leaf = path + LOADER_MENU_APPS_PREFIX_LEN;
+    const size_t len = strcspn(leaf, "/\\:.");
+    return len && len <= LOADER_MENU_MAX_FOLDER_NAME && !leaf[len] && leaf[len - 1] != ' ' &&
+           strcasecmp(leaf, "assets") != 0;
+}
+
 static inline void loader_menu_config_read_pinned(
     LoaderMenuConfigReader* reader,
     const char* line,
     FuriString* path) {
+    const bool folder = line[0] == '%';
+    size_t* count = folder ? &reader->folders : &reader->pinned;
+    if(*count >= (folder ? LOADER_MENU_MAX_FOLDERS : LOADER_MENU_CONFIG_MAX_PINNED)) return;
     const char* icon_hex = strchr(line, '|');
     const char* name = icon_hex ? strchr(icon_hex + 1, '|') : NULL;
     furi_string_set_strn(
         path, line + 1, icon_hex ? (size_t)(icon_hex - line - 1) : strlen(line + 1));
     // The settings app never writes more, so only a hand-edited file is cut here
-    if(furi_string_empty(path) || reader->pinned >= LOADER_MENU_CONFIG_MAX_PINNED) return;
+    if(furi_string_empty(path) ||
+       (folder && !loader_menu_config_is_folder(furi_string_get_cstr(path))))
+        return;
 
     uint8_t icon[LOADER_MENU_CONFIG_ICON_BYTES];
     bool has_icon = name && ((size_t)(name - icon_hex - 1) == LOADER_MENU_CONFIG_ICON_BYTES * 2);
@@ -149,9 +176,10 @@ static inline void loader_menu_config_read_pinned(
         .path = furi_string_get_cstr(path),
         .name = name ? name + 1 : "",
         .icon = has_icon ? icon : NULL,
+        .folder = folder,
     };
     reader->callback(&item, reader->context);
-    reader->pinned++;
+    ++*count;
 }
 
 // Opens path on a stream with nothing open, not rewound after the check; true if the file ends
@@ -166,18 +194,22 @@ static inline bool loader_menu_config_open(Stream* stream, const char* path) {
 
 // Opens what a load reads: the file, or the whole copy a save left when the file is not whole.
 // False if there is no file. The stream needs closing either way
-static inline bool loader_menu_config_open_layout(Stream* stream, bool* copy) {
+static inline bool loader_menu_config_open_layout(
+    Stream* stream,
+    bool* copy,
+    const char* path,
+    const char* backup) {
     *copy = false;
-    if(loader_menu_config_open(stream, LOADER_MENU_CONFIG_PATH)) return true;
+    if(loader_menu_config_open(stream, path)) return true;
     // Only a missing file is an unset layout rather than damage: take the open's error before
     // another call replaces it
     if(buffered_file_stream_get_error(stream) == FSE_NOT_EXIST) return false;
     buffered_file_stream_close(stream);
-    *copy = loader_menu_config_open(stream, LOADER_MENU_CONFIG_TEMP_PATH);
+    *copy = loader_menu_config_open(stream, backup);
     if(!*copy) {
         // What can be read of the file
         buffered_file_stream_close(stream);
-        buffered_file_stream_open(stream, LOADER_MENU_CONFIG_PATH, FSAM_READ, FSOM_OPEN_EXISTING);
+        buffered_file_stream_open(stream, path, FSAM_READ, FSOM_OPEN_EXISTING);
     }
     return true;
 }
@@ -191,13 +223,15 @@ static inline bool loader_menu_config_open_layout(Stream* stream, bool* copy) {
  * @param callback  Called once per entry
  * @param context   Passed to the callback
  * @param icon_mode Receives the `!icon=` digit, or 0; may be NULL
+ * @param categories Reports whether the whole SD category profile is active, or NULL
  * @return what was read
  */
 static inline LoaderMenuConfigRead loader_menu_config_load(
     Storage* storage,
     LoaderMenuConfigCallback callback,
     void* context,
-    uint8_t* icon_mode) {
+    uint8_t* icon_mode,
+    bool* categories) {
     LoaderMenuConfigReader reader = {
         .callback = callback,
         .context = context,
@@ -207,9 +241,13 @@ static inline LoaderMenuConfigRead loader_menu_config_load(
     if(icon_mode) *icon_mode = 0;
 
     Stream* stream = buffered_file_stream_alloc(storage);
-    bool copy;
+    bool copy = false;
+    const bool active = loader_menu_config_open(stream, LOADER_MENU_CATEGORIES_PATH);
+    if(!active) buffered_file_stream_close(stream);
+    if(categories) *categories = active;
     LoaderMenuConfigRead result = LoaderMenuConfigReadOk;
-    if(loader_menu_config_open_layout(stream, &copy)) {
+    if(active || loader_menu_config_open_layout(
+                     stream, &copy, LOADER_MENU_CONFIG_PATH, LOADER_MENU_CONFIG_TEMP_PATH)) {
         stream_rewind(stream);
         FuriString* line = furi_string_alloc();
         FuriString* path = furi_string_alloc();
@@ -228,7 +266,7 @@ static inline LoaderMenuConfigRead loader_menu_config_load(
             result = LoaderMenuConfigReadPartial;
             if(text[0] == '+' || text[0] == '-') {
                 loader_menu_config_read_builtin(&reader, text);
-            } else if(text[0] == '@') {
+            } else if(text[0] == '@' || (active && text[0] == '%')) {
                 loader_menu_config_read_pinned(&reader, text, path);
             } else if(
                 strncmp(text, "!icon=", 6) == 0 && text[6] >= '0' && text[6] <= '9' &&
@@ -269,10 +307,12 @@ static inline void loader_menu_config_add_pinned(
     FuriString* layout,
     const char* path,
     const uint8_t* icon,
-    const char* name) {
+    const char* name,
+    bool folder) {
     char hex[LOADER_MENU_CONFIG_ICON_BYTES * 2 + 1] = {0};
     if(icon) uint8_to_hex_chars(icon, (uint8_t*)hex, LOADER_MENU_CONFIG_ICON_BYTES * 2);
-    furi_string_cat_printf(layout, "@%s|%s|%.*s\n", path, hex, (int)strcspn(name, "\r\n"), name);
+    furi_string_cat_printf(
+        layout, "%c%s|%s|%.*s\n", folder ? '%' : '@', path, hex, (int)strcspn(name, "\r\n"), name);
 }
 
 static inline void loader_menu_config_finish(FuriString* layout) {
@@ -314,19 +354,22 @@ static inline bool
  *
  * @return false if the file was not saved
  */
-static inline bool loader_menu_config_save(Storage* storage, const FuriString* layout) {
+static inline bool
+    loader_menu_config_save(Storage* storage, const FuriString* layout, bool categories) {
+    const char* path = categories ? LOADER_MENU_CATEGORIES_PATH : LOADER_MENU_CONFIG_PATH;
+    const char* backup = categories ? LOADER_MENU_CATEGORIES_TEMP : LOADER_MENU_CONFIG_TEMP_PATH;
     // While a load reads the copy, it is the only whole layout: write only the file
     Stream* stream = buffered_file_stream_alloc(storage);
     bool copy;
-    loader_menu_config_open_layout(stream, &copy);
+    loader_menu_config_open_layout(stream, &copy, path, backup);
     buffered_file_stream_close(stream);
     stream_free(stream);
 
-    if((!copy && !loader_menu_config_write(storage, LOADER_MENU_CONFIG_TEMP_PATH, layout)) ||
-       !loader_menu_config_write(storage, LOADER_MENU_CONFIG_PATH, layout)) {
+    if((!copy && !loader_menu_config_write(storage, backup, layout)) ||
+       !loader_menu_config_write(storage, path, layout)) {
         return false;
     }
-    if(!storage_simply_remove(storage, LOADER_MENU_CONFIG_TEMP_PATH)) {
+    if(!storage_simply_remove(storage, backup)) {
         FURI_LOG_W(LOADER_MENU_CONFIG_TAG, "Spare copy left");
     }
     return true;

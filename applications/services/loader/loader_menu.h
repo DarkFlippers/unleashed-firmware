@@ -8,6 +8,9 @@ extern "C" {
 
 typedef struct LoaderMenu LoaderMenu;
 
+// Private synchronous launch token. A public Apps launch keeps ignoring its arguments.
+extern const char loader_menu_apps_entry[];
+
 LoaderMenu* loader_menu_alloc(void (*closed_cb)(void*), void* context, const MenuStyle* style);
 
 void loader_menu_free(LoaderMenu* loader_menu);

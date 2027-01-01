@@ -5,6 +5,7 @@ import shutil
 
 from flipper.app import App
 from flipper.assets.icon import file2image
+from flipper.assets import main_menu_bank
 from flipper.utils import is_macos_junk
 
 ICONS_SUPPORTED_FORMATS = ["png"]
@@ -129,6 +130,7 @@ class Main(App):
             ICONS_TEMPLATE_C_HEADER.format(assets_filename=self.args.filename)
         )
         icons = []
+        menu_bank = {}
         # Traverse icons tree, append image data to source file
         for dirpath, dirnames, filenames in os.walk(self.args.input_directory):
             self.logger.debug(f"Processing directory {dirpath}")
@@ -143,6 +145,24 @@ class Main(App):
                 frame_count = 0
                 frame_rate = 0
                 frame_names = []
+                # Share identical frame bytes without changing menu animation timings.
+                share_frames = (
+                    os.path.relpath(dirpath, self.args.input_directory).split(
+                        os.sep, 1
+                    )[0]
+                    == "MainMenu"
+                )
+                stem = icon_name[2:]
+                if share_frames and self.args.filename == "assets_icons" and stem in main_menu_bank.ICONS:
+                    frames = [main_menu_bank.frame(os.path.join(dirpath, filename))
+                              for filename in filenames if self._iconIsSupported(filename)]
+                    with open(os.path.join(dirpath, "frame_rate")) as fps_file:
+                        frame_rate = int(fps_file.read().strip())
+                    assert 0 < len(frames) < 256 and 0 < frame_rate < 256
+                    menu_bank[stem] = (frames, frame_rate)
+                    icons.append((icon_name, 14, 14, 1, 1))
+                    continue
+                encoded_frames = {}
                 for filename in sorted(filenames):
                     fullfilename = os.path.join(dirpath, filename)
                     if filename == "frame_rate":
@@ -159,10 +179,15 @@ class Main(App):
                     assert width == temp_width
                     assert height == temp_height
                     frame_name = f"_{icon_name}_{frame_count}"
+                    if share_frames and data in encoded_frames:
+                        frame_name = encoded_frames[data]
+                    else:
+                        if share_frames:
+                            encoded_frames[data] = frame_name
+                        icons_c.write(
+                            ICONS_TEMPLATE_C_FRAME.format(name=frame_name, data=data)
+                        )
                     frame_names.append(frame_name)
-                    icons_c.write(
-                        ICONS_TEMPLATE_C_FRAME.format(name=frame_name, data=data)
-                    )
                     frame_count += 1
                 assert frame_rate > 0
                 assert frame_count > 0
@@ -195,6 +220,16 @@ class Main(App):
                     )
                     icons_c.write("\n")
                     icons.append((icon_name, width, height, 0, 1))
+        # Create the public header and the private main-menu bank before the icon objects.
+        icons_h = open(
+            os.path.join(self.args.output_directory, f"{self.args.filename}.h"), "w", newline="\n"
+        )
+        icons_h.write(ICONS_TEMPLATE_H_HEADER)
+        for name, width, height, frame_rate, frame_count in icons:
+            icons_h.write(ICONS_TEMPLATE_H_ICON_NAME.format(name=name))
+        if menu_bank:
+            main_menu_bank.emit(menu_bank, icons_c, icons_h)
+        icons_h.close()
         # Create array of images:
         self.logger.debug("Finalizing source file")
         for name, width, height, frame_rate, frame_count in icons:
@@ -210,17 +245,6 @@ class Main(App):
         icons_c.write("\n")
         icons_c.close()
 
-        # Create Public Header
-        self.logger.debug("Creating header")
-        icons_h = open(
-            os.path.join(self.args.output_directory, f"{self.args.filename}.h"),
-            "w",
-            newline="\n",
-        )
-        icons_h.write(ICONS_TEMPLATE_H_HEADER)
-        for name, width, height, frame_rate, frame_count in icons:
-            icons_h.write(ICONS_TEMPLATE_H_ICON_NAME.format(name=name))
-        icons_h.close()
         self.logger.debug("Done")
         return 0
 
