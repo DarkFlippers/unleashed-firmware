@@ -21,8 +21,8 @@
 #define FRAME_HEIGHT     12
 #define VISIBLE_ITEMS    4U
 #define MOVE_OFFSET      5U
-#define ADD_ROW_IDX      3U // Style, Ext Icon and Reset come first, then Add, then the apps
-#define FIRST_APP_IDX    4U
+#define ADD_ROW_IDX      4U // Layout, Style, Ext Icon, Reset, then Add
+#define FIRST_APP_IDX    5U
 #define SCROLL_INTERVAL  333 // MENU_SCROLL_INTERVAL_MS in gui/modules/menu.c, which is private
 #define SCROLL_DELAY     2 // Extra steps a long name stays still before it moves
 #define HOLD_DELAY_MS    180U // No progress bar for a short press
@@ -59,6 +59,7 @@ typedef enum {
 } MainMenuSettingsView;
 
 typedef enum {
+    MainMenuEntryLayout,
     MainMenuEntryMenuStyle,
     MainMenuEntryIconMode,
     MainMenuEntryReset,
@@ -81,6 +82,7 @@ typedef struct {
     const Icon* icon; // Builtin, and External without fap_icon
     uint8_t* fap_icon; // External: the 10x10 manifest icon, after an uncompressed frame header
     uint8_t* cached_icon; // Missing External: the 14x14 icon the layout file cached, saved back
+    bool folder; // External-shaped row, but points at a category instead of a FAP
     bool missing; // External that cannot be read, kept so that a save does not drop it
     bool hidden; // Builtin
     bool locked; // Builtin: Settings
@@ -100,6 +102,7 @@ typedef struct {
     uint8_t hold_progress; // 0 whenever holding_ok is clear
     MainMenuIconMode icon_mode;
     bool layout_changed;
+    bool categories;
     MainMenuStyleEntry* styles;
     size_t styles_count;
     bool styles_loaded; // The scan got to the end, so a style not in the list really is missing
@@ -117,6 +120,7 @@ typedef struct {
     Compress* compress;
     LoaderMenuConfigRead layout_read; // What main() asks about before the list opens
     char loaded_style[MENU_STYLE_SIZE];
+    bool switch_layout;
 } MainMenuSettingsApp;
 
 typedef struct {
@@ -135,12 +139,18 @@ static void main_menu_entry_clear(MainMenuEntry* entry) {
 }
 
 static size_t main_menu_settings_capacity(void) {
-    return FIRST_APP_IDX + loader_menu_config_slot_count() + LOADER_MENU_CONFIG_MAX_PINNED;
+    return FIRST_APP_IDX + loader_menu_config_slot_count() + LOADER_MENU_CONFIG_MAX_PINNED +
+           LOADER_MENU_MAX_FOLDERS;
 }
 
 // Every built-in is listed, hidden ones too
 static size_t main_menu_settings_pinned_count(const MainMenuSettingsModel* model) {
-    return model->count - FIRST_APP_IDX - loader_menu_config_slot_count();
+    size_t count = 0;
+    for(size_t i = FIRST_APP_IDX; i < model->count; i++) {
+        const MainMenuEntry* item = &model->items[i];
+        if(item->kind == MainMenuEntryExternal && !item->folder) ++count;
+    }
+    return count;
 }
 
 static MainMenuEntry* main_menu_settings_append(MainMenuSettingsModel* model) {
@@ -325,10 +335,74 @@ static bool main_menu_settings_cache_stale(
     return memcmp(rendered, item->icon, sizeof(rendered)) != 0;
 }
 
+// Menu 2.0 data lives in this SD app, not in the firmware image.
+static const char* const main_menu_categories[] = {
+    "Bluetooth",
+    "Games",
+    "GPIO",
+    "iButton",
+    "Infrared",
+    "Media",
+    "NFC",
+    "RFID",
+    "Scripts",
+    "Sub-GHz",
+    "Tools",
+    "USB",
+};
+static_assert(COUNT_OF(main_menu_categories) == LOADER_MENU_MAX_FOLDERS, "Menu 2.0 preset");
+
+static void main_menu_settings_set_folder(
+    MainMenuEntry* entry,
+    const char* path,
+    const char* label,
+    const uint8_t* icon) {
+    *entry = (MainMenuEntry){
+        .kind = MainMenuEntryExternal,
+        .folder = true,
+        .path = strdup(path),
+        .owned_name = strdup(label[0] ? label : path + LOADER_MENU_APPS_PREFIX_LEN),
+    };
+    entry->name = entry->owned_name;
+    entry->icon = main_menu_settings_icon_for_name(entry->name);
+    if(icon) {
+        entry->cached_icon = malloc(LOADER_MENU_CONFIG_ICON_BYTES);
+        memcpy(entry->cached_icon, icon, LOADER_MENU_CONFIG_ICON_BYTES);
+    }
+}
+
+static bool main_menu_settings_profile_hidden(const char* name) {
+    return strcmp(name, LOADER_APPLICATIONS_NAME) != 0 &&
+           strcmp(name, LOADER_MENU_CONFIG_SETTINGS_NAME) != 0;
+}
+
+static void main_menu_settings_seed_profile(FuriString* layout) {
+    loader_menu_config_begin(layout, MainMenuIconModeZoom);
+    FuriString* path = furi_string_alloc();
+    for(size_t i = 0; i < COUNT_OF(main_menu_categories); i++) {
+        const char* name = main_menu_categories[i];
+        furi_string_printf(path, LOADER_MENU_APPS_PREFIX "%s", name);
+        loader_menu_config_add_pinned(layout, furi_string_get_cstr(path), NULL, name, true);
+    }
+    loader_menu_config_add_builtin(layout, LOADER_APPLICATIONS_NAME, false);
+    const size_t slots = loader_menu_config_slot_count();
+    for(size_t i = 0; i < slots; i++) {
+        const Icon* unused;
+        const char* name = loader_menu_config_slot(i, &unused);
+        if(main_menu_settings_profile_hidden(name))
+            loader_menu_config_add_builtin(layout, name, true);
+    }
+    loader_menu_config_add_builtin(layout, LOADER_MENU_CONFIG_SETTINGS_NAME, false);
+    loader_menu_config_finish(layout);
+    furi_string_free(path);
+}
+
 static void main_menu_settings_add_config_item(const LoaderMenuConfigItem* item, void* context) {
     MainMenuSettingsLoad* load = context;
     MainMenuEntry* entry = main_menu_settings_append(load->model);
-    if(item->path) {
+    if(item->folder) {
+        main_menu_settings_set_folder(entry, item->path, item->name, item->icon);
+    } else if(item->path) {
         main_menu_settings_make_pinned(
             load->app, load->storage, item->path, item->name, item->icon, entry);
         // An app updated with a new name or icon: the save on the way out refreshes the cache
@@ -350,6 +424,11 @@ static void main_menu_settings_add_config_item(const LoaderMenuConfigItem* item,
 static LoaderMenuConfigRead
     main_menu_settings_load(MainMenuSettingsApp* app, MainMenuSettingsModel* model) {
     model->items = malloc(main_menu_settings_capacity() * sizeof(MainMenuEntry));
+    model->items[model->count++] = (MainMenuEntry){
+        .kind = MainMenuEntryLayout,
+        .name = "Layout",
+        .icon = &I_Apps_10px,
+    };
     model->items[model->count++] =
         (MainMenuEntry){.kind = MainMenuEntryMenuStyle, .name = "Style"};
     model->items[model->count++] =
@@ -365,7 +444,7 @@ static LoaderMenuConfigRead
     Storage* storage = furi_record_open(RECORD_STORAGE);
     MainMenuSettingsLoad load = {.app = app, .model = model, .storage = storage};
     const LoaderMenuConfigRead read = loader_menu_config_load(
-        storage, main_menu_settings_add_config_item, &load, &load.icon_mode);
+        storage, main_menu_settings_add_config_item, &load, &load.icon_mode, &model->categories);
     furi_record_close(RECORD_STORAGE);
 
     model->icon_mode = main_menu_icon_mode_from_digit(load.icon_mode);
@@ -397,7 +476,7 @@ static void
             main_menu_settings_render_icon(&item->fap_icon[1], rendered, model->icon_mode);
             icon = rendered;
         }
-        loader_menu_config_add_pinned(layout, item->path, icon, item->name);
+        loader_menu_config_add_pinned(layout, item->path, icon, item->name, item->folder);
     }
     loader_menu_config_finish(layout);
 }
@@ -429,10 +508,45 @@ static DialogMessageButton main_menu_settings_dialog(
     return button;
 }
 
+static bool main_menu_settings_whole(Storage* storage, const char* path) {
+    Stream* stream = buffered_file_stream_alloc(storage);
+    const bool whole = loader_menu_config_open(stream, path);
+    buffered_file_stream_close(stream);
+    stream_free(stream);
+    return whole;
+}
+
+// A rename never replaces the other layout. Handle an interrupted category save by
+// promoting its whole spare, leaving the Default profile untouched in every case.
+static bool main_menu_settings_switch_profile(Storage* storage, bool was_enabled) {
+    if(was_enabled) {
+        return !storage_file_exists(storage, LOADER_MENU_CATEGORIES_OFF) &&
+               storage_common_rename(
+                   storage, LOADER_MENU_CATEGORIES_PATH, LOADER_MENU_CATEGORIES_OFF) == FSE_OK;
+    }
+    if(main_menu_settings_whole(storage, LOADER_MENU_CATEGORIES_TEMP)) {
+        return storage_common_rename(
+                   storage, LOADER_MENU_CATEGORIES_TEMP, LOADER_MENU_CATEGORIES_PATH) == FSE_OK;
+    }
+    // Never silently overwrite damaged settings.
+    if(storage_file_exists(storage, LOADER_MENU_CATEGORIES_PATH)) return false;
+    if(storage_file_exists(storage, LOADER_MENU_CATEGORIES_OFF)) {
+        return main_menu_settings_whole(storage, LOADER_MENU_CATEGORIES_OFF) &&
+               storage_common_rename(
+                   storage, LOADER_MENU_CATEGORIES_OFF, LOADER_MENU_CATEGORIES_PATH) == FSE_OK;
+    }
+    FuriString* layout = furi_string_alloc();
+    main_menu_settings_seed_profile(layout);
+    const bool saved = loader_menu_config_save(storage, layout, true);
+    furi_string_free(layout);
+    return saved;
+}
+
 // Once, on the way out: the menu reads the layout only when it is shown again
 static void main_menu_settings_save(MainMenuSettingsApp* app) {
     FuriString* layout = NULL;
     char style[MENU_STYLE_SIZE];
+    bool categories;
     with_view_model(
         app->view,
         MainMenuSettingsModel * model,
@@ -442,16 +556,18 @@ static void main_menu_settings_save(MainMenuSettingsApp* app) {
                 main_menu_settings_write_layout(model, layout);
             }
             strlcpy(style, model->menu_style, sizeof(style));
+            categories = model->categories;
         },
         false);
 
     if(strcmp(style, app->loaded_style) != 0) {
         main_menu_settings_save_style(style);
     }
+    bool saved = true;
     if(layout) {
         Storage* storage = furi_record_open(RECORD_STORAGE);
         // Not "Discard": a save that failed part way may already show in the menu. Back retries
-        while(!loader_menu_config_save(storage, layout) &&
+        while(!(saved = loader_menu_config_save(storage, layout, categories)) &&
               main_menu_settings_dialog(
                   app,
                   "Save Failed",
@@ -462,6 +578,20 @@ static void main_menu_settings_save(MainMenuSettingsApp* app) {
         }
         furi_record_close(RECORD_STORAGE);
         furi_string_free(layout);
+    }
+    if(app->switch_layout && saved) {
+        Storage* storage = furi_record_open(RECORD_STORAGE);
+        const bool switched = main_menu_settings_switch_profile(storage, categories);
+        furi_record_close(RECORD_STORAGE);
+        if(!switched) {
+            main_menu_settings_dialog(
+                app,
+                "Layout Not Changed",
+                "Check the SD card or\nrecover the layout file.",
+                NULL,
+                "OK",
+                NULL);
+        }
     }
 }
 
@@ -601,6 +731,16 @@ static void main_menu_settings_reset_default(MainMenuSettingsModel* model) {
     }
     model->count = FIRST_APP_IDX;
 
+    if(model->categories) {
+        FuriString* path = furi_string_alloc();
+        for(size_t i = 0; i < COUNT_OF(main_menu_categories); i++) {
+            const char* name = main_menu_categories[i];
+            furi_string_printf(path, LOADER_MENU_APPS_PREFIX "%s", name);
+            main_menu_settings_set_folder(
+                main_menu_settings_append(model), furi_string_get_cstr(path), name, NULL);
+        }
+        furi_string_free(path);
+    }
     const size_t slots = loader_menu_config_slot_count();
     for(size_t slot = 0; slot < slots; slot++) {
         const Icon* app_icon;
@@ -609,7 +749,7 @@ static void main_menu_settings_reset_default(MainMenuSettingsModel* model) {
             .kind = MainMenuEntryBuiltin,
             .name = name,
             .icon = main_menu_settings_icon_for_name(name),
-            .hidden = false,
+            .hidden = model->categories && main_menu_settings_profile_hidden(name),
             .locked = (slot == slots - 1),
         };
     }
@@ -710,7 +850,9 @@ static void main_menu_settings_draw_header(Canvas* canvas, const MainMenuSetting
         canvas_draw_icon(canvas, 119, 2, &I_ButtonRight_4x7);
     } else {
         const char* hint;
-        if(selected->kind == MainMenuEntryReset) {
+        if(selected->kind == MainMenuEntryLayout) {
+            hint = "OK:Switch";
+        } else if(selected->kind == MainMenuEntryReset) {
             hint = "Hold:Reset";
         } else if(selected->kind == MainMenuEntryAddExternal) {
             hint = "OK:Add";
@@ -795,7 +937,8 @@ static void main_menu_settings_draw_row(
         main_menu_settings_draw_plus_icon(canvas, x, icon_y);
     } else if(item->fap_icon) {
         canvas_draw_bitmap(canvas, x, icon_y, FAP_ICON_SIZE, FAP_ICON_SIZE, item->fap_icon);
-    } else {
+    } else if(item->icon) {
+        // canvas_draw_icon rejects NULL; a settings row may have no icon.
         canvas_draw_icon(canvas, x, icon_y, item->icon);
     }
 
@@ -820,7 +963,14 @@ static void main_menu_settings_draw_row(
         elements_scrollable_text_line_str(
             canvas, label_x, text_y, label_w, item->name, scroll, !selected, false);
         canvas_draw_str_aligned(
-            canvas, right_edge, text_y, AlignRight, AlignBottom, item->missing ? "N/A" : "EXT");
+            canvas,
+            right_edge,
+            text_y,
+            AlignRight,
+            AlignBottom,
+            item->folder  ? "DIR" :
+            item->missing ? "N/A" :
+                            "EXT");
     } break;
     case MainMenuEntryBuiltin:
         canvas_draw_str(canvas, label_x, text_y, item->name);
@@ -836,6 +986,16 @@ static void main_menu_settings_draw_row(
     case MainMenuEntryAddExternal:
         canvas_draw_str(canvas, label_x, text_y, item->name);
         canvas_draw_icon(canvas, right_edge - 5, icon_y + 1, &I_ButtonRight_4x7);
+        break;
+    case MainMenuEntryLayout:
+        canvas_draw_str(canvas, label_x, text_y, item->name);
+        canvas_draw_str_aligned(
+            canvas,
+            right_edge,
+            text_y,
+            AlignRight,
+            AlignBottom,
+            model->categories ? "Menu 2.0" : "Default");
         break;
     case MainMenuEntryMenuStyle:
         canvas_draw_str(canvas, label_x, text_y, item->name);
@@ -1028,6 +1188,7 @@ static bool main_menu_settings_input_callback(InputEvent* event, void* context) 
     bool start_hold = false;
     bool locked = false;
     bool add_external = false;
+    bool switch_layout = false;
 
     MainMenuSettingsModel* model = view_get_model(app->view);
     const MainMenuEntry* item = &model->items[model->item_idx];
@@ -1047,6 +1208,8 @@ static bool main_menu_settings_input_callback(InputEvent* event, void* context) 
         main_menu_settings_clear_hold(model);
         if(item->kind == MainMenuEntryReset) {
             // Reset requires holding OK
+        } else if(item->kind == MainMenuEntryLayout) {
+            switch_layout = true;
         } else if(item->kind == MainMenuEntryAddExternal) {
             add_external = true;
         } else if(item->kind == MainMenuEntryMenuStyle || item->kind == MainMenuEntryIconMode) {
@@ -1103,6 +1266,10 @@ static bool main_menu_settings_input_callback(InputEvent* event, void* context) 
     if(add_external) {
         main_menu_settings_add_external(app);
     }
+    if(switch_layout) {
+        app->switch_layout = true;
+        view_dispatcher_stop(app->view_dispatcher);
+    }
     return consumed;
 }
 
@@ -1141,6 +1308,7 @@ static void main_menu_settings_exit_callback(void* context) {
 
 static MainMenuSettingsApp* main_menu_settings_app_alloc(void) {
     MainMenuSettingsApp* app = malloc(sizeof(MainMenuSettingsApp));
+    app->switch_layout = false;
     app->gui = furi_record_open(RECORD_GUI);
     app->dialogs = furi_record_open(RECORD_DIALOGS);
     app->notifications = furi_record_open(RECORD_NOTIFICATION);
